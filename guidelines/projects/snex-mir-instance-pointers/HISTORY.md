@@ -100,5 +100,6 @@
 #### Follow-ups
 
 - Use --windows-m0 to require the exact known Windows DriveVolume hash while retaining strict default Apple archive replay. The Apple render was rejected by the Windows-only mode as expected.
+- Windows first loads differed by 5.01% and 6.70% between identical paths. Rotate benchmark modes at M6. A Windows M0 Release comparison is still needed for a historical timing claim.
 
 <!-- end implementation reflection -->

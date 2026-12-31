@@ -40,7 +40,30 @@ oracle uses the existing 3/8388608 bound; pre-change fixture PCM replay separate
 Debug: 1283 playground, three forwarding checks, 29 focused CLI passes plus one Python 3.14-only skip,
 four exact M0 replays. FFT siblings have distinct fresh players after preparation and the existing
 runtime survives failed replacement. The 5% cold/DSP and 10x construction investigation thresholds
-were not triggered. Windows verification is outstanding. Do not start automatic reuse before that gate.
+were not triggered. Windows verification is recorded below. Windows M0 timing parity remains unknown.
+
+## Windows x64 result at 845650e3d
+
+Windows 10 Pro, i9-9900K, MSVC v145, Python 3.13.15, JUCE abf69e4a7. Maintainer report:
+1283 playground passes, three forwarding passes, 29 CLI passes plus one Python 3.14-only skip,
+four M0 fixture matches, four v9 rejections and all three exact Windows PCM hashes from M1.
+All 15 compilation cases completed. InstanceEcho: 1366 bytes, 2896 used / 4096 reserved code bytes,
+368 root bytes. Independent vs explicit RSS at 16: 38957056 vs 14925824 bytes (61.69% reduction).
+
+| Five-process medians | Independent | Explicit | Confirmation independent | Confirmation explicit |
+|---|---:|---:|---:|---:|
+| First load (ms) | 32.4336 | 34.0589 | 33.0951 | 35.3135 |
+| Repeated (ms) | 28.0828 | 0.0410 | 27.1209 | 0.0412 |
+| Block ns/frame | 17.1265 | 17.1357 | 17.0958 | 17.1825 |
+| Frame ns/frame | 16.6180 | 16.3687 | 16.5663 | 16.6799 |
+| Parameter ns/call | 2.17071 | 2.31967 | 3.40061 | 2.39482 |
+
+Explicit construction was 684.95x and 658.27x faster. First-load medians differed by +5.01% and
++6.70%, above the investigation threshold. Both modes executed the same first load, but all independent
+trials ran before explicit ones. This comparison cannot establish a regression against Windows M0.
+Rotate trial order at M6 and compare against a Windows M0 Release binary if available. Do not infer
+Windows cold-load parity from correctness or cross-platform timings. Logs under
+`%TEMP%/a686f91c-444d-4a77-9ed6-bd4b5b895fb2/`.
 
 ## Windows x64 handoff
 
