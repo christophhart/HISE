@@ -30,7 +30,7 @@ Visibility must not affect compilation, overload resolution, type identity or co
 
 ### Structural metadata
 
-Store visibility in the shared API catalogue rather than exclusively in documentation records. Javadoc supplies the authoring syntax, but visibility information must remain available when documentation is compiled out.
+Store visibility alongside shared API documentation metadata. Javadoc supplies the authoring syntax. When HISE_INCLUDE_SNEX_API_DOCS=0, SNEX documentation registration and visibility caches are disabled; no independent visibility resource is required.
 
 Keep three independent properties distinct:
 

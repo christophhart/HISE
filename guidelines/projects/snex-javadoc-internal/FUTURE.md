@@ -1,3 +1,3 @@
 # Outstanding work - snex-javadoc-internal
 
-`snex-javadoc-internal` owns implementation and validation. Reuse the shared `snex-api-catalogue` metadata and document the visibility contract in its specification. Keep the completed `snex-javadoc` project closed. C7 can classify additional wrappers independently; workstream order is not a hard dependency.
+`snex-javadoc-internal` owned implementation and validation using shared catalogue metadata. The visibility contract is documented in `snex-api-catalogue/SPEC.md` and the annotation reference in `guidelines/style/snex-api-documentation.md`. The completed `snex-javadoc` project remained closed. Additional wrapper classification remains independent work for `snex-scriptnode-metadata` C7.

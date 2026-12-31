@@ -1,5 +1,7 @@
 # snex-javadoc-internal
 
+Project status: Completed
+
 North Star: SNEX users can find public APIs without implementation details cluttering documentation or discovery, while developers can still access and inspect internal APIs when needed.
 
 Introduce a general-purpose SNEX Javadoc `@internal` annotation that preserves language availability and explicit inspection while excluding implementation-level APIs from public discovery and documentation.

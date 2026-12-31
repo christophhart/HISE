@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/snex-javadoc-internal.md
+
 # SNEX Internal API Visibility
 
 Introduce an `@internal` annotation to keep implementation-level APIs available to the compiler while excluding them from public documentation and autocomplete.

@@ -73,3 +73,8 @@ The external `snex-javadoc` project was reported completed, with all 12 mileston
 ### Acceptance
 
 - Add regression tests showing `wrap::init` is absent from public suggestions, reference documentation and OpenAPI but remains inspectable on explicit use. Verify public controls such as `wrap::mod` remain discoverable and exported, and check for dangling references.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-31: Active -> Completed
