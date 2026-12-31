@@ -13,18 +13,25 @@ before starting M6, the separate live lookup and reuse milestone. Plugin startup
 
 ## Milestones
 
-- [ ] M0 - Establish the baseline and find every caller
+- [x] M0 - Establish the baseline and find every caller
+  Status: accepted
   Interview: pending
-- [ ] M1 - Forward a hidden root pointer without sharing
+- [x] M1 - Forward a hidden root pointer without sharing
+  Status: accepted
   Interview: pending
-- [ ] M2 - Move globals into aligned instance storage
+- [x] M2 - Move globals into aligned instance storage
+  Status: accepted
   Interview: pending
-- [ ] M3 - Separate immutable programs from live collections and prove isolation
+- [x] M3 - Separate immutable programs from live collections and prove isolation
+  Status: accepted
   Interview: pending
-- [ ] M4 - Exclude active host receivers
+- [x] M4 - Exclude active host receivers
+  Status: accepted
   Interview: pending
-- [ ] M5 - Measure before reuse
+- [x] M5 - Measure before reuse
+  Status: accepted
   Interview: pending
-- [ ] M6 - Reuse only eligible live programs
+- [x] M6 - Reuse only eligible live programs
+  Status: accepted
   Requires: #M3, #M4, #M5
   Interview: pending
