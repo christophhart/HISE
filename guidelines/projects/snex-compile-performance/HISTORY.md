@@ -260,3 +260,8 @@ Proposed, pending baseline reproduction and ratification:
 - Sync progress: Cold SNOB loading measures prepared-source JIT compilation, not full XML export or actual exported plugin startup. Exported plugin startup remains unmeasured.
 
 - Sync progress: Cumulative Release CLI speedups reached 16.2x on Routed8x8, 7.4x on Rack8x8 and 5.5x on Gain32. Routed8x8 cold SNOB loading improved 20.4x. Updated playground compilation and recompilation timings remain outstanding.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-31: Active -> Completed

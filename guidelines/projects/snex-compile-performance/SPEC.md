@@ -35,3 +35,5 @@
 - Project: Allow autonomous Release builds of snex_compiler for benchmarking, superseding the requirement that the maintainer build the Release compiler.
 
 - Project: Treat cold SNOB loading as a primary performance metric alongside full CLI compilation and interactive recompilation, superseding the developer-only performance focus. Report loading separately to assess the compilation cost relevant to exported plugin startup.
+
+- hotspot-pass: Limit the final optimization rounds to local improvements that do not increase architectural complexity, superseding open-ended hotspot iteration. Defer changes requiring additional architecture.

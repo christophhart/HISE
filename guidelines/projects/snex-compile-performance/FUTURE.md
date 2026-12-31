@@ -2,10 +2,10 @@
 
 ### Initialization review
 
-- Choose work by measured cold-compile cost, not by the original registration-first sequence. Revisit priorities after each measured change. Numerical targets remain provisional until ratified.
-- Baseline and depth results: [Release measurements](../../../tools/snex_compiler/compile_baseline.md).
+- Measured cold-compile cost superseded the registration-first sequence. The maintainer accepted the final local passes and stopping point; further architectural changes were deferred. The original numerical targets remained unratified.
+- Baseline, depth, network and final cold SNOB loading results: [Release measurements](../../../tools/snex_compiler/compile_baseline.md).
 
 ### Outstanding notes
 
-- Coordinate native factory work with `snex-scriptnode-metadata` and future import costs with `snex-dsl-libraries`.
-- Keep live program reuse and instance isolation with `snex-mir-instance-pointers`; the local investigation measures cold compilation.
+- Native family registration was accepted in `snex-scriptnode-metadata` C5.3. Future import-cost coordination with `snex-dsl-libraries` remains separate.
+- Live program reuse and instance isolation remain with `snex-mir-instance-pointers`; this project measured cold compilation and independent SNOB loading, not shared-program instantiation.
