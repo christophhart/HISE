@@ -436,6 +436,8 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 
 		/** Ordered namespace prefix of a prelinked authoring source, never inferred from user code. */
 		StringArray linkedNamespaces;
+		/** Original source lines for prelinked authoring code. Not part of the exported payload. */
+		std::vector<hise::UriLocation> sourceLines;
 	};
 
 	using Ptr = ReferenceCountedObjectPtr<SnexCallableObjectBase>;

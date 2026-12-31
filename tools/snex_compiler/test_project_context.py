@@ -324,6 +324,20 @@ File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
         self.assertIn('SNEX generation not implemented', error)
         self.assertFalse(self.source.with_suffix('.snob').exists())
 
+    def test_library_placement_callstack(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'types.snexlib').write_text('namespace util { struct Value { int n = 0; }; }\n'
+                                           '#lib\nexport namespace util;\n#endlib\n')
+        (libs / 'analog.snexlib').write_text('#lib\ntemplate Level<T> = T[Gain:-3]; export Level;\n#endlib\n')
+        (self.root / 'Stereo.snex').write_text('#include <types>\n#graph\nimport analog;\n'
+                                               'using Left = Level<core.gain>;\nusing Right = Level<math.clear>;\n'
+                                               'export Left -> Right;\n#endgraph\n')
+        output = self.cli('expand', '--input:Stereo.snex', fail=True)
+        self.assertIn('analog.snexlib: Line 2(', output)
+        self.assertIn('in Right at line 5(', output)
+        self.assertNotIn('in Left', output)
+
     def test_native_parity(self):
         libs = self.root / 'DspNetworks/Libraries'
         libs.mkdir(parents=True)
@@ -422,6 +436,27 @@ int test() { node.stack.data[1][0] = 3.0f; return (int)node.stack.data[1][0] + n
                              'Conflicting namespace')]:
             entry.write_text(text)
             self.assertIn(error, self.cli(*args, fail=True))
+
+    def test_linked_source_locations(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        entry = libs / 'types.1.0.0.snexlib'
+        entry.write_text('// release\nnamespace util\n{\n#include "Value.snex"\n}\n'
+                         '#lib\nexport namespace util;\n#endlib\n')
+        member = libs / 'Value.snex'
+        source = self.root / 'Test.snex'
+        code = '#include <types>\nutil::Value value;\nint test() { return value.get(); }\n'
+        source.write_text(code)
+        args = ('run', '--input:Test.snex', '--function:test', '--backend:jit')
+        body = 'struct Value\n{\n    int get() { return missing; }\n};\n'
+        member.write_text(body)
+        self.assertIn('Value.snex (3)', self.cli(*args, fail=True))
+        member.write_text(body.replace('missing', '42'))
+        source.write_text(code.replace('value.get()', 'missing'))
+        self.assertIn('Test.snex (3)', self.cli(*args, fail=True))
+        source.write_text(code)
+        entry.write_text(entry.read_text().replace('#include "Value.snex"', body))
+        self.assertIn('types.1.0.0.snexlib (6)', self.cli(*args, fail=True))
 
     def test_native_namespace_cpp_export(self):
         libs = self.root / 'DspNetworks/Libraries'
@@ -541,6 +576,15 @@ run checkTick();
         args = ('run', '--input:' + self.wildcard, '--function:test')
         for backend in ['jit', 'interpreter', 'snob']:
             self.assertIn('Output: 7', self.cli(*args, '--backend:' + backend))
+        impl = libs / 'N1.snex'
+        original = impl.read_text()
+        impl.write_text(original.replace('return state.count * NV;', 'return missing;'))
+        for backend in ['jit', 'interpreter', 'snob']:
+            self.assertIn('N1.snex (6)', self.cli(*args, '--backend:' + backend, fail=True))
+        impl.write_text(original)
+        self.source.write_text(raw.replace('nlib::N1', 'nlib::\nN1', 1).replace('return a.tick()', 'return missing'))
+        self.assertIn('Foo.snex (5)', self.cli(*args, '--backend:jit', fail=True))
+        self.source.write_text(raw)
         self.cli('expand', '--input:' + self.wildcard, '--output:linked.snexpanded')
         expanded = (self.root / 'linked.snexpanded').read_text()
         self.assertNotIn('#include <nlib>', expanded)

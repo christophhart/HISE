@@ -143,6 +143,8 @@ public:
 	const JitObject& getObject() const { return isUsingInterpreter() ? interpreterObject : jitObject; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
 	const Result& getLastResult() const { return lastCompileResult; }
+	/** Retrieve the original diagnostic after a failed compilation. */
+	UriError getLastCompileError();
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
 	int getNumChannels() const noexcept { return cd.numChannels; }

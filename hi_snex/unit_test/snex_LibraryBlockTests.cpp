@@ -121,6 +121,25 @@ static void testLibraryExpansion(FilterableUnitTest& test)
 	auto imported = compile(consumer);
 	test.expect(local.network.isEquivalentTo(imported.network));
 	test.expect(local.templateExpansions == 2 && imported.templateExpansions == 2);
+
+	/** Setup: Two calls to the same imported template, after the temporary provider has gone away.
+	 *  Scenario: Resolve both consumer offsets from the expanded model.
+	 *  Expected: Distinct uses point to the same original library declaration.
+	 */
+	Graph::LibrarySymbol::Ptr pair;
+	for (int offset : { consumer.indexOf("Pair<"), consumer.lastIndexOf("Pair<") })
+	{
+		const auto& uses = imported.model.libraryUses;
+		auto found = std::find_if(uses.begin(), uses.end(), [offset](const Graph::Bindings::Use& use)
+		{
+			return use.range.getStart() == offset && use.spelling == "Pair";
+		});
+		test.expect(found != uses.end() && found->target != nullptr);
+		if (found == uses.end() || !found->target) continue;
+		test.expect(found->target->location.uri == "tone.snexlib");
+		test.expect(!pair || pair == found->target);
+		pair = found->target;
+	}
 	files["tone.snexlib"] = "#lib\n" + body + "export Pair;\n"
 		"template Bad<T> = core.gain[Typo:1] -> T; export Bad; template Loop<T> = Loop<T>; export Loop;\n#endlib\n";
 	auto unused = compile(consumer);
@@ -144,6 +163,34 @@ static void testLibraryExpansion(FilterableUnitTest& test)
 	test.expect(repeated.network.isEquivalentTo(inlineVoice.network));
 	test.expect(repeated.sourceMap.bindings.empty());
 	test.expect(!inlineVoice.sourceMap.bindings.empty());
+
+	/** Setup: Two placements of a library template assign Gain to different concrete nodes.
+	 *  Scenario: Only Right lacks Gain. Exercise inline IDs, aliases and named instance definitions.
+	 *  Expected: The library property is primary and the stack names only the failing invocation.
+	 */
+	const String level = "#lib\ntemplate Level<T> = T[Gain:-3]; export Level;\n#endlib\n";
+	files["levels.snexlib"] = level;
+	for (const String code : {
+		String("import levels; export Level<core.gain>[@Left] -> Level<math.clear>[@Right];"),
+		String("import levels; using Left = Level<core.gain>; using Right = Level<math.clear>; export Left -> Right;"),
+		String("import levels; define @Left = Level<core.gain>; define @Right = Level<math.clear>; "
+		       "export @Left -> @Right;") })
+	{
+		auto result = compile(code, false);
+		test.expect(result.templateExpansions == 2 && result.errors.size() == 1);
+		if (result.errors.isEmpty()) continue;
+		const auto& error = result.errors[0];
+		test.expect(error.uri == "levels.snexlib" && error.charIndex == level.indexOf("Gain:")
+		            && error.errorMessage.contains("Gain"), error.errorMessage);
+		bool right = false;
+		for (const auto& frame : error.callstack)
+		{
+			test.expect(frame.first != "Left");
+			if (frame.first == "Right" && frame.second.uri == "Main.snex"
+			    && frame.second.charIndex == code.lastIndexOf("Level<")) right = true;
+		}
+		test.expect(right, code);
+	}
 
 	/** Setup: Two releases with identical template spellings, one explicit replacement and one forward.
 	 *  Scenario: Compile side by side, then overwrite the newer template in place.

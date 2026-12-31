@@ -113,6 +113,7 @@ struct Compiler
 		String graphId;
 		Definitions imports;
 		std::map<String, String> wrappedSources; // Only project-local library implementations.
+		std::map<String, std::vector<hise::UriLocation>> wrappedSourceLines;
 		StringArray availableImports, instantiated;
 		struct PublicParameter
 		{
@@ -140,6 +141,8 @@ struct Compiler
 		};
 		Range<int> block;
 		std::vector<Symbol> symbols;
+		// Consumer ranges point to the original declarations, not the expanded graph's private names.
+		std::vector<Bindings::Use> libraryUses;
 		std::vector<Cable> cables;
 		const Symbol* symbolAt(int index) const
 		{

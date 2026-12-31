@@ -319,6 +319,9 @@ For [wrapped library nodes](../../guidelines/snex/graph-dsl.md#wrapped-snex-node
 use `#include <nlib>` and `nlib::N1<NV>` in handwritten source. The project-aware CLI resolves the public
 interface before compilation. Use a DSL compatibility entry for exact pins or renamed types, not a
 versioned angle include. `expand` on handwritten source writes the linked implementation as well.
+For example, an error in a private `Value.snex` included inside an exported namespace should point to
+`Value.snex`, not the consumer line where the compiler inserted the namespace. Use the file and line;
+columns can shift when linking rewrites type names.
 See [library lookup tests](test_project_context.py) and [voice processing tests](test_project_nodes.py).
 
 For [native namespace exports](../../guidelines/snex/graph-dsl.md#native-snex-namespace-exports),

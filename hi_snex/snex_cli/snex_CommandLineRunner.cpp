@@ -1064,8 +1064,9 @@ bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool 
 	UriLocation base;
 	base.processorId = getUriProcessorId();
 	base.uri = source.getFullPathName();
+	jit::SourceLibraries::SourceLines lines;
 	auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, graphSource, base,
-	                                                     scope.getPreprocessorDefinitions());
+	                                                     scope.getPreprocessorDefinitions(), nullptr, false, &lines);
 
 	if (!status.wasOk())
 		throw status;
@@ -1077,22 +1078,14 @@ bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool 
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
 	jit::Diagnostics::Source input { graphSource, base, getChannelCount(), singleNetwork, project->sourceLibraries };
+	input.sourceLines = std::move(lines);
 	auto analysis = jit::Diagnostics::prepare(input, pp, expanded, !singleNetwork);
 	StringArray seen;
 	auto report = [&](UriError issue)
 	{
 		String key = issue.uri + ":" + String(issue.charIndex) + ":" + issue.errorMessage;
-		for (auto& frame : issue.callstack)
-		{
+		for (const auto& frame : issue.callstack)
 			key << ":" << frame.second.uri << ":" << frame.second.charIndex;
-
-			if (frame.second.uri.isNotEmpty() && frame.second.uri != base.uri)
-				continue;
-
-			const auto prefix = graphSource.substring(0, frame.second.charIndex);
-			frame.second.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-			frame.second.col = prefix.length() - prefix.lastIndexOfChar('\n');
-		}
 		if (seen.addIfNotAlreadyThere(key)) logUriError(SourceType::Compilation, issue);
 	};
 	bool failed = false;
@@ -1276,7 +1269,9 @@ int CommandLineRunner::performRun()
 
 	if (!compiler->compile(*metadata))
 	{
-		logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
+		// A mapped diagnostic is authoritative. The plain Result can still name a generated line.
+		if (errorCode == 0)
+			logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
 		logError("compilation failed");
 		return 1;
 	}
@@ -1978,7 +1973,7 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 		scope.setPreprocessorDefinitions(preprocessors, false);
 		auto original = text;
 		auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, text, cd.url.second,
-			scope.getPreprocessorDefinitions(), &cd.linkedNamespaces);
+			scope.getPreprocessorDefinitions(), &cd.linkedNamespaces, false, &cd.sourceLines);
 
 		if (!status.wasOk())
 			throw status;
@@ -1997,6 +1992,7 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 		pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 		String processed;
 		jit::Diagnostics::Source input { text, cd.url.second, getChannelCount(), false, project->sourceLibraries };
+		input.sourceLines = cd.sourceLines;
 		// Report the graph generation boundary here, before a standalone JIT pass loses project imports.
 		const bool executable = selectedMode.action == Action::Compile || selectedMode.action == Action::Process;
 		auto analysis = jit::Diagnostics::prepare(input, pp, processed, executable && text.contains("#graph"));

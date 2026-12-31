@@ -97,14 +97,15 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	parser.recoverMembers = analyse;
 	if (input.available)
 		for (const auto& entry : *input.available) output.model.availableImports.add(entry.first);
-	const std::map<int, GraphAST::Trace>* origins = nullptr;
-	auto failed = [&](const PassBase& pass)
+	auto failed = [&](const PassBase& pass, const std::map<size_t, GraphAST::Trace>* origins = nullptr)
 	{
+		size_t index = 0;
 		output.errors.addArray(pass.getErrors([&](UriError& error, int offset)
 		{
+			const auto diagnostic = index++;
 			error.fillLocation(input.locationAt(offset));
-			if (origins && origins->count(offset))
-				for (const auto& frame : origins->at(offset))
+			if (origins && origins->count(diagnostic))
+				for (const auto& frame : origins->at(diagnostic))
 					error.callstack.emplace_back(frame.first, input.locationAt(frame.second));
 			if (error.callstack.empty())
 				for (const auto& d : parser.ast.definitions)
@@ -222,8 +223,7 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	normalizer.analysis = analyse ? &builder : nullptr;
 	auto instance = normalizer.normalize();
 	output.templateExpansions = normalizer.templateExpansions;
-	origins = &normalizer.origins;
-	if (failed(normalizer) && !normalizer.linked) return output;
+	if (failed(normalizer, &normalizer.origins) && !normalizer.linked) return output;
 
 	for (const auto& entry : output.model.imports)
 	{
@@ -287,7 +287,9 @@ Compiler::Output Compiler::expand(Input input, const metadata::Catalogue& catalo
 	auto graph = std::move(consumer.syntax);
 	LibraryExpansion expansion { input, *graph, catalogue };
 	expansion.link(consumer, blocks);
-	return processGraph(input, catalogue, analyse, graph.get());
+	auto output = processGraph(input, catalogue, analyse, graph.get());
+	output.model.libraryUses = std::move(consumer.uses);
+	return output;
 }
 
 Result Compiler::convert(const ValueTree& network, String& source)

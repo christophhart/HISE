@@ -227,8 +227,23 @@ using NewChain = current::myNode;
 
 - The /sync command failed while recording L6 interview decisions. The supplied changes were recovered manually in SPEC.md, FUTURE.md and PLAN.md. Documentation checks passed, but the sync failure remains unresolved.
 
+#### Discoveries
+
+- Qualified SNEX names can span lines. Replacing the spelling wholesale shifted later diagnostics. Preserving embedded newlines fixed the CLI regression without a character map.
+- Two DSL placements can fail at the same library offset, so traces are associated with individual diagnostics, not the shared offset. The existing UriError callstack carries the consumer placement.
+
 <!-- end implementation reflection -->
 
+
+- accepted: Maintainer signed off L6. First manual HISE check deferred until after L6.1, covering diagnostics and callstacks alongside completion, hover and navigation.
+
+- Follow the [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) throughout L6-L6.4. Reuse compiler resolution for embedded and external services. Preserve release, aliases, forwarding, documentation, declaration ranges and placement origins through includes, expansion and generation.
+
+### Acceptance
+
+- Trace graph declarations, wrapped SNEX types and L5.1 native namespaces and members to the selected release and original file. Distinguish two placements of the same declaration.
+- Verify original URI and line number through private includes, copied native namespaces and wrapped type renaming. Transformed handwritten SNEX does not require exact columns. Retain original declaration ranges for navigation.
+- Report errors in library code at the original failing library location. With `Left` and `Right` using the same declaration and only `Right` failing, verify the primary location is in `analog.snexlib` and `UriError::callstack` identifies `Right` at its consumer invocation, not `Left`. No consumer argument highlighting is required.
 
 ## L5.2 - Test scalar DSL cable chains
 

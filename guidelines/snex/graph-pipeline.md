@@ -70,7 +70,9 @@ Rebind when the catalogue or preprocessing inputs change.
 
 For graph compilation and analysis use `SourceLibraries::processGraph`. Standalone graphs and
 same-source wrapped imports keep the local path. For library imports `Compiler::expand` consumes
-the bound syntax. [LibraryExpansion](../../hi_dsp_library/dsl/dsl_LibraryExpansion.cpp) links each
+the bound syntax. After expansion, `Model::libraryUses` retains consumer spellings and original use ranges
+with references to their bound symbols, without retaining the binding AST. Two calls to the same template
+have separate use ranges but share the original declaration. [LibraryExpansion](../../hi_dsp_library/dsl/dsl_LibraryExpansion.cpp) links each
 referenced prototype once by original symbol identity. It assigns disjoint offset ranges per block
 so `Input::locationAt` can recover the original document and recursion checks distinguish identical
 offsets in different files. Do not expose library literals or invocation sites as consumer edits.
@@ -95,7 +97,10 @@ For handwritten consumers, `SourceLibraries::prepareHandwritten` uses the same r
 angle includes. It links qualified type tokens through the public interface and gives implementation
 structs release-local names before ordinary compilation. `HiseLib_` is reserved for these generated
 names. This is not a general C++ header system: use wrapped structs, not macros to manufacture type
-names. Debugging and navigation across the resulting source boundaries require separate source maps.
+names. `SourceLibraries::SourceLines` records original file and line for linked handwritten code, including
+copied native namespaces and nested private includes. `Model::wrappedSourceLines` travels with graph-local
+implementations into the compiler. These are authoring locations, not editable graph literals or SNOB data.
+Renaming types can move columns. Use the original declaration for navigation, not a generated character offset.
 
 ### Native SNEX source linking
 

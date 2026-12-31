@@ -1562,9 +1562,15 @@ Diagnostics::Report::Ptr Diagnostics::inspect(const Source& s, const String& pro
 	resolveAutoTypes(report->rootScope, s.code);
 	report->typeList = compiler.getNamespaceHandler().getComplexTypeList();
 	report->errors = parser.getErrors();
+	// Keep the declaration tree in composed coordinates for block lookup and call parsing.
+	for (auto& issue : report->errors)
+		UriLocationBuilder::mapSourceLine(issue, s.sourceLines);
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	report->resolveBlocks(pp, processed, expand);
 #endif
+	for (auto& issue : report->documentationWarnings)
+		if (issue.uri.isEmpty() || issue.uri == s.baseLocation.uri)
+			UriLocationBuilder::mapSourceLine(issue, s.sourceLines);
 	report->status = Report::Status::RootTreeParsed;
 	return report;
 }
@@ -1599,6 +1605,8 @@ Diagnostics::Report::Ptr Diagnostics::prepare(const Source& s, Preprocessor& pp,
 		issue.col = e.location.calculateColNumber();
 	}
 	catch (const UriError& e) { issue = e; }
+	if (issue.uri.isEmpty() || issue.uri == s.baseLocation.uri)
+		UriLocationBuilder::mapSourceLine(issue, s.sourceLines);
 	Report::Ptr report = new Report();
 	report->source = s;
 	report->errors.add(issue);
@@ -1738,6 +1746,7 @@ void Diagnostics::performDiagnostics(Report::Ptr r, const Array<CheckFunction>& 
 					if (ok.failed())
 					{
 						ok.fillLocation(ci->callSite);
+						UriLocationBuilder::mapSourceLine(ok, r->source.sourceLines);
 						errors.add(ok);
 					}
 				}

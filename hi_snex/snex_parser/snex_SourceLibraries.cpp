@@ -50,11 +50,11 @@ struct SourceLibraries::Helpers
 	// Each expanded quoted include ends in an extra newline. Its own lines precede the
 	// original directive line, which becomes blank. Angle includes are linked as a prefix.
 	static void mapIncludes(SourceLines& lines, const String& uri, const String& text,
-	                        const std::map<int, SourceLines>& children)
+	                        const std::map<int, SourceLines>& children, int offset = 0, int line = 1)
 	{
 		auto child = children.begin();
 		auto p = text.getCharPointer();
-		int start = 0, line = 1;
+		int start = 0;
 		for (int i = 0;; ++i)
 		{
 			auto c = p.getAndAdvance();
@@ -67,7 +67,7 @@ struct SourceLibraries::Helpers
 			auto& location = lines.emplace_back();
 			location.uri = uri;
 			location.line = line++;
-			location.charIndex = start;
+			location.charIndex = offset + start;
 			if (c == 0) break;
 			start = i + 1;
 		}
@@ -569,6 +569,13 @@ struct SourceLibraries::Traversal
 	using Graph = Composition::Graph;
 	using Key = Composition::Key;
 
+	String sourceUri(const String& path, File folder = {}) const
+	{
+		if (folder == File() && File::isAbsolutePath(sources.project))
+			folder = File(sources.project).getChildFile("DspNetworks/Libraries");
+		return folder == File() ? path : folder.getChildFile(path).getFullPathName();
+	}
+
 	// Keep include state local to the selected release, not to the whole project snapshot.
 	struct Implementation
 	{
@@ -647,13 +654,7 @@ struct SourceLibraries::Traversal
 
 			active.remove(active.size() - 1);
 			if (lines)
-			{
-				auto folder = standaloneFolder;
-				if (folder == File() && File::isAbsolutePath(owner.sources.project))
-					folder = File(owner.sources.project).getChildFile("DspNetworks/Libraries");
-				auto uri = folder == File() ? path : folder.getChildFile(path).getFullPathName();
-				Helpers::mapIncludes(*lines, uri, text, children);
-			}
+				Helpers::mapIncludes(*lines, owner.sourceUri(path, standaloneFolder), text, children);
 			return Helpers::replaceIncludes(pp.sourceWithoutTests(), replacements) + "\n";
 		}
 
@@ -662,14 +663,18 @@ struct SourceLibraries::Traversal
 			active.add(target.path);
 			String code;
 
+			SourceLines lines;
 			for (const auto& name : document.includes)
-				code << include(target.path, name);
+				code << include(target.path, name, &lines);
+
+			lines.emplace_back(); // Final newline added by include().
 
 			document.implementationDependencies = dependencies;
 
 			Diagnostics::Source source;
 			source.baseLocation.uri = target.path;
 			source.code = code;
+			source.sourceLines = lines;
 			Preprocessor pp(code);
 			pp.setCurrentFileName(target.path);
 			pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
@@ -694,7 +699,13 @@ struct SourceLibraries::Traversal
 
 			for (auto child : *report->rootScope)
 				if (child->category == Identifier("struct"))
-					types[child->id.toString()] = prefix + child->id.toString();
+				{
+					const auto name = child->id.toString();
+					types[name] = prefix + name;
+					auto location = child->getTokenLocation();
+					UriLocationBuilder::mapSourceLine(location, lines);
+					owner.declarations.emplace(types[name], location);
+				}
 
 			auto linked = pp.linkLibraryTypes(types, false);
 
@@ -705,6 +716,7 @@ struct SourceLibraries::Traversal
 				document.nodes.emplace(item);
 				owner.result.nodes.emplace(id, item.second);
 				owner.result.implementations.emplace(id, linked);
+				owner.result.implementationLines.emplace(id, lines);
 				owner.owners.emplace(id, target.path);
 			}
 
@@ -723,8 +735,9 @@ struct SourceLibraries::Traversal
 	{
 		std::map<String, String> providers;
 		StringArray sources, names;
+		SourceLines lines;
 
-		void add(const String& name, const String& path, const String& code)
+		void add(const String& name, const String& path, const String& code, const SourceLines& origins)
 		{
 			auto entry = providers.emplace(name, path);
 
@@ -732,6 +745,7 @@ struct SourceLibraries::Traversal
 			{
 				names.add(name);
 				sources.add(code);
+				lines.insert(lines.end(), origins.begin(), origins.end());
 			}
 			else if (entry.first->second != path)
 				throw hise::UriError::fail("Conflicting namespace " + name + ": " + entry.first->second + " and " + path);
@@ -741,7 +755,12 @@ struct SourceLibraries::Traversal
 	struct NativeUnit
 	{
 		StringArray dependencies, builtins;
-		std::vector<std::pair<String, String>> blocks;
+		struct Block
+		{
+			String name, code;
+			SourceLines lines;
+		};
+		std::vector<Block> blocks;
 	};
 
 	void collect(const String& path, NativeSources& output, StringArray& visited) const
@@ -755,10 +774,11 @@ struct SourceLibraries::Traversal
 			collect(dependency, output, visited);
 
 		for (const auto& builtin : unit.builtins)
-			output.sources.addIfNotAlreadyThere("#include <" + builtin + ">");
+			if (output.sources.addIfNotAlreadyThere("#include <" + builtin + ">"))
+				output.lines.emplace_back();
 
 		for (const auto& block : unit.blocks)
-			output.add(block.first, path, block.second);
+			output.add(block.name, path, block.code, block.lines);
 	}
 
 	void linkNative(const Target& target, const Document& document, Graph::Bindings& bound)
@@ -781,15 +801,23 @@ struct SourceLibraries::Traversal
 			const int start = block.range.getStart();
 			std::map<int, String> replacements;
 
+			std::map<int, SourceLines> children;
 			for (const auto& include : block.includes)
-				replacements[include.first - start] = implementation.include(path, include.second);
+			{
+				const int at = include.first - start;
+				replacements[at] = implementation.include(path, include.second, &children[at]);
+			}
 
 			for (const auto& dependency : document.dependencies)
 				if (block.range.contains(dependency.first))
 					replacements[dependency.first - start] = {};
 
 			auto code = text.substring(start, block.range.getEnd());
-			unit.blocks.emplace_back(block.name, Helpers::replaceIncludes(code, replacements));
+			auto& linked = unit.blocks.emplace_back();
+			linked.name = block.name;
+			linked.code = Helpers::replaceIncludes(code, replacements);
+			const int line = 1 + text.substring(0, start).retainCharacters("\n").length();
+			Helpers::mapIncludes(linked.lines, sourceUri(path), code, children, start, line);
 		}
 
 		for (const auto& item : bound.nativeExports)
@@ -995,7 +1023,67 @@ struct SourceLibraries::Traversal
 
 	Graph::Bindings visit(const Target& from, const Graph::Input& input)
 	{
-		return Graph::bindImports(input, getResolver(from, input.graphId), catalogue, from.path.isNotEmpty());
+		auto bound = Graph::bindImports(input, getResolver(from, input.graphId), catalogue, from.path.isNotEmpty());
+
+		// The binder initially knows only the import site. All aliases share this symbol.
+		for (const auto& use : bound.uses)
+		{
+			if (!use.target || use.target->wrappedId.isEmpty())
+				continue;
+
+			auto it = declarations.find(use.target->wrappedId);
+			if (it != declarations.end())
+			{
+				use.target->location = it->second;
+				use.target->declaration = Range<int>::withStartAndLength(it->second.charIndex, use.target->name.length());
+			}
+		}
+		return bound;
+	}
+
+	void prefixImplementations()
+	{
+		for (auto& item : result.implementations)
+		{
+			NativeSources native;
+			StringArray visited;
+			try
+			{
+				collect(owners.at(item.first), native, visited);
+				if (!native.sources.isEmpty())
+				{
+					item.second = native.sources.joinIntoString("\n") + "\n" + item.second;
+					auto& lines = result.implementationLines.at(item.first);
+					lines.insert(lines.begin(), native.lines.begin(), native.lines.end());
+				}
+			}
+			catch (hise::UriError& e)
+			{
+				result.consumer.errors.add(e);
+			}
+		}
+	}
+
+	static Graph::Output expand(Graph::Input input, const scriptnode::metadata::Catalogue& catalogue,
+	                            Composition& binding, bool analyse)
+	{
+		if (!binding.nodes.empty())
+		{
+			if (input.available)
+				binding.nodes.insert(input.available->begin(), input.available->end());
+			input.available = &binding.nodes;
+		}
+
+		auto output = Graph::expand(input, catalogue, std::move(binding.consumer), std::move(binding.blocks), analyse);
+		for (const auto& id : output.model.instantiated)
+		{
+			if (!binding.implementations.count(id))
+				continue;
+
+			output.model.wrappedSources.emplace(id, std::move(binding.implementations.at(id)));
+			output.model.wrappedSourceLines.emplace(id, std::move(binding.implementationLines.at(id)));
+		}
+		return output;
 	}
 
 	const SourceLibraries& sources;
@@ -1007,6 +1095,7 @@ struct SourceLibraries::Traversal
 	StringArray prefixes;
 	std::map<String, NativeUnit> units;
 	std::map<String, String> owners;
+	std::map<String, hise::UriLocation> declarations;
 };
 
 scriptnode::dsl::Compiler::Output SourceLibraries::compileLibraryTests(const Provider::Ptr& provider,
@@ -1046,7 +1135,9 @@ scriptnode::dsl::Compiler::Output SourceLibraries::compileLibraryTests(const Pro
 			}
 		}
 	}
-	return Graph::expand(input, catalogue, std::move(binding), std::move(traversal.result.blocks), false);
+	traversal.result.consumer = std::move(binding);
+	traversal.prefixImplementations();
+	return Traversal::expand(input, catalogue, traversal.result, false);
 }
 
 SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
@@ -1055,24 +1146,7 @@ SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compil
 {
 	Traversal traversal { *this, catalogue, definitions };
 	traversal.result.consumer = traversal.visit({}, input);
-
-	for (auto& item : traversal.result.implementations)
-	{
-		Traversal::NativeSources native;
-		StringArray visited;
-
-		try
-		{
-			traversal.collect(traversal.owners.at(item.first), native, visited);
-
-			if (!native.sources.isEmpty())
-				item.second = native.sources.joinIntoString("\n") + "\n" + item.second;
-		}
-		catch (hise::UriError& e)
-		{
-			traversal.result.consumer.errors.add(e);
-		}
-	}
+	traversal.prefixImplementations();
 	return std::move(traversal.result);
 }
 
@@ -1097,21 +1171,7 @@ scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::
 	if (binding.dependencies.edges.empty())
 		return local();
 
-	auto consumer = input;
-
-	if (!binding.nodes.empty())
-	{
-		if (input.available)
-			binding.nodes.insert(input.available->begin(), input.available->end());
-
-		consumer.available = &binding.nodes;
-	}
-
-	auto result = Graph::expand(consumer, catalogue, std::move(binding.consumer), std::move(binding.blocks), analyse);
-
-	for (const auto& id : result.model.instantiated)
-		if (binding.implementations.count(id))
-			result.model.wrappedSources.emplace(id, binding.implementations.at(id));
+	auto result = Traversal::expand(input, catalogue, binding, analyse);
 
 	for (auto* issues : { &result.errors, &result.warnings })
 	{
@@ -1228,6 +1288,7 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 		auto resolve = traversal.getResolver(root, {});
 		Traversal::NativeSources native;
 		StringArray sources, visited;
+		SourceLines wrappedLines;
 		std::map<String, String> types;
 
 		auto expose = [&](auto& self, const String& name, const Graph::LibrarySymbol& symbol) -> void
@@ -1241,7 +1302,11 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 			{
 				types.emplace(name, symbol.wrappedId);
 				traversal.collect(traversal.owners.at(symbol.wrappedId), native, visited);
-				sources.addIfNotAlreadyThere(traversal.result.implementations.at(symbol.wrappedId));
+				if (sources.addIfNotAlreadyThere(traversal.result.implementations.at(symbol.wrappedId)) && lines)
+				{
+					const auto& origins = traversal.result.implementationLines.at(symbol.wrappedId);
+					wrappedLines.insert(wrappedLines.end(), origins.begin(), origins.end());
+				}
 			}
 		};
 
@@ -1275,7 +1340,11 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 		native.sources.addArray(sources);
 		auto linked = consumer.linkLibraryTypes(types, true);
 		auto prefix = native.sources.isEmpty() ? String() : native.sources.joinIntoString("\n") + "\n";
-		if (lines) lines->insert(lines->begin(), (size_t)prefix.retainCharacters("\n").length(), {});
+		if (lines)
+		{
+			native.lines.insert(native.lines.end(), wrappedLines.begin(), wrappedLines.end());
+			lines->insert(lines->begin(), native.lines.begin(), native.lines.end());
+		}
 		code = prefix + linked;
 	}
 	catch (hise::UriError& e)

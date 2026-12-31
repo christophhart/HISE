@@ -149,6 +149,14 @@ template <int NV> struct myNode
 
 These are interview decisions, not implemented syntax or acceptance evidence.
 
+### Implementation approach for L6-L6.4
+
+Start with the smallest useful implementation and try it on real libraries before adding diagnostic or
+navigation detail. Reuse compilation traces for errors. For runtime placement identity, first check whether
+existing node identities distinguish repeated placements within the running network. Do not retain a second
+DSL expansion hierarchy just to reconstruct a runtime callstack. Use concrete failures in authoring or
+debugging to decide what additional information to retain.
+
 ### Language services and source locations
 
 - Support consumers, `.snexlib` authors and private implementation files. Share resolved symbols, source ranges,
@@ -161,10 +169,13 @@ These are interview decisions, not implemented syntax or acceptance evidence.
   forwarding path and release, preferring public export Javadoc over the original declaration's documentation.
 - For private files follow the navigation context. On direct open infer a unique owner or ask which library and
   release to use when ambiguous.
-- Point intrinsic errors at the original library source. For placement-specific failures point first to the
-  consumer argument or placement and link the failing library expression. Preserve locations through includes,
-  expansion and generation. Interpreter breakpoints stop on any placement by default, identify the active
-  placement and allow filtering to one placement.
+- Report errors in library code at the original failing library location. For placement-specific failures,
+  include the consumer placement name and invocation location in `UriError::callstack`. No consumer argument
+  highlighting is required. Preserve locations through includes, expansion and generation.
+- For transformed handwritten SNEX, map generated lines to original URIs and line numbers using `SourceLines`.
+  Exact columns are not required. Navigate via original declaration identity, not generated character offsets.
+- Interpreter breakpoints stop on any placement by default, identify the active placement and allow filtering
+  to one placement.
 - Refresh dependent diagnostics, completion and help on library F5 or external save, including same-version and
   transitive changes. Do not track unsaved buffers across documents. External saves do not execute tests.
   Automatic replacement of running consumer DSP is not part of this decision.

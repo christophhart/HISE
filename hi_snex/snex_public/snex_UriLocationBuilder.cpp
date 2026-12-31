@@ -25,17 +25,22 @@ hise::UriLocation UriLocationBuilder::createLocation(int preprocessedCharIndex) 
 	const auto& source = resolvePreprocessedCode ? preprocessedDoc : codeDoc;
 	juce::CodeDocument::Position position(source, preprocessedCharIndex);
 	location.fillLocation(juce::CodeDocument::Position(codeDoc, position.getLineNumber(), position.getIndexInLine()));
-	if (location.line > 0 && (size_t)location.line <= sourceLines.size())
+	mapSourceLine(location, sourceLines);
+	return location;
+}
+
+void UriLocationBuilder::mapSourceLine(hise::UriLocation& location, const std::vector<hise::UriLocation>& lines)
+{
+	if (location.line > 0 && (size_t)location.line <= lines.size())
 	{
-		const auto& start = sourceLines[(size_t)location.line - 1];
+		const auto& start = lines[(size_t)location.line - 1];
 		if (start.uri.isNotEmpty())
 		{
 			location.uri = start.uri;
 			location.line = start.line;
-			location.charIndex = start.charIndex + location.col - 1;
+			location.charIndex = start.charIndex + jmax(0, location.col - 1);
 		}
 	}
-	return location;
 }
 
 hise::UriLocation UriLocationBuilder::createLocationFromLineAndCol(int line, int col) const

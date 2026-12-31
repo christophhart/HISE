@@ -1052,6 +1052,9 @@ String Preprocessor::linkLibraryTypes(const std::map<String, String>& types, boo
 
 			original += (int)CharacterFunctions::lengthUpTo(local, begin);
 			result << String(cursor, original) << it->second;
+			// A qualified name can span lines. Keep later diagnostics on their authored lines.
+			if (qualified)
+				result << String(begin, end).retainCharacters("\n");
 			original += (int)CharacterFunctions::lengthUpTo(begin, end);
 			local = end;
 			cursor = original;

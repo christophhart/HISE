@@ -305,6 +305,11 @@ per placement. Template arguments bind in the caller, while the body uses the de
 names. Syntax and name errors in imported blocks are reported even for unused declarations.
 Unused templates are not instantiated; their node properties are checked on use.
 
+For example, if `template Level<T> = T[Gain:-3];` is exported by `analog.snexlib`, then
+`using Left = Level<core.gain>; using Right = Level<math.clear>; export Left -> Right;` after
+`import analog;` fails because `math.clear` has no `Gain`. The error points to `Gain` in the library,
+with `Right` and its consumer invocation in the callstack. Use `snex_compiler expand` to inspect the trace.
+
 Imports are not re-exported automatically. `export *;` publishes local declarations only.
 `export impl::*;` forwards public members, with explicit exports taking precedence. A bare same-source
 wrapped node import still takes priority over a supplied library of the same name.

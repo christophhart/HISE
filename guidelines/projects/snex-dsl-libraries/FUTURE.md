@@ -2,19 +2,41 @@
 
 See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../proposals/snex-dsl-libraries.md) for motivation. L4 retains the original `library-proof` scope. See the [interview and compiler review](SPEC.md#l4-expansion-decisions). No implementation or acceptance is implied.
 
-## L6 - Preserve source locations for diagnostics, navigation and debugging
+## L6.1 - Complete, document and navigate library symbols
 
-- Follow the [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) for consumers and authors. Share language services, including `#lib` release help. Coordinate editor-specific presentation with `snex-external-editor` and placement-aware debugging with `snex-interactive-graph` H5.3.
+- Reuse shared graph completion with `snex-interactive-graph` H5.3. Coordinate project-scoped services with `snex-external-editor`; external editor presentation stays there.
+- With the implicit libtest namespace removed, use conditional source ranges or the active compilation context for test-only symbols. Editor integration remains unverified.
 
 ### Acceptance
 
-- Check completion, hover and go-to-definition against visibility and version selection. Trace a diagnostic and an interpreter breakpoint into the correct implementation file and placement. Verify a same-version edit refreshes dependent diagnostics and help.
+- Check consumer and author completion for DSL imports and SNEX angle includes, pins only in DSL imports, selected release and `#lib` Javadoc. Suggest only visible symbols otherwise, without auto-imports. Include native namespaces and members and verify test-only visibility.
+- Follow aliases and forwarding to the original declaration in the resolved release. Hover shows path and release, preferring public export Javadoc. Private files inherit navigation context; direct open infers a unique owner or asks for library and release.
 
-- Include L5.1 native namespace names and members. Verify private file context, forwarding and transitive refresh on F5 and external save without cross-document buffer tracking.
-- Verify live `?` probes update `InplaceDebugValue` at the correct definition and placement via `UriErrorLogger` without logging on the audio thread. Verify removal from production exports.
-- Wire library F5 to L5.2 and L5.3 execution. Check validation without tests, no execution on external save and identical documentation precedence for test hover and failure reports.
+## L6.2 - Refresh project dependents on library changes
 
-- Sync progress: With the implicit libtest namespace removed, identifying test-only symbols for completion and navigation will require conditional source ranges or the active compilation context. Editor integration remains unverified.
+- Share project-scoped invalidation across embedded and external services. Do not track unsaved buffers across documents or automatically replace running consumer DSP.
+
+### Acceptance
+
+- On library F5 and external save, verify same-version and transitive edits refresh dependent diagnostics, completion and help without affecting another project. External saves never execute tests.
+
+## L6.3 - Validate and run libraries on F5 with shared test hover
+
+- Wire library F5 to the existing [DSL cable tests](SPEC.md#l52-dsl-cable-test-decisions) and [SNEX suites](SPEC.md#l53-snex-suite-decisions). Keep execution in the standalone compiler.
+
+### Acceptance
+
+- Without a consumer, validate a library with no tests and run mixed declarations in source order when present. Verify imports, discovery and external saves never run tests.
+- Compare hover and failure reports: `run` Javadoc, then referenced method or `using` documentation, then name or expression. Check assertion labels, locations and distinct bare probe identities.
+
+## L6.4 - Debug library placements and display live cable probes
+
+- Coordinate placement-aware debugging with `snex-interactive-graph` H5.3. Use the [L5.2 probe contract](SPEC.md#l52-dsl-cable-test-decisions).
+
+### Acceptance
+
+- Trace an interpreter breakpoint into the original implementation file. Stop on any placement by default, identify the active placement and verify filtering to one placement.
+- Verify live `?` probes update `InplaceDebugValue` at the correct definition and placement via `UriErrorLogger`. Publish only the latest value through preallocated lock-free storage; format and log off the audio thread. Verify removal from production exports.
 
 ## L7 - Verify end-to-end reuse and publish library examples
 
@@ -23,4 +45,4 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 ### Acceptance
 
 - Transfer the example asset to a clean project. Compare graph and handwritten processing with local equivalents, including a pinned earlier release. Reload the exported consumer without library sources or an additional library SNOB. Verify no private helpers appear in project discovery.
-- Document supported syntax, unsupported cases, vendor compatibility responsibilities and outcomes of L4-L6 checks. Do not claim generated DSL types or global library support.
+- Document supported syntax, unsupported cases, vendor compatibility responsibilities and outcomes of L4-L6.4 checks. Do not claim generated DSL types or global library support.

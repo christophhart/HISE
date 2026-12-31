@@ -49,6 +49,8 @@ struct Diagnostics
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		SourceLibraries::Provider::Ptr sourceLibraries;
 #endif
+		// Diagnostics are mapped on output. Tree offsets must still index code.
+		std::vector<hise::UriLocation> sourceLines;
 	};
 
 	struct Report: public ReferenceCountedObject

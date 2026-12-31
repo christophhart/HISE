@@ -15,6 +15,9 @@ struct UriLocationBuilder : public juce::ReferenceCountedObject
 	hise::UriLocation createLocation(int preprocessedCharIndex) const;
 	hise::UriLocation createLocationFromLineAndCol(int line, int col) const;
 
+	/** Apply once to a location in the composed (not preprocessed) source. */
+	static void mapSourceLine(hise::UriLocation& location, const std::vector<hise::UriLocation>& lines);
+
 	void fillCloseLocationForRoot(UriLocationTree& rootTree);
 
 	juce::CodeDocument codeDoc;

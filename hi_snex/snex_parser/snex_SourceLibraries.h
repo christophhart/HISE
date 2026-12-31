@@ -25,6 +25,8 @@ class SourceLibraries : public ReferenceCountedObject
 public:
 	using Ptr = ReferenceCountedObjectPtr<SourceLibraries>;
 	using Files = std::map<String, String>;
+	/** One entry per composed line, holding the original URI, one-based line and start offset.
+	    Synthetic lines have no URI. Identifier rewrites do not preserve columns. */
 	using SourceLines = std::vector<hise::UriLocation>;
 
 	/** One authoring request owns a lazy capture. Standalone documents use a null Provider::Ptr. */
@@ -113,6 +115,7 @@ public:
 		Dependencies dependencies;
 		Graph::Definitions nodes;
 		Files implementations;
+		std::map<String, SourceLines> implementationLines;
 	};
 
 	/** Bind reachable declarations without expanding templates or generating DSP. */

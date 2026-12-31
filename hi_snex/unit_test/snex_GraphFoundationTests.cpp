@@ -163,6 +163,44 @@ struct GraphFoundationTests : public FilterableUnitTest
 			}
 		}
 
+		if (shouldRunTest("Native library declaration origins"))
+		{
+			/** Setup: The selected release exports a native namespace with a private include.
+			 *  Scenario: Look up a namespace and a member after linking the handwritten consumer.
+			 *  Expected: The declaration tree still indexes the composed buffer, but both tokens map back.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "Consumer.snex";
+			source.code = "#include <types>\nutil::Value value;\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", {
+				{ "types.2.0.0.snexlib", "// release\nnamespace util {\n#include \"Value.snex\"\n}\n"
+				                            "#lib\nexport namespace util;\n#endlib\n" },
+				{ "Value.snex", "struct Value {\n int number = 1;\n};\n" }
+			});
+			auto result = SourceLibraries::prepareHandwritten(source.sourceLibraries, source.code,
+				source.baseLocation, {}, nullptr, false, &source.sourceLines);
+			expect(result.wasOk(), result.errorMessage);
+			Preprocessor pp(source.code);
+			String processed;
+			auto report = Diagnostics::prepare(source, pp, processed);
+			expect(report->rootScope != nullptr);
+			if (!report->rootScope) return;
+			int found = 0;
+			report->rootScope->forEach([&](const hise::UriLocationTree& item)
+			{
+				if (item.id == Identifier("util") || item.id == Identifier("number"))
+				{
+					auto location = item.getTokenLocation();
+					UriLocationBuilder::mapSourceLine(location, report->source.sourceLines);
+					expectEquals(location.uri, String(item.id == Identifier("util") ? "types.2.0.0.snexlib" : "Value.snex"));
+					expectEquals(location.line, 2);
+					++found;
+				}
+				return false;
+			});
+			expectEquals(found, 2);
+		}
+
 		if (shouldRunTest("Source library discovery"))
 		{
 			/** Setup: Two versions, a private sibling, nested includes and invalid unrelated packages.
@@ -844,11 +882,36 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				expect(false, issue.errorMessage);
 
 			expect(linked.network.isValid() && linked.model.wrappedSources.size() == 1);
+			int references = 0;
+			for (const auto& use : linked.model.libraryUses)
+			{
+				if (!use.target || use.target->wrappedId.isEmpty()) continue;
+				++references;
+				expectEquals(use.target->location.uri, String("src/Trimmer.snex"));
+				expectEquals(impl.substring(use.target->declaration.getStart(), use.target->declaration.getEnd()),
+				             String("Trimmer"));
+			}
+			expectEquals(references, 2);
 
 			for (const auto& item : linked.model.wrappedSources)
 			{
 				auto data = cd.withInstanceId(item.first);
 				const auto& node = linked.model.imports.at(item.first);
+				auto origins = linked.model.wrappedSourceLines.find(item.first);
+				expect(origins != linked.model.wrappedSourceLines.end());
+				if (origins == linked.model.wrappedSourceLines.end()) return;
+				data.sourceLines = origins->second;
+
+				/** Setup: A renamed implementation from a nested include after a pinned namespace.
+				 *  Scenario: Introduce an unresolved name inside the process callback.
+				 *  Expected: The converter reports the original private file and line.
+				 */
+				const String statement = "float multiplier = gain.level;";
+				auto broken = item.second.replace(statement, "float multiplier = missing;");
+				auto failure = cppgen::SnexCppConverter::createGraphSnob(data, broken, node).first;
+				expect(failure.failed() && failure.uri == "src/Trimmer.snex", failure.toMessageWithLocation());
+				expectEquals(failure.line, impl.upToFirstOccurrenceOf(statement, false, false)
+				                               .retainCharacters("\n").length() + 1);
 				auto artifact = cppgen::SnexCppConverter::createGraphSnob(data, item.second, node);
 				expect(artifact.first.wasOk(), artifact.first.toMessageWithLocation());
 

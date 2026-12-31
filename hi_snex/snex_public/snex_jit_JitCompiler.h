@@ -124,7 +124,8 @@ public:
 	void setLinkedNamespaces(const StringArray& names);
 	int getLinkedNamespaceEnd() const;
 
-	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code, int channels = 2);
+	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code, int channels = 2,
+		std::vector<hise::UriLocation> sourceLines = {});
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 	NamespaceHandler& parseWithoutCompilation(const juce::String& code);
@@ -135,7 +136,8 @@ public:
 
 	/** Validate declarations and function bodies in a disposable compiler, without generating code. */
 	static hise::UriError validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
-	                                     const SnexCallableObjectBase::RuntimeCallableList& callables);
+		const SnexCallableObjectBase::RuntimeCallableList& callables,
+		const std::vector<hise::UriLocation>& sourceLines = {});
 
 #endif
 	Result getCompileResult();

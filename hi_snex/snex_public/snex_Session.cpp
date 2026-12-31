@@ -53,6 +53,7 @@ bool LibraryTestSource::prepare(const Diagnostics::Source& source,
 		[](const auto& b) { return !b.parameters; }), pp.blocksFound.end());
 	auto input = source;
 	input.code = code;
+	input.sourceLines = locations->sourceLines;
 	analysis = Diagnostics::inspect(input, processed, pp);
 	for (const auto& error : analysis->blockIssues)
 		logger.logUriError(UriError::Compilation, error, sendNotificationSync);
@@ -506,7 +507,7 @@ void SnexSession::finaliseRuntimeCallables()
 			getGlobalScope().deregisterObject(c);
 
 		hiseRuntimeClasses.clear();
-		throw convertToUriError(ok);
+		throw getLastCompileError();
 	}
 
 	runtimeCallablesFinalised = true;
@@ -612,17 +613,29 @@ UriError SnexSession::convertToUriError(const Result& r)
 	}
 }
 
+UriError SnexSession::getLastCompileError()
+{
+	// Result alone loses the URI and carries compiler coordinates, not the mapped diagnostic.
+	for (auto& entry : errorProvider.getErrorList(UriError::Compilation))
+	{
+		if (entry.first.errorType != UriError::Error)
+			continue;
+
+		entry.first.sourceType = UriError::SourceType::None; // The caller may log it again.
+		return entry.first;
+	}
+
+	return convertToUriError(lastCompileResult);
+}
+
 Result SnexSession::compileFromSource()
 {
 	auto content = getUriContent(source->getUri());
 
-	if (!content.first)
-		return Result::fail("Can't resolve " + source->getUri());
-
 	if (content.first)
 		return compile(content.second);
 
-	lastCompileResult = Result::fail(content.second);
+	lastCompileResult = Result::fail("Can't resolve " + source->getUri());
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Diagnostics);
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Runtime);
@@ -634,6 +647,7 @@ Result SnexSession::compile(const String& sourceText)
 {
 	auto sourceSnapshot = sourceText;
 	auto linkedNamespaces = cd.linkedNamespaces;
+	auto sourceLines = cd.sourceLines;
 	exportNamespaces.clear();
 	UriErrorLogger::SimpleProfiler sp("source compilation");
 
@@ -652,13 +666,23 @@ Result SnexSession::compile(const String& sourceText)
 	{
 		UriErrorLogger::SimpleProfiler sp("registering libraries");
 #if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
-		if (sourceSnapshot.contains("#include"))
+		if (sourceLines.empty() && sourceSnapshot.contains("#include"))
 		{
 			auto status = jit::SourceLibraries::prepareHandwritten(getSourceLibraries(), sourceSnapshot,
-				getBaseLocation(), scope.getPreprocessorDefinitions(), &linkedNamespaces);
+				getBaseLocation(), scope.getPreprocessorDefinitions(), &linkedNamespaces, false, &sourceLines);
 
 			if (!status.wasOk())
+			{
+				// Link errors already refer to the unexpanded input or to a dependency.
+				sourceLines.clear();
+				if (status.line < 1 && status.charIndex >= 0 && status.uri == getBaseLocation().uri)
+				{
+					UriLocationBuilder root(sourceText, sourceText);
+					root.baseLocation = getBaseLocation();
+					status.fillLocation(root.createLocation(status.charIndex));
+				}
 				throw status;
+			}
 		}
 #endif
 		// Reuse the include scan before the SNEX-only node transformers inject root callbacks.
@@ -671,13 +695,16 @@ Result SnexSession::compile(const String& sourceText)
 		if (e.uri.isEmpty())
 			e.uri = getBaseLocation().uri;
 
+		if (e.uri == getBaseLocation().uri)
+			UriLocationBuilder::mapSourceLine(e, sourceLines);
+
 		lastCompileResult = Result::fail(e.errorMessage);
 		errorProvider.logUriError(hise::UriError::SourceType::Compilation, e);
 		return lastCompileResult;
 	}
 	
 	compiler.setLinkedNamespaces(linkedNamespaces);
-	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot, cd.numChannels);
+	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot, cd.numChannels, std::move(sourceLines));
 	parameterEnums = compiler.getNamespaceHandler().parameterEnums;
 	snexExclusive = compiler.isSnexExclusive();
 	usedRuntimeSignatures = compiler.getUsedRuntimeSignatures();

@@ -39,12 +39,13 @@ struct Normalizer : public PassBase
 	Normalizer(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
 	using Trace = GraphAST::Trace;
-	std::map<int, Trace> origins;
+	// Index by diagnostic, not source offset: two placements can fail at the same library token.
+	std::map<size_t, Trace> origins;
 	Trace activeTrace;
 	ModelBuilder* analysis = nullptr;
 	bool linked = false;
 	int templateExpansions = 0;
-	std::vector<TokenLocation::Error> recovered;
+	std::vector<std::pair<TokenLocation::Error, Trace>> recovered;
 
 	std::vector<Linker::Tap> taps;
 
@@ -140,10 +141,14 @@ struct Normalizer : public PassBase
 		}
 		catch (const TokenLocation::Error& e)
 		{
-			if (!activeTrace.empty()) origins[e.charIndex] = activeTrace;
+			if (!activeTrace.empty()) origins.emplace(errors.size(), activeTrace);
 			errors.push_back(e);
 		}
-		errors.insert(errors.end(), recovered.begin(), recovered.end());
+		for (auto& item : recovered)
+		{
+			origins.emplace(errors.size(), std::move(item.second));
+			errors.push_back(std::move(item.first));
+		}
 		processed = true;
 		return result;
 	}
@@ -458,7 +463,19 @@ private:
 			for (int i = 0; i < d.formals.size(); ++i)
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
 			auto nested = trace;
-			nested.emplace_back(name, d.offset);
+			// A consumer definition invokes its prototype on the RHS, not at the declared name.
+			int frameOffset = d.offset;
+			if (d.originalName.isEmpty())
+			{
+				const auto target = ast.declarations.find(d.expression.path);
+				if (target != ast.declarations.end() && target->second.originalName.isNotEmpty())
+					frameOffset = d.expression.offset;
+			}
+			nested.emplace_back(name, frameOffset);
+			// Capture inline names before descending. Imported bodies have no consumer invocation range.
+			if (d.originalName.isNotEmpty() && !e.invocation.range.isEmpty())
+				if (const auto* id = GraphAST::find(e.properties, "ID"))
+					nested.emplace_back(id->value.toString(), e.offset);
 			node = instantiate(d.expression, inner, operand, cable, nested, d.structured ? nullptr : exported);
 			// The outermost structured declaration owns the public interface, not an extra nested chain.
 			if (exported && d.structured)
@@ -475,6 +492,7 @@ private:
 					Expression chain;
 					chain.path = "container.chain";
 					chain.scope = inner;
+					chain.trace = nested;
 					chain.children.push_back(std::move(node));
 					node = std::move(chain);
 				}
@@ -684,8 +702,7 @@ private:
 				if (!analysis || row.kind != Row::Parameter || !calls.isEmpty()) throw;
 				bucket.resize(checkpoint);
 				row.outputs.clear();
-				origins[e.charIndex] = activeTrace;
-				recovered.push_back(e);
+				recovered.emplace_back(e, activeTrace);
 			}
 		}
 	}

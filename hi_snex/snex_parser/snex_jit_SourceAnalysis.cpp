@@ -323,14 +323,21 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		collect(result);
 	}
 	if (!expand) source_analysis::checkGraphDocumentation(*this, catalogue.get());
+	auto locate = [&](hise::UriLocation& location)
+	{
+		if (location.uri != source.baseLocation.uri && location.uri.isNotEmpty())
+			return;
+
+		const auto prefix = source.code.substring(0, location.charIndex);
+		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		UriLocationBuilder::mapSourceLine(location, source.sourceLines);
+	};
 	for (auto& e : blockIssues)
 	{
-		if (e.uri != source.baseLocation.uri && e.uri.isNotEmpty())
-			continue;
-
-		const auto prefix = source.code.substring(0, e.charIndex);
-		e.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-		e.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		locate(e);
+		for (auto& frame : e.callstack)
+			locate(frame.second);
 	}
 	errors.addArray(blockIssues);
 }

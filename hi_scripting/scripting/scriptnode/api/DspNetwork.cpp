@@ -2170,7 +2170,7 @@ struct GraphDebugNode final : public SnexCallableObjectNode, public snex::SnexSe
 		// Compile the first instance now to obtain the factory metadata and report source errors
 		// before constructing the network. Subsequent placements must not share DSP state.
 		auto first = compile();
-		if (first->getLastResult().failed()) return UriError::fail(first->getLastResult().getErrorMessage());
+		if (first->getLastResult().failed()) return first->getLastCompileError();
 		auto create = [first, compile](OpaqueNode& node, bool) mutable
 		{
 			auto s = first != nullptr ? std::exchange(first, SessionPtr()) : compile();
@@ -2200,6 +2200,8 @@ static UriError compileGraphImports(const dsl::Compiler::Model& model, const sne
 	{
 		const auto& source = model.wrappedSources.count(name) ? model.wrappedSources.at(name) : localSource;
 		auto node = cd.withInstanceId(name).withPolyHandler(&voices);
+		if (auto lines = model.wrappedSourceLines.find(name); lines != model.wrappedSourceLines.end())
+			node.sourceLines = lines->second;
 		if (debugInstances)
 		{
 #if SNEX_INTERPRETER_BACKEND

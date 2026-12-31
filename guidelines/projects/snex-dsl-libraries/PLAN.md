@@ -47,9 +47,22 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L5.2
   Interview: [L5.3 SNEX suite decisions](SPEC.md#l53-snex-suite-decisions) - conditional test code, explicit runs, indexed assertions and isolation.
-- [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
+- [x] L6 - Share resolved library symbols and original source locations
+  Status: accepted
   Requires: #L5.3
-  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - consumer and author services, source locations, F5 and test hover.
-- [ ] L7 - Verify end-to-end reuse and publish library examples
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - symbol identity, source ranges and diagnostics.
+- [ ] L6.1 - Complete, document and navigate library symbols
   Requires: #L6
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - consumer, author and private file services.
+- [ ] L6.2 - Refresh project dependents on library changes
+  Requires: #L6.1
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - F5, external saves and transitive invalidation.
+- [ ] L6.3 - Validate and run libraries on F5 with shared test hover
+  Requires: #L6.2
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - ordered execution and test documentation.
+- [ ] L6.4 - Debug library placements and display live cable probes
+  Requires: #L6
+  Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - interpreter placement filtering and live values.
+- [ ] L7 - Verify end-to-end reuse and publish library examples
+  Requires: #L6.3, #L6.4
   Interview: pending
