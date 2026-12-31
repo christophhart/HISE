@@ -111,12 +111,21 @@ Result MirBuilder::parse()
 			currentState->functionManager.roots.build(currentState->input);
 		}
 
+		currentState->rootLayout.build(currentState->input);
+		for (const auto& item : currentState->rootLayout.entries)
+			currentState->dataManager.addGlobalData(item.second.id, item.second.type);
+
 		return parseInternal(root);
 	}
 	catch (const String& error)
 	{
 		return Result::fail(error);
 	}
+}
+
+const RootLayout& MirBuilder::getRootLayout() const
+{
+	return currentState->rootLayout;
 }
 
 ValueTree MirBuilder::getGlobalData()

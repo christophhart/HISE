@@ -49,3 +49,15 @@
 - Windows CDB exceeded 15 minutes; documented --no-cdb completed the full suite.
 
 <!-- end implementation reflection -->
+
+
+## M2 - Move globals into aligned instance storage
+
+### Implementation reflection
+
+#### Discoveries
+
+- Empty roots need unique addresses and at least one reported storage byte for interpreter borrowing even when their logical size is zero.
+- The layout distinguished A::n, B::n and A_n, but constructor scheduling and initial-state capture still used leaf IDs. Preserved qualified IDs and tested a namespaced constructor in JIT and SNOB.
+
+<!-- end implementation reflection -->

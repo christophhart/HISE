@@ -6281,41 +6281,166 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 
 void SnexComplexTests::testUniformSpanMirData()
 {
-	/** Setup: Compile small, sub-threshold, large and nested uniformly initialized spans.
-	*  Scenario: Lower their shared AST to MIR text.
-	*  Expected: Only the large spans use the compact repeat directive.
-	*/
-	if (!shouldRunTest("Uniform span MIR data"))
-		return;
+	/** Setup: Compile uniform spans and a nonuniform span of padded records.
+	 *  Scenario: Read both ends in generated code and mutate the same storage from the host.
+	 *  Expected: Values survive expansion, alignment gaps and the stride between records.
+	 */
+	if (shouldRunTest("Uniform span MIR data"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		auto object = compiler.compileJitObject(R"(
+			span<float, 4> small = { 1.0f };
+			span<int, 96> mid = { 7 };
+			span<float, 200> large = { 1.0f };
+			struct Inner { float value = 1.5f; };
+			struct Outer { Inner inner; int number = 7; };
+			span<Outer, 104> nested = { {{1.5f}, 7} };
+			struct Record { int tag = 0; double value = 0.0; };
+			span<Record, 2> records = { {3, 2.5}, {11, -4.25} };
+			float read()
+			{
+				return small[3] + (float)mid[95] + large[0] + large[199]
+					+ nested[0].inner.value + (float)nested[103].number;
+			}
+			double difference()
+			{
+				return records[0].value - records[1].value + (double)(records[1].tag - records[0].tag);
+			}
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+		{
+			expectEquals(object["read"].call<float>(), 18.5f);
+			expectEquals(object["difference"].call<double>(), 14.75);
+			if (auto large = object.getVariablePtr<float>("large"))
+			{
+				for (int i = 0; i < 200; ++i)
+					expectEquals(large[i], 1.0f);
+				large[199] = 4.0f;
+				expectEquals(object["read"].call<float>(), 21.5f);
+			}
+			else
+				expect(false, "Missing large span storage");
+		}
+	}
 
-	GlobalScope memory;
-	Compiler compiler(memory);
-	auto object = compiler.compileJitObject(
-		"span<float, 4> small = { 1.0f }; "
-		"span<int, 96> mid = { 7 }; "
-		"span<float, 200> large = { 1.0f }; "
-		"struct Inner { float value = 1.5f; }; "
-		"struct Outer { Inner inner; int number = 7; }; "
-		"span<Outer, 104> nested = { {{1.5f}, 7} }; "
-		"int main(int input) { return input; }");
-	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
-	if (compiler.getCompileResult().failed())
-		return;
+	/** Setup: Identical constructor-free layouts with empty roots and a shadowed scalar.
+	 *  Scenario: Call the first function with the second binding, with and without inlining.
+	 *  Expected: Scalar and member reference writes follow the binding, not the code address.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR instance roots" : "MIR instance roots"))
+			continue;
 
-	auto input = mir::MirCompiler::createLoweringInput(compiler.getAST(),
-		compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
-	mir::MirBuilder builder(input);
-	auto result = builder.parse();
-	expect(result.wasOk(), result.getErrorMessage());
-	if (result.failed())
-		return;
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (inlineCalls)
+			scope.addOptimization(OptimizationIds::Inlining);
 
-	auto text = builder.getMirText();
-	expect(text.contains("repeat 4, 200"), "Large uniform span was expanded into MIR data lines");
-	expect(text.contains("repeat 8, 104"), "Nested uniform span was expanded into MIR data lines");
-	expect(!text.contains("repeat 4, 96") && !text.contains("repeat 4, 4"),
-		"Small spans should retain the ordinary data path");
-	expect(text.length() < 10000, "Uniform span MIR text is unexpectedly large");
+		const String code = R"(
+			int count = 7;
+			struct Empty {};
+			Empty first;
+			Empty second;
+			struct Meter { int tag = 3; double level = 1.5; };
+			Meter meter;
+			span<float, 4> lanes = { 2.0f };
+			void add(double& level, int input)
+			{
+				int count = input + 1;
+				level += (double)count;
+			}
+			double advance(int input)
+			{
+				add(meter.level, input);
+				count += meter.tag;
+				return meter.level + (double)count + (double)lanes[3];
+			}
+		)";
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		auto a = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!a)
+			continue;
+
+		auto first = a.getVariablePtr<void>("first");
+		auto second = a.getVariablePtr<void>("second");
+		expect(first != nullptr && second != nullptr && first != second);
+		auto meter = a.getVariablePtr<void>("meter");
+		auto lanes = a.getVariablePtr<float>("lanes");
+		expect(meter != nullptr && reinterpret_cast<uintptr_t>(meter) % alignof(double) == 0);
+		expect(lanes != nullptr && reinterpret_cast<uintptr_t>(lanes) % span<float, 4>::alignment() == 0);
+
+		compiler.reset();
+		auto b = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!b)
+			continue;
+
+		auto advance = a["advance"];
+		auto other = b["advance"];
+		expect(advance.object != nullptr && other.object != nullptr && advance.object != other.object);
+		auto countA = a.getVariablePtr<int>("count");
+		auto countB = b.getVariablePtr<int>("count");
+		expect(countA != nullptr && countB != nullptr && countA != countB);
+		if (countA == nullptr || countB == nullptr || other.object == nullptr)
+			continue;
+
+		*countB = 20;
+		advance.object = other.object;
+		expectEquals(advance.call<double>(2), 29.5);
+		expectEquals(*countB, 23);
+		expectEquals(*countA, 7);
+		expectEquals(other.call<double>(1), 34.5);
+		expectEquals(a["advance"].call<double>(0), 14.5);
+	}
+
+	/** Setup: A direct parameter root starts unbound beside two possible targets.
+	 *  Scenario: Call before connecting, then connect and redirect the same pointer member.
+	 *  Expected: Null is harmless and each subsequent call updates only the current target.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR parameter root" : "MIR parameter root"))
+			continue;
+
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (inlineCalls)
+			scope.addOptimization(OptimizationIds::Inlining);
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::MathNodeLibrary(compiler, 2));
+		libraries.add(new Types::ParameterLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+			math::add<1> first;
+			parameter::plain<math::add<1>, 0> amount;
+			math::add<1> second;
+			int test(int input)
+			{
+				amount.call(99.0);
+				amount.connect<0>(first);
+				amount.call(3.0);
+				amount.connect<0>(second);
+				amount.call((double)input);
+				span<float, 2> data = { 0.0f };
+				first.processFrame(data);
+				second.processFrame(data);
+				return (int)data[0];
+			}
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(5), 8);
+	}
 }
 
 void SnexComplexTests::testSelectedLibraryNativeImports()

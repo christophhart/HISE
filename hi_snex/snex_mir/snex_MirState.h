@@ -462,6 +462,7 @@ struct State
 	InstructionManager instructionManager;
 
 	LoweringInput input;
+	RootLayout rootLayout;
 	ValueTree currentTree;
 	
 	Array<TextLine> lines;

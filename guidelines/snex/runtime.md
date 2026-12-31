@@ -37,7 +37,7 @@ live node is a `SnexSession` or that it has a corresponding artifact.
 ### Calling a generated entry point
 
 Typed MIR functions receive a hidden `_instance_` before any member `_this_` and source arguments.
-The current token is the owning MIR collection. It does not relocate globals or allow code sharing yet.
+The pointer addresses the aligned root block owned by this instance, even for an empty layout.
 Generated callers forward it unchanged, including when a base adjustment changes `_this_`. Return blocks
 are result operands, not source arguments. Native imports, untyped MIR and the interpreter retain their
 existing conventions. Neither SNOB v10 metadata nor the public argument list includes the token.
@@ -58,8 +58,13 @@ previous bindings. Do not retain the code address alone, including for parameter
 
 ### Root ownership and failure cases
 
-[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp) exposes separate linked
-symbols, not one relocatable buffer. Changing `dataItems` after linking cannot redirect generated accesses.
+[RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets
+and target alignments before instruction selection. Each typed module gets constructor-free initial bytes
+copied to its final aligned block. Empty roots reserve distinct addresses. Padding in the serialized
+initializer is not the object's logical size. Generated accesses use `_instance_ + offset`; member offsets
+are relative to their receiver. Constructors bind internal links only after storage is in place.
+[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp), debugger inspection,
+native initialization and generated functions use the same bytes. This does not automatically reuse code.
 [Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
 size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
 `isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.

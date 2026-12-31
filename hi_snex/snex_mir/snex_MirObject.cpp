@@ -93,8 +93,8 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 		FunctionData result;
 		if (auto it = lifecycleFunctions.find(label); it != lifecycleFunctions.end())
 		{
-			result.function = it->second;
-			result.object = this;
+			result.function = it->second.function;
+			result.object = it->second.object;
 		}
 		return result;
 	}
@@ -103,7 +103,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	{
 		for (auto& a : dataIds)
 		{
-			if (a.id.getIdentifier() == id)
+			if (a.id.toString() == id.toString())
 			{
 				switch (a.typeInfo.getType())
 				{
@@ -203,11 +203,43 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	MIR_context* ctx;
 	Array<MIR_module*> modules;
 
+	// Keep previously published addresses stable if the compiler appends another module.
+	OwnedArray<MemoryBlock> instanceBlocks;
+	bool shareableLayout = true;
+
+	void* initialiseStorage(const RootLayout& layout)
+	{
+		const size_t bytes = std::max<size_t>(1, layout.initialBytes.getSize());
+		const auto alignment = layout.alignment;
+		if (alignment == 0 || bytes > std::numeric_limits<size_t>::max() - (alignment - 1))
+			throw String("Invalid MIR root storage size");
+
+		auto block = instanceBlocks.add(new MemoryBlock(bytes + alignment - 1, true));
+		auto base = static_cast<uint8*>(block->getData());
+		auto remainder = reinterpret_cast<uintptr_t>(base) % alignment;
+		if (remainder != 0)
+			base += alignment - remainder;
+
+		if (layout.initialBytes.getSize() != 0)
+			std::memcpy(base, layout.initialBytes.getData(), layout.initialBytes.getSize());
+		shareableLayout = shareableLayout && layout.shareable;
+		for (const auto& pair : layout.entries)
+		{
+			const auto& entry = pair.second;
+			dataItems.set(entry.id, base + entry.offset);
+			dataSizes.set(entry.id, std::max<size_t>(1, entry.size));
+			auto type = entry.type == "int" ? Types::ID::Integer : entry.type == "float" ? Types::ID::Float
+			          : entry.type == "double" ? Types::ID::Double : Types::ID::Pointer;
+			dataIds.add(Symbol(NamespacedIdentifier::fromString(entry.id), TypeInfo(type, false, false)));
+		}
+		return base;
+	}
+
 	HashMap<String, void*> dataItems;
 	HashMap<String, size_t> dataSizes;
 
 	std::map<String, FunctionData> functionMap;
-	std::map<String, void*> lifecycleFunctions;
+	std::map<String, FunctionData> lifecycleFunctions;
 	std::map<String, LoweringFunction> rootFunctions;
 
 	ValueTree globalData;
@@ -498,7 +530,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 	{
 		auto code = b.getMirText();
 		lowering.flush();
-		auto ok = compileModule(code, true);
+		auto ok = compileModule(code, &b.getRootLayout());
         
 		for (const auto& entry : b.getRootFunctionIndex().getRootFunctions())
 			getFunctionClass()->rootFunctions.emplace(entry);
@@ -533,10 +565,10 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 		return compileMirCode(v);
 	}
 
-	return compileModule(code, false);
+	return compileModule(code, nullptr);
 }
 
-snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code, bool generated)
+snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code, const RootLayout* layout)
 {
 	if (currentFunctionClass == nullptr)
 		currentFunctionClass = new MirFunctionCollection();
@@ -552,6 +584,8 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
         File fs;
         
 		auto ctx = getFunctionClass()->ctx;
+		const bool generated = layout != nullptr;
+		auto instance = generated ? getFunctionClass()->initialiseStorage(*layout) : nullptr;
 
 		{
 			UriErrorLogger::SimpleProfiler scan("MIR scanning");
@@ -633,8 +667,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 							    String(x->vars->varr[firstArgument].name) != "_instance_")
 								throw String("Missing MIR instance prefix: ") + x->name;
 
-							// Until storage moves, the owning collection is the stable instance token.
-							fd.object = getFunctionClass();
+							fd.object = instance;
 							++firstArgument;
 						}
 
@@ -657,7 +690,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 						// Construction and teardown take the root followed by the adjusted receiver.
 						if (generated && x->nres == 0 && x->nargs == 2 && x->vars->varr[1].type == MIR_T_I64 &&
 						    String(x->vars->varr[1].name) == "_this_")
-							getFunctionClass()->lifecycleFunctions.emplace(String(x->name), fd.function);
+							getFunctionClass()->lifecycleFunctions.emplace(String(x->name), fd);
 						getFunctionClass()->functionMap.emplace(s, fd);
 					}
                 }
