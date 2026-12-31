@@ -226,6 +226,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
 	Compiler c(gs);
 	c.setContext(cd.context, snexExclusive);
+	c.setLinkedNamespaces(cd.linkedNamespaces);
 	c.setUriErrorLogger(this, getBaseLocation());
 	c.setUseInterpreter(false);
 

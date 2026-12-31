@@ -147,6 +147,160 @@ File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
         self.assertIn('SNEX generation not implemented', error)
         self.assertFalse(self.source.with_suffix('.snob').exists())
 
+    def test_native_parity(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        shutil.copy(Path(__file__).parent / 'fixtures/native_parity/replicas.snexlib', libs)
+        source = self.root / 'Test.snex'
+
+        def compare(native, replica, trace, probes, setup=''):
+            # Count mismatches at each transition so errors cannot cancel out.
+            lines = ['#include <replicas>', f'{native} a;', f'replicas::{replica} b;',
+                     setup, 'int test() { int mismatches = 0;']
+            for operation in [''] + trace:
+                checks = list(probes)
+                if operation.startswith('?'):
+                    checks.insert(0, operation[1:])
+                elif operation:
+                    lines.extend(f'{name}.{operation};' for name in ('a', 'b'))
+                for probe in checks:
+                    left, right = (probe.replace('$', name) for name in ('a', 'b'))
+                    lines.append(f'mismatches += ({left} != {right});')
+            source.write_text('\n'.join(lines + ['return mismatches;', '}']))
+            for level in ('O0', 'O3'):
+                with self.subTest(native=native, level=level):
+                    output = self.cli('run', '--input:Test.snex', '--function:test', '--backend:jit',
+                                      '--optimizations:' + level)
+                    self.assertEqual(int(output.split('Output: ')[1].split()[0]), 0)
+
+        for scalar, suffix in [('float', 'f'), ('double', '')]:
+            compare('s' + scalar, f'Ramp<{scalar}>', [
+                f'set(0.25{suffix})', 'prepare(1000.0, 4.0)', f'set(1.0{suffix})', '?$.advance()',
+                f'set(-0.25{suffix})', *['?$.advance()'] * 5, f'set(0.5{suffix})', 'reset()',
+                'prepare(0.0, 2.0)', f'set(0.0{suffix})', 'prepare(1000.0, 2.5)', f'set(1.0{suffix})',
+                '?$.advance()', '?$.advance()', 'prepare(1000.0, 3.0)', f'set(0.0{suffix})',
+                *['?$.advance()'] * 4], ['$.get()', '$.isActive()'])
+        compare('ModValue', 'Modulation', ['?$.getChangedValue($out)', 'setModValue(0.1)',
+                'setModValueIfChanged(0.1)', '?$.getChangedValue($out)', '?$.getChangedValue($out)',
+                'setModValueIfChanged(0.10000000001)', '?$.getChangedValue($out)',
+                'setModValue(0.1)', '?$.getChangedValue($out)', 'setModValueIfChanged(-0.75)',
+                '?$.getChangedValue($out)'], ['$.getModValue()', '$out'], 'double aout = 9.0; double bout = 9.0;')
+        compare('FFTInfo', 'Spectrum', ['fftSize = 1024', 'sampleRate = 48000.0', 'inputPosition = 512.0',
+                'outputPosition = 768.0', 'inputDelta = 128.0'], ['$.getBinFrequency(3)', '$.getBinIndex(440.0)',
+                '$.getFrequencyResolution()', '$.getExpectedPhaseAdvance(7)', '$.getInputTime()', '$.getOutputTime()'])
+        compare('PrepareSpecs', 'Specs', ['sampleRate = 44100.0', 'blockSize = 32', 'numChannels = 2'],
+                ['$.sampleRate', '$.blockSize', '$.numChannels'])
+        compare('OscProcessData', 'Oscillator', ['delta = 0.125', 'uptime = 1.5', 'data.referTo(samples, 2, 0)'],
+                ['$.uptime', '$.delta', '$.data.size()'], 'span<float, 2> samples = { 0.5f };')
+
+    def test_native_namespaces(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        for version in [2, 10]:
+            (libs / f'base.{version}.0.0.snexlib').write_text(
+                'namespace util { struct Value { int n = ' + str(version) + '; }; }\n'
+                '#lib\nexport namespace util;\n#endlib\n')
+        (libs / 'other.snexlib').write_text('#include <base>\n#lib\n#endlib\n')
+        (libs / 'stack.snex').write_text('template <typename T> struct midi_stack { span<T, 128> data; };\n')
+        entry = (libs / 'containers.snexlib')
+        library = '''#include <base>
+namespace internal { struct Private { int n = 2; }; }
+namespace storage
+{
+#include "stack.snex"
+}
+namespace midi { struct EventIndex { util::Value v; }; }
+#lib
+export namespace storage;
+export namespace midi;
+#endlib
+'''
+        entry.write_text(library)
+        source = self.root / 'Test.snex'
+        args = ('run', '--input:Test.snex', '--function:test', '--backend:jit')
+        consumer = '''template <int NV> struct Node
+{
+    storage::midi_stack<span<float, 2>> stack;
+    midi::EventIndex index;
+};
+Node<1> node;
+util::Value value;
+int test() { node.stack.data[1][0] = 3.0f; return (int)node.stack.data[1][0] + node.index.v.n + value.n; }
+'''
+        raw = '#include <containers>\n#include <other>\n#include <containers>\n' + consumer
+        source.write_text(raw)
+        self.assertIn('Output: 23', self.cli(*args))
+        source.write_text('#pragma snexclusive\nnamespace util { struct Value { int n = 10; }; }\nnamespace storage {\n' +
+                          (libs / 'stack.snex').read_text() + '}\nnamespace midi { struct EventIndex { util::Value v; }; }\n' +
+                          consumer)
+        self.assertIn('Output: 23', self.cli(*args))
+        source.write_text(raw.replace('util::Value value;', 'internal::Private value;'))
+        self.cli(*args, fail=True)
+        source.write_text(raw)
+        for text, error in [(library.replace('namespace midi {', 'namespace hidden {'), 'Missing namespace block'),
+                            ('namespace midi {}\n' + library, 'Duplicate namespace block'),
+                            ('#include <containers>\n' + library, 'cycle'),
+                            (library.replace('namespace midi {', 'namespace util {}\nnamespace midi {').replace(
+                                'export namespace midi;', 'export namespace util; export namespace midi;'),
+                             'Conflicting namespace')]:
+            entry.write_text(text)
+            self.assertIn(error, self.cli(*args, fail=True))
+
+    def test_native_namespace_cpp_export(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'base.snexlib').write_text('namespace detail { struct State { int n = INITIAL; }; }\n'
+                                           '#lib\nexport namespace detail;\n#endlib\n')
+        entry = libs / 'containers.snexlib'
+        library = '''#include <base>
+namespace storage
+{
+    namespace nested { struct Item { int x = 1; }; }
+    template <typename T> struct Counter
+    {
+        detail::State state;
+        T next() { state.n += 1; return (T)state.n; }
+    };
+}
+#lib
+export namespace storage;
+#endlib
+'''
+        entry.write_text(library)
+        source = self.root / 'Test.snex'
+        raw = '#include <containers>\nstorage::Counter<int> counter;\nint test() { return counter.next(); }\n'
+        source.write_text(raw)
+        args = ('run', '--input:Test.snex', '--function:test', '-DINITIAL=123')
+        for backend in ('jit', 'interpreter', 'snob'):
+            self.assertIn('Output: 124', self.cli(*args, '--backend:' + backend))
+
+        def check_header(header):
+            before, after = header.split('struct RawProgram', 1)
+            self.assertEqual(before.count('namespace storage'), 1)
+            self.assertLess(before.index('namespace detail'), before.index('namespace storage'))
+            self.assertIn('namespace nested', before)
+            self.assertIn('int n = 123;', before)
+            self.assertNotIn('namespace storage', after)
+            self.assertIn('storage::Counter<int> counter;', after)
+            self.assertNotIn('#include <containers>', header)
+
+        check_header(self.cli(*args, '--dump-cpp'))
+        hise = Path(__file__).resolve().parents[2]
+        self.cli('export', '--input:Test.snex', '--output:built', '--name:Probe', '-DINITIAL=123',
+                 '--hise-path:' + str(hise))
+        check_header(next((self.root / 'built/Source').glob('Object_*.h')).read_text())
+        registry = (self.root / 'built/Source/EmbeddedData.h').read_text()
+        self.assertIn('"detail,storage"', registry)
+        for name in ('storage', 'local'):
+            source.write_text(raw + 'namespace ' + name + ' { struct Other {}; }\n')
+            self.assertIn('#pragma snexclusive', self.cli(*args, fail=True))
+        source.write_text('#pragma snexclusive\n' + raw)
+        self.assertIn('Remove #pragma snexclusive', self.cli(*args, '--dump-cpp', fail=True))
+        source.write_text(raw)
+        for declaration in ('int shared = 0;', 'detail::State shared;'):
+            entry.write_text(library.replace('namespace nested {', 'namespace nested { ' + declaration))
+            self.assertIn('namespace state', self.cli(*args, fail=True))
+
     def test_wrapped_library(self):
         self.create_node()
         libs = self.root / 'DspNetworks/Libraries/nlib'

@@ -433,6 +433,9 @@ struct SnexCallableObjectBase : public ReferenceCountedObject,
 		StringArray optimizations;
 		var preprocessors;
 		PolyHandler* polyHandler = nullptr;
+
+		/** Ordered namespace prefix of a prelinked authoring source, never inferred from user code. */
+		StringArray linkedNamespaces;
 	};
 
 	using Ptr = ReferenceCountedObjectPtr<SnexCallableObjectBase>;

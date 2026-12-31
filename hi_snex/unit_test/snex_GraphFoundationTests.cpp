@@ -738,21 +738,25 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expectEquals(metadata.parameterUnits.joinIntoString(","), String("gain"));
 			expectEquals(metadata.parameterEnums["Trimmer"].joinIntoString(","), String("Level"));
 
-			/** Setup: The same node behind a public library alias, with an implicit parameter block.
+			/** Setup: A pinned node using its release's native namespace and an implicit parameter block.
 			 *  Scenario: Compile one graph-local factory and load it twice with different parameter values.
 			 *  Expected: Repeated placements share code but not parameter state or DSP objects.
 			 */
 			const auto impl = source.code.substring(source.code.indexOf("struct Helper"))
 				.replace("#parameters <Trimmer>", "#parameters");
 			SourceLibraries::Files files {
-				{ "trim.snexlib", "#include \"src/entry.snex\"\n#lib\nimport Trimmer; export Trimmer as Level;\n#endlib\n" },
+				{ "trim.1.0.0.snexlib", "namespace controls { struct Gain { float level = 1.0f; }; }\n"
+				  "#include \"src/entry.snex\"\n#lib\nexport namespace controls; "
+				  "import Trimmer; export Trimmer as Level;\n#endlib\n" },
+				{ "trim.2.0.0.snexlib", "namespace controls { struct Changed {}; }\n"
+				  "#lib\nexport namespace controls;\n#endlib\n" },
 				{ "src/entry.snex", "#if 0\n#include \"absent.snex\"\n#endif\n#include \"Trimmer.snex\"\n" },
-				{ "src/Trimmer.snex", impl }
+				{ "src/Trimmer.snex", impl.replace("Helper gain;", "controls::Gain gain;") }
 			};
 			SourceLibraries::Provider::Ptr libraries = new SourceLibraries::Provider("Project", files);
 			Graph::Input imported;
 			imported.graphId = "Consumer";
-			imported.source = "import trim; export trim::Level[Level:0.25] -> trim::Level[Level:0.75];";
+			imported.source = "import trim:1.0.0; export trim::Level[Level:0.25] -> trim::Level[Level:0.75];";
 			auto snapshotView = libraries->getOrCreate();
 			auto composition = snapshotView->bind(imported, catalogue);
 			expect(composition.dependencies.edges.size() == 3);

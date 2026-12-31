@@ -376,15 +376,58 @@ SourceLibraries::Document SourceLibraries::readBlocks(const Target& target,
 	{
 		Preprocessor pp(*text);
 		pp.setCurrentFileName(target.path);
-		pp.libraryInclude = [&](int, const String& name, bool quoted)
+		int depth = 0;
+		Document::NativeBlock* current = nullptr;
+		pp.librarySource = [&](int offset, const String& code)
 		{
-			if (quoted)
+			ParserHelpers::TokenIterator token(code);
+			auto index = [&](String::CharPointerType p)
+			{
+				return offset + (int)CharacterFunctions::lengthUpTo(code.getCharPointer(), p);
+			};
+
+			while (!token.isEOF())
+			{
+				if (depth == 0 && token.currentType == JitTokens::namespace_)
+				{
+					const int start = index(token.location.location);
+					token.skip();
+					auto name = token.parseIdentifier().toString();
+					current = &doc.namespaces.emplace_back();
+					current->name = name;
+					current->range = { start, start };
+					token.match(JitTokens::openBrace);
+					++depth;
+					continue;
+				}
+
+				if (token.currentType == JitTokens::openBrace)
+					++depth;
+				else if (token.currentType == JitTokens::closeBrace && --depth == 0 && current)
+				{
+					current->range.setEnd(index(token.p));
+					current = nullptr;
+				}
+
+				token.skip();
+			}
+		};
+		pp.libraryInclude = [&](int at, const String& name, bool quoted)
+		{
+			if (!quoted)
+				doc.dependencies.emplace(at, name);
+			else if (current)
+				current->includes.emplace(at, name);
+			else
 				doc.includes.add(name);
 
-			return quoted;
+			return true;
 		};
 		pp.addDefinitionsFromScope(definitions);
 		pp.process();
+
+		if (current)
+			fail(current->range.getStart(), "Unclosed namespace " + current->name);
 
 		for (const auto& block : pp.blocksFound)
 		{
@@ -474,8 +517,15 @@ struct SourceLibraries::Traversal
 			{
 				if (quoted)
 					replacements[at] = include(path, name);
+				else if (owner.sources.families.count(name))
+				{
+					dependencies.addIfNotAlreadyThere(name);
+					replacements[at] = {};
+				}
+				else
+					return false;
 
-				return quoted;
+				return true;
 			};
 			pp.process();
 
@@ -502,6 +552,8 @@ struct SourceLibraries::Traversal
 
 			for (const auto& name : document.includes)
 				code << include(target.path, name);
+
+			document.implementationDependencies = dependencies;
 
 			Diagnostics::Source source;
 			source.baseLocation.uri = target.path;
@@ -541,6 +593,7 @@ struct SourceLibraries::Traversal
 				document.nodes.emplace(item);
 				owner.result.nodes.emplace(id, item.second);
 				owner.result.implementations.emplace(id, linked);
+				owner.owners.emplace(id, target.path);
 			}
 
 			for (auto& block : document.blocks)
@@ -548,8 +601,126 @@ struct SourceLibraries::Traversal
 		}
 
 		Traversal& owner;
-		StringArray active, loaded;
+		StringArray active, loaded, dependencies;
 	};
+
+	// Keep native sources separate from wrapped implementations until we know which
+	// releases share a compilation. Each graph factory has its own compiler input.
+	struct NativeSources
+	{
+		std::map<String, String> providers;
+		StringArray sources, names;
+
+		void add(const String& name, const String& path, const String& code)
+		{
+			auto entry = providers.emplace(name, path);
+
+			if (entry.second)
+			{
+				names.add(name);
+				sources.add(code);
+			}
+			else if (entry.first->second != path)
+				throw hise::UriError::fail("Conflicting namespace " + name + ": " + entry.first->second + " and " + path);
+		}
+	};
+
+	struct NativeUnit
+	{
+		StringArray dependencies, builtins;
+		std::vector<std::pair<String, String>> blocks;
+	};
+
+	void collect(const String& path, NativeSources& output, StringArray& visited) const
+	{
+		if (!visited.addIfNotAlreadyThere(path) || !units.count(path))
+			return;
+
+		const auto& unit = units.at(path);
+
+		for (const auto& dependency : unit.dependencies)
+			collect(dependency, output, visited);
+
+		for (const auto& builtin : unit.builtins)
+			output.sources.addIfNotAlreadyThere("#include <" + builtin + ">");
+
+		for (const auto& block : unit.blocks)
+			output.add(block.first, path, block.second);
+	}
+
+	void linkNative(const Target& target, const Document& document, Graph::Bindings& bound)
+	{
+		const auto& path = target.path;
+		auto& unit = units[path];
+		Implementation implementation { *this };
+		implementation.active.add(path);
+		const auto& text = *sources.read(target);
+		StringArray found;
+
+		for (const auto& block : document.namespaces)
+		{
+			if (!bound.nativeExports.count(block.name))
+				continue;
+
+			if (!found.addIfNotAlreadyThere(block.name))
+				throw hise::UriError::fail("Duplicate namespace block " + block.name);
+
+			const int start = block.range.getStart();
+			std::map<int, String> replacements;
+
+			for (const auto& include : block.includes)
+				replacements[include.first - start] = implementation.include(path, include.second);
+
+			for (const auto& dependency : document.dependencies)
+				if (block.range.contains(dependency.first))
+					replacements[dependency.first - start] = {};
+
+			auto code = text.substring(start, block.range.getEnd());
+			unit.blocks.emplace_back(block.name, Helpers::replaceIncludes(code, replacements));
+		}
+
+		for (const auto& item : bound.nativeExports)
+		{
+			if (!found.contains(item.first))
+			{
+				auto error = hise::UriError::fail("Missing namespace block " + item.first);
+				error.fillLocation(bound.definition.locationAt(item.second));
+				throw error;
+			}
+		}
+
+		const auto builtins = Types::SnexObjectDatabase::getAvailableLibraryList();
+		auto dependencies = document.implementationDependencies;
+		dependencies.addArray(implementation.dependencies);
+
+		for (const auto& item : document.dependencies)
+			dependencies.addIfNotAlreadyThere(item.second);
+
+		for (const auto& id : dependencies)
+		{
+			if (builtins.contains(Identifier(id)))
+			{
+				if (sources.families.count(id))
+					throw hise::UriError::fail("Library conflicts with builtin include: " + id);
+
+				unit.builtins.addIfNotAlreadyThere(id);
+				continue;
+			}
+
+			Graph::Import request { id, {}, false, bound.definition.origin, {} };
+
+			for (const auto& item : document.dependencies)
+				if (item.second == id)
+					request.location.charIndex = item.first;
+
+			auto entry = getResolver({}, {})(request, bound.errors);
+
+			if (!entry.target)
+				return;
+
+			unit.dependencies.addIfNotAlreadyThere(entry.target->location.uri);
+		}
+	}
 
 	Graph::Resolver getResolver(const Target& from, const String& graphId)
 	{
@@ -657,6 +828,37 @@ struct SourceLibraries::Traversal
 			{
 				active.push_back(key);
 				bound = visit(target, document.blocks.at(block));
+
+				if (bound.publicInterface && block != target.id && !bound.nativeExports.empty())
+				{
+					auto error = hise::UriError::fail("Export native namespaces from the library entry block");
+					error.fillLocation(bound.definition.locationAt(bound.nativeExports.begin()->second));
+					bound.errors.add(error);
+					bound.publicInterface = nullptr;
+				}
+
+				if (bound.publicInterface && block == target.id)
+				{
+					try
+					{
+						linkNative(target, document, bound);
+					}
+					catch (hise::UriError& e)
+					{
+						e.uri = target.path;
+						bound.errors.add(e);
+					}
+					catch (ParserHelpers::Error& e)
+					{
+						auto error = hise::UriError::fail(e.errorMessage);
+						error.uri = target.path;
+						bound.errors.add(error);
+					}
+
+					if (!bound.errors.isEmpty())
+						bound.publicInterface = nullptr;
+				}
+
 				active.pop_back();
 			}
 
@@ -687,6 +889,8 @@ struct SourceLibraries::Traversal
 	std::map<String, Document> documents;
 	std::vector<Key> active;
 	StringArray prefixes;
+	std::map<String, NativeUnit> units;
+	std::map<String, String> owners;
 };
 
 SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
@@ -695,6 +899,24 @@ SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compil
 {
 	Traversal traversal { *this, catalogue, definitions };
 	traversal.result.consumer = traversal.visit({}, input);
+
+	for (auto& item : traversal.result.implementations)
+	{
+		Traversal::NativeSources native;
+		StringArray visited;
+
+		try
+		{
+			traversal.collect(traversal.owners.at(item.first), native, visited);
+
+			if (!native.sources.isEmpty())
+				item.second = native.sources.joinIntoString("\n") + "\n" + item.second;
+		}
+		catch (hise::UriError& e)
+		{
+			traversal.result.consumer.errors.add(e);
+		}
+	}
 	return std::move(traversal.result);
 }
 
@@ -750,7 +972,8 @@ scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::
 }
 
 hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider, String& code,
-	const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions)
+	const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions,
+	StringArray* linkedNamespaces)
 {
 	using Graph = scriptnode::dsl::Compiler;
 	using Error = hise::UriError;
@@ -793,7 +1016,8 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 
 		Traversal traversal { *snapshot, catalogue, definitions };
 		auto resolve = traversal.getResolver({}, {});
-		StringArray sources;
+		Traversal::NativeSources native;
+		StringArray sources, visited;
 		std::map<String, String> types;
 
 		auto expose = [&](auto& self, const String& name, const Graph::LibrarySymbol& symbol) -> void
@@ -806,6 +1030,7 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 			else if (symbol.wrappedId.isNotEmpty())
 			{
 				types.emplace(name, symbol.wrappedId);
+				traversal.collect(traversal.owners.at(symbol.wrappedId), native, visited);
 				sources.addIfNotAlreadyThere(traversal.result.implementations.at(symbol.wrappedId));
 			}
 		};
@@ -828,11 +1053,21 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 			if (!entry.target)
 				return errors.getFirst();
 
+			traversal.collect(entry.target->location.uri, native, visited);
 			expose(expose, item.first, *entry.target);
 		}
 
 		Preprocessor consumer(Helpers::replaceIncludes(code, replacements));
-		code = sources.joinIntoString("\n") + "\n" + consumer.linkLibraryTypes(types, true);
+		if (linkedNamespaces != nullptr)
+			*linkedNamespaces = native.names;
+
+		native.sources.addArray(sources);
+		code = native.sources.joinIntoString("\n") + "\n" + consumer.linkLibraryTypes(types, true);
+	}
+	catch (hise::UriError& e)
+	{
+		e.fillLocation(origin);
+		return e;
 	}
 	catch (ParserHelpers::Error& e)
 	{

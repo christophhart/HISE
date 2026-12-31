@@ -121,6 +121,8 @@ public:
 	StringArray getUsedRuntimeSignatures() const;
 	bool wrapsTemplateNode() const { return wrappedTemplateNode; }
 	bool checksRawCpp() const { return rawContext && !snexExclusive; }
+	void setLinkedNamespaces(const StringArray& names);
+	int getLinkedNamespaceEnd() const;
 
 	std::pair<JitObject, JitObject> compileJitAndInterpreter(const juce::String& code, int channels = 2);
 

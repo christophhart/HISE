@@ -322,6 +322,63 @@ Quoted paths resolve relative to each including file. Shared helpers are include
 cycles are errors. An unnamed `#parameters` block in `N1.snex` targets `N1`. Keep implementation
 files private and use separate files for releases whose implementations differ.
 
+### Native SNEX namespace exports
+
+Use `export namespace` in the public entry block to share SNEX code without a node interface.
+For example, save this as `DspNetworks/Libraries/containers.snexlib`:
+
+```cpp
+namespace storage
+{
+    template <typename T> struct midi_stack
+    {
+        span<T, 128> data;
+        int size = 0;
+        void push(const T& v)
+        {
+            if (size < 128)
+            {
+                data[size] = v;
+                size++;
+            }
+        }
+    };
+}
+namespace midi { struct EventIndex { int value = 0; }; }
+
+#lib
+export namespace storage;
+export namespace midi;
+#endlib
+```
+
+A raw `Test.snex` can use both names directly, without `#pragma snexclusive`. The C++ exporter
+places linked namespaces outside `RawProgram` but inside the processor's namespace. Declaring a
+namespace in the raw consumer itself still requires the pragma and opts out of C++ export.
+
+```cpp
+#include <containers>
+
+storage::midi_stack<int> stack;
+midi::EventIndex eventIndex;
+int test()
+{
+    eventIndex.value = 3;
+    stack.push(eventIndex.value);
+    return stack.data[0];
+}
+```
+
+- Publish one top-level block per name, in source order. Names need not match the filename.
+  Put quoted `.snex` includes inside the block to split it across files. Nested names are public;
+  surrounding private declarations are not injected. Keep each block self-contained. Put mutable
+  state in struct instances, not at namespace scope, to avoid shared C++ storage.
+- Angle includes use the latest release and make dependencies visible transitively. One compilation
+  can include the same provider repeatedly but cannot combine different providers of the same name.
+- Graph imports cannot instantiate or forward native namespaces. A mixed library can also export
+  wrapped nodes. A pinned node uses its own release's local namespace definitions; its angle includes
+  still select the latest release. Namespace exports themselves have no pins or aliases.
+
 ### Qualification and reserved names
 
 Use `core.gain` for factories and `analog::Saturator` for library declarations in examples. Both

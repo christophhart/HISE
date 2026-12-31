@@ -1811,7 +1811,7 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 		scope.setPreprocessorDefinitions(preprocessors, false);
 		auto original = text;
 		auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, text, cd.url.second,
-		                                                     scope.getPreprocessorDefinitions());
+			scope.getPreprocessorDefinitions(), &cd.linkedNamespaces);
 
 		if (!status.wasOk())
 			throw status;
@@ -2089,6 +2089,10 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 #endif
 	String resolved;
 	auto cd = makeCreateData(getInputUri(), &resolved);
+#if SNEX_CLI_EMBEDDED
+	if (*item->linkedNamespaces != 0)
+		cd.linkedNamespaces = StringArray::fromTokens(String::fromUTF8(item->linkedNamespaces), ",", "");
+#endif
 
 	MultiBackendFactory f;
 	f.setBackend(getBackend(), resolved.isEmpty() ? networkSource : resolved);

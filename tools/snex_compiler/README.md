@@ -281,6 +281,12 @@ interface before compilation. Use a DSL compatibility entry for exact pins or re
 versioned angle include. `expand` on handwritten source writes the linked implementation as well.
 See [library lookup tests](test_project_context.py) and [voice processing tests](test_project_nodes.py).
 
+For [native namespace exports](../../guidelines/snex/graph-dsl.md#native-snex-namespace-exports),
+run the raw example with `snex_compiler run --input:Test.snex --function:test --backend:jit`
+from the project root (expected output: `3`). Add `--dump-cpp` to inspect the linked namespaces
+before `struct RawProgram`. The include by itself does not require `#pragma snexclusive`.
+The [native parity fixture](fixtures/native_parity/README.md) compares included types to builtins.
+
 Use `convert` to inspect the network XML or explicitly convert XML back to structural DSL. Normal graph
 compilation returns a network tree and source mappings, not executable SNEX. For active graphs, `expand`
 reports `sn_graph error: SNEX generation not implemented` without writing a file. For ordinary SNEX or inactive

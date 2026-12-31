@@ -10,7 +10,7 @@ See [SPEC.md](SPEC.md) for proposed semantics and the [original proposal](../../
 
 - Check completion, hover and go-to-definition against visibility and version selection. Trace a diagnostic and an interpreter breakpoint into the correct implementation file and placement. Verify a same-version edit refreshes dependent diagnostics and help.
 
-- Sync progress: On hold pending discussion of a maintainer-requested addition before consumer integration.
+- Include L5.1 native namespace names and members in the visibility and source location checks after L5.1.
 
 ## L7 - Verify end-to-end reuse and publish library examples
 

@@ -194,6 +194,16 @@ StringArray Compiler::getUsedRuntimeSignatures() const
 	return compiler->usedRuntimeSignatures;
 }
 
+void Compiler::setLinkedNamespaces(const StringArray& names)
+{
+	compiler->linkedNamespaces = names;
+}
+
+int Compiler::getLinkedNamespaceEnd() const
+{
+	return compiler->linkedNamespaceEnd;
+}
+
 void Compiler::setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive)
 {
 	wrappedTemplateNode = context == SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;

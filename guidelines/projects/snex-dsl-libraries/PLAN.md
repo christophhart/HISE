@@ -35,8 +35,12 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L4
   Interview: [L5 handwritten SNEX decisions](SPEC.md#l5-handwritten-snex-decisions) - qualified types, DSL-only pins and aliases, reject builtin collisions, include once per release.
-- [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
+- [x] L5.1 - Export native SNEX namespaces
+  Status: accepted
   Requires: #L5
+  Interview: [L5.1 native namespace decisions](SPEC.md#l51-native-namespace-decisions) - multiple explicit namespaces, native identity, transitive includes, mixed libraries.
+- [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
+  Requires: #L5.1
   Interview: pending
 - [ ] L7 - Verify end-to-end reuse and publish library examples
   Requires: #L6

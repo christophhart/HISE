@@ -49,6 +49,7 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 	};
 
 	std::vector<Directive> imports, exports;
+	std::map<String, int> nativeExports;
 	bool binding = false, library = false;
 	GraphAST ast;
 	bool interfaceOnly = false, recoverMembers = false;
@@ -295,7 +296,19 @@ private:
 		if (binding && matchIf(T::import_))
 			imports.push_back(directive(false));
 		else if (library && matchIf(T::export_))
-			exports.push_back(directive(true));
+		{
+			if (currentType == T::identifier && currentValue.toString() == "namespace")
+			{
+				skip();
+				const int at = getOffset();
+				const auto name = identifier();
+
+				if (!nativeExports.emplace(name, at).second)
+					throw TokenLocation::Error{ at, "Duplicate namespace export " + name };
+			}
+			else
+				exports.push_back(directive(true));
+		}
 		else if (matchIf(T::import_))
 		{
 			const auto at = getOffset();

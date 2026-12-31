@@ -830,6 +830,9 @@ String Preprocessor::process()
 			}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (librarySource && !blockStart && !conditionMode && !b.isPreprocessorDirective())
+				librarySource(b.getCharNumber(), b.toString());
+
 			if (blockStart && !conditionMode && !b.isPreprocessorDirective())
 				b.trackGraphSource();
 #endif

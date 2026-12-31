@@ -276,6 +276,8 @@ Result SnexSession::compileFromSource()
 Result SnexSession::compile(const String& sourceText)
 {
 	auto sourceSnapshot = sourceText;
+	auto linkedNamespaces = cd.linkedNamespaces;
+	exportNamespaces.clear();
 	UriErrorLogger::SimpleProfiler sp("source compilation");
 
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
@@ -296,7 +298,7 @@ Result SnexSession::compile(const String& sourceText)
 		if (sourceSnapshot.contains("#include"))
 		{
 			auto status = jit::SourceLibraries::prepareHandwritten(getSourceLibraries(), sourceSnapshot,
-				getBaseLocation(), scope.getPreprocessorDefinitions());
+				getBaseLocation(), scope.getPreprocessorDefinitions(), &linkedNamespaces);
 
 			if (!status.wasOk())
 				throw status;
@@ -317,6 +319,7 @@ Result SnexSession::compile(const String& sourceText)
 		return lastCompileResult;
 	}
 	
+	compiler.setLinkedNamespaces(linkedNamespaces);
 	auto compiledObjects = compiler.compileJitAndInterpreter(sourceSnapshot, cd.numChannels);
 	parameterEnums = compiler.getNamespaceHandler().parameterEnums;
 	snexExclusive = compiler.isSnexExclusive();
@@ -325,6 +328,19 @@ Result SnexSession::compile(const String& sourceText)
 
 	if (lastCompileResult.wasOk() && compiledObjects.first && compiledObjects.second)
 	{
+		// The include scan and compiler share preprocessing; scriptnode transformers
+		// append callbacks, leaving the parsed namespace prefix at the same offsets.
+		if (const int end = compiler.getLinkedNamespaceEnd())
+		{
+			const auto prefix = compiler.getPreprocessedCode().substring(0, end);
+
+			if (!exportSource.startsWith(prefix))
+				return lastCompileResult = Result::fail("Source transformer changed the linked namespace prefix");
+
+			exportNamespaces = prefix;
+			exportSource = exportSource.substring(end);
+		}
+
 		interpreterObject = compiledObjects.first;
 		jitObject = compiledObjects.second;
 

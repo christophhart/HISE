@@ -58,6 +58,8 @@ struct Compiler
 		Input definition;
 		std::unique_ptr<GraphAST> syntax;
 		std::map<int, LibrarySymbol::Ptr> references;
+		// Local SNEX namespace declarations are not forwardable graph symbols.
+		std::map<String, int> nativeExports;
 		LibrarySymbol::Ptr publicInterface;
 		LibrarySymbol::Scope locals;
 		std::vector<Use> uses;

@@ -161,6 +161,7 @@ public:
 	CreateData getCreateData() const { return cd; }
 	bool isSnexExclusive() const { return snexExclusive; }
 	const String& getExportSource() const { return exportSource; }
+	const String& getExportNamespaces() const { return exportNamespaces; }
 	const auto& getParameterEnums() const { return parameterEnums; }
 	const StringArray& getUsedRuntimeSignatures() const { return usedRuntimeSignatures; }
 	const auto& getCompiledNodeProperties() const { return scriptnodeFunctions.nodeProperties; }
@@ -198,7 +199,7 @@ private:
 #endif
 	jit::ComplexType::Ptr mainClassType;
 	bool snexExclusive = false;
-	String exportSource;
+	String exportSource, exportNamespaces;
 	std::map<String, StringArray> parameterEnums;
 	StringArray usedRuntimeSignatures;
 

@@ -61,7 +61,16 @@ public:
 	struct Document
 	{
 		std::map<String, scriptnode::dsl::Compiler::Input> blocks;
-		StringArray includes;
+		struct NativeBlock
+		{
+			String name;
+			Range<int> range;
+			std::map<int, String> includes;
+		};
+
+		std::vector<NativeBlock> namespaces;
+		std::map<int, String> dependencies;
+		StringArray includes, implementationDependencies;
 		scriptnode::dsl::Compiler::Definitions nodes;
 		Array<hise::UriError> errors;
 	};
@@ -114,7 +123,8 @@ public:
 
 	/** Resolve active project angle includes into a self-contained handwritten compiler input. */
 	static hise::UriError prepareHandwritten(const Provider::Ptr& provider, String& code,
-		const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions);
+		const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions,
+		StringArray* linkedNamespaces = nullptr);
 
 	/** Capture saved sources from an explicit project root. Never searches parent directories. */
 	explicit SourceLibraries(const File& projectRoot);

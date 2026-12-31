@@ -67,6 +67,29 @@ structs release-local names before ordinary compilation. `HiseLib_` is reserved 
 names. This is not a general C++ header system: use wrapped structs, not macros to manufacture type
 names. Debugging and navigation across the resulting source boundaries require separate source maps.
 
+### Native SNEX source linking
+
+`export namespace name;` records a local name and declaration offset in `Bindings::nativeExports`,
+not a graph symbol. `SourceLibraries::readBlocks` tracks active top-level namespace ranges in the
+original entry. Quoted includes inside these blocks are expanded in place, not loaded as standalone
+wrapped nodes. `Traversal` collects transitive native dependencies before their consumers, preserves
+source order and rejects conflicting providers per compilation. A graph factory gets its defining
+release's source; handwritten consumers share a single collection across includes. Only wrapped types
+are renamed. Native namespace names and type identities survive unchanged. MIR keeps the outer
+namespace when matching a template method definition to its calls.
+
+The linker passes its ordered namespace names with the source. The root class parser checks that
+prefix, rejects namespace storage declarations and records the last closing brace after preprocessing.
+The session separates that prefix from the raw body before C++ conversion. Emit the converted prefix
+inside `snex2cpp::<processor>` before `RawProgram`, not as members of the adapter. Raw namespace
+declarations after the prefix still fail C++ compatibility checks. Embedded CLI exports carry both
+the resolved source and the ordered names so source backends do not need the original library tree.
+
+See the [namespace example](graph-dsl.md#native-snex-namespace-exports) and the
+[builtin parity gate](../../tools/snex_compiler/fixtures/native_parity/README.md).
+
+### Isolated binding
+
 For isolated callers, pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
 already bound public interfaces and the caller's `const metadata::Catalogue&`. Use `library=true`
 for a declaration block and `false` for a graph.

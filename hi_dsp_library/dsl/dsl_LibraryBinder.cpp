@@ -365,6 +365,7 @@ struct LibraryBinder
 		for (const auto& name : ast.names)
 			reference(name, ast);
 
+		result.nativeExports = parser.nativeExports;
 		publish(parser.exports);
 	}
 

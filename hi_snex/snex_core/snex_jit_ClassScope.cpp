@@ -70,11 +70,15 @@ public:
 	enum class Mode { Declarations, ValidateFunctions, Compile };
 	Array<FunctionCollectionBase::NativeRoot> nativeRoots;
 	bool deferNativeRoots = false;
+	StringArray linkedNamespaces;
+	int linkedNamespaceEnd = 0;
 
 	FrontendFunctionCollection* compileAndGetScope(const ParserHelpers::CodeLocation& classStart, int length, Mode mode)
 	{
 		hise::UriErrorLogger::SimpleProfiler frontend("frontend compilation");
 		ClassParser parser(this, classStart, length);
+		parser.linkedNamespaces = linkedNamespaces;
+		linkedNamespaceEnd = 0;
 
 		nativeRoots.clearQuick();
 		if (newScope == nullptr)
@@ -96,6 +100,9 @@ public:
 				hise::UriErrorLogger::SimpleProfiler parsing("class parsing");
 				namespaceHandler.registerParameterEnum({});
 				syntaxTree = parser.parseStatementList();
+				if (parser.numLinked != linkedNamespaces.size())
+					classStart.throwError("Missing linked namespace in compiler input");
+				linkedNamespaceEnd = parser.linkedNamespaceEnd;
 			}
 
 			auto sTree = dynamic_cast<SyntaxTree*>(syntaxTree.get());

@@ -95,6 +95,56 @@ and no host resources. Reuse exporter eligibility after graph expansion. Do not 
 fixture qualifies: its network-local wrapped factories require source and parameter metadata absent
 from XML. L5 exports the original wrapped type, not a generated type for a composition.
 
+## L5.1 native namespace decisions
+
+- `export namespace name;` in `#lib` publishes one local top-level SNEX namespace block.
+  Allow multiple distinct names independent of the library ID. Reject missing or repeated blocks.
+  The DSL need not enumerate members. No new SNEX keywords, graph nodes or DSL forwarding.
+- Inject native source once per compilation, preserving names and type identity without `HiseLib_`
+  remapping. Each block must be self-contained apart from includes and other available public
+  declarations. Relative quoted content inside the block is part of it. Do not inject surrounding
+  private helpers. Nested `detail` names are visible, not private.
+- Angle includes use bare selection (highest numeric release or sole unversioned entry). Include
+  dependencies first and expose their public namespaces transitively. Reject active cycles before
+  deduplication. No namespace pins, aliases or side-by-side providers of the same namespace.
+- Mixed libraries support both export kinds. Wrapped nodes compiled for graphs use their own
+  release's local namespace source, even when pinned. Angle includes still select highest.
+  Diagnose distinct providers of one namespace in the same compilation, not across independent
+  compilations. Keep L5 wrapped type identity and graph visibility unchanged.
+- C++ export refinement: preserve the linker's namespace prefix through preprocessing and emit it
+  before `RawProgram` in the processor's namespace. Do not waive checks for user declarations.
+  Keep state in owned struct instances, not namespace variables shared across C++ adapters.
+
+```cpp
+// data_containers.snexlib (illustrative storage fixture)
+namespace containers
+{
+    template <typename T> struct midi_stack { span<T, 128> data; };
+}
+namespace midi { struct EventIndex { int value = 0; }; }
+
+#lib
+export namespace containers;
+export namespace midi;
+#endlib
+```
+
+```cpp
+#include <data_containers>
+
+template <int NV> struct myNode
+{
+    containers::midi_stack<span<float, 2>> updateTimeAndPosStack;
+    midi::EventIndex index;
+};
+```
+
+### Native parity gate
+
+- Inventory native SNEX type registrations, including template families. Include types whose public behaviour can be implemented with ordinary SNEX state and operations. Record concrete reasons for exclusions such as borrowed host resources, required host identity or compiler-only semantics. Do not silently drop a candidate because a fixture fails.
+- Load test-only implementations through `#include` and `export namespace` alongside the real native types. Do not call through to the native counterpart in the replica. Compare identical deterministic traces of public operations, including return values, reference outputs and observable state after each transition. Use exact comparisons for discrete results and documented precision-specific tolerances where needed for floating point.
+- Cover at least `sfloat`, `sdouble` and `ModValue`, including ramp retargeting, reset, completion, repeated values and consumption of the change flag. Record any gaps separately from library linking failures. Production replacement, ABI and performance evaluation are separate follow-up work.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries

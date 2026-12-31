@@ -179,3 +179,41 @@ using NewChain = current::myNode;
 
 - Verify two pinned releases via a DSL compatibility entry, without handwritten version syntax. Reject bare type access and builtin collisions. Check shared private includes, release isolation and cycle diagnostics.
 - Compile the SPEC example with `N1` public and `N2` private inside `Both`. Exercise both graph and handwritten consumers and verify independent state, parameter bindings and rejection of direct consumer access to `N2`.
+
+
+## L5.1 - Export native SNEX namespaces
+
+### Implementation reflection
+
+#### Discoveries
+
+- The parity gate exposed MIR dropping the namespace from template method definitions. A standalone namespaced Foo<float>::set reproduced the mismatch at O0. Preserving the outer class qualification fixed method linkage.
+- The raw C++ check also rejected generated index::clamped::getFrom::limit inside a templated method. Reproduced without libraries. A guarded scalar stack avoids that independent index issue without disabling C++ checks.
+
+#### Friction
+
+- Raw consumers require #pragma snexclusive because the generated C++ adapter cannot contain namespaces. Kept the opt-in explicit. Graph-wrapped processing passed without it.
+
+#### Dogfooding friction
+
+- Long generated traces with an early return after each comparison exceeded the 30 second Debug CLI timeout. Counting per-step mismatches instead kept every comparison and completed the O0/O3 parity run in about four seconds.
+
+#### Follow-ups
+
+- Source-level builtin parity does not establish ABI or performance equivalence. Research a source-backed standard library separately before replacing native registrations.
+- Copying a span<float, 2> through a templated stack push returned 0 on interpreter vs 3 on JIT. Reproduced with local code and no namespace or library. Track separately from C++ export.
+- Two native parity fixture files remain untracked and need inclusion when committing.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off native namespace exports including the parity gate and C++ export refinement. Native build of the generated project and manual HISE backend verification remain unverified.
+
+- Implement the [namespace interview](SPEC.md#l51-native-namespace-decisions) for handwritten includes and graph-compiled wrapped nodes. Update the DSL and pipeline guides and runnable examples alongside implementation.
+
+### Acceptance
+
+- Compare a local `midi_stack<span<float, 2>>` with the included version. Exercise two differently named namespaces from one entry, quoted content and private helper isolation. Reject missing and duplicate blocks.
+- Verify highest selection, transitive visibility, diamond deduplication, active cycle errors and conflicting providers in one compilation.
+- Verify raw inclusion without `#pragma snexclusive`, including C++ header placement, macro expansion, nested namespaces, rejection of shared state and unchanged restrictions on user namespaces.
+- Native parity gate: inventory current native SNEX types and document eligibility or a concrete exclusion for each. Recreate every source-expressible type in a test-only namespace library, including `sfloat`, `sdouble` and `ModValue`. Run included and native implementations against identical operation sequences and compare observable results and state transitions, not only final values. See [parity criteria](SPEC.md#native-parity-gate).
+- Prove a pinned wrapped node uses its own local namespace with a newer release installed. Preserve existing wrapped exports and graph-only visibility. Do not forward native namespaces via DSL imports.
