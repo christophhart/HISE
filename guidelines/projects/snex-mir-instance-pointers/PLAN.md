@@ -1,15 +1,17 @@
 # snex-mir-instance-pointers
 
+Project status: Completed
+
 North Star: Currently multiple instances of the same SNOB need to be recompiled because the data pointers are embedded in the JIT code. This project changes that to allow reusing JIT functions with different instance pointers to speed up compilation times for multiple SNOB objects.
 
-Start M0 on the Mac Mini from `snex_fft` at `5dcd88148` or a descendant. This includes native
-metadata C5 and the verified cold-compile optimizations. Use [M0](FUTURE.md#m0---establish-the-baseline-and-find-every-caller)
-to capture fresh JIT and SNOB v10 evidence before changing the internal calling convention.
+The M0 baseline reference was `snex_fft` at `5dcd88148` or a descendant. This includes native
+metadata C5 and the verified cold-compile optimizations. See [M0](HISTORY.md#m0---establish-the-baseline-and-find-every-caller)
+for the JIT and SNOB v10 baseline preceding the internal calling convention change.
 
 M0-M5 deliver the code/data split: a consumer can explicitly create independent instances of an
 eligible compiled program. No automatic lookup or retention policy is needed for that proof.
-Check Windows x64 after M1 as well as Apple Silicon; compare both again at M5. Review the results
-before starting M6, the separate live lookup and reuse milestone. Plugin startup is not a CLI timing.
+Windows x64 and Apple Silicon were checked at M1 and M5. The M5 measurements informed
+M6, the separate live lookup and reuse milestone. Plugin startup is not a CLI timing.
 
 ## Milestones
 

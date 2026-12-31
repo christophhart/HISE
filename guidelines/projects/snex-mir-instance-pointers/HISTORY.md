@@ -204,3 +204,8 @@
 - Two matching live loads compile once. Changed dependencies miss, unrelated settings hit, host callables bypass and last release reclaims the program.
 - Hits skip frontend, lowering, linking and code generation. Warm loads retain independent DSP behavior.
 - Reject an incompatible interface even when prepared source matches. Races and failures leave no partial entries or damage to live instances.
+
+
+## _lifecycle - Project transitions
+
+- 2026-12-31: Active -> Completed
