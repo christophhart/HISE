@@ -31,9 +31,10 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Requires: #L3
   Interview: [L4 expansion decisions](SPEC.md#l4-expansion-decisions) - consumer-owned instances, on-use property checks, graph and XML proof.
   Review: [Compiler ownership](SPEC.md#compiler-ownership-review) - per-compilation bindings, on-demand specialization.
-- [ ] L5 - Compose wrapped SNEX nodes across library boundaries
+- [x] L5 - Compose wrapped SNEX nodes across library boundaries
+  Status: accepted
   Requires: #L4
-  Interview: pending
+  Interview: [L5 handwritten SNEX decisions](SPEC.md#l5-handwritten-snex-decisions) - qualified types, DSL-only pins and aliases, reject builtin collisions, include once per release.
 - [ ] L6 - Preserve source locations for diagnostics, navigation and debugging
   Requires: #L5
   Interview: pending

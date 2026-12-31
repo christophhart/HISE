@@ -169,3 +169,13 @@ using NewChain = current::myNode;
 - Track the local O3 repeated range-loop issue separately. L6 needs original source maps for linked handwritten code. HISE backend network-local factory selection still needs maintainer verification.
 
 <!-- end implementation reflection -->
+
+- accepted: Compose wrapped SNEX nodes across library boundaries
+
+- Resolve private quoted includes, wrapped nodes and parameter blocks. Test `#include <nlib>` with `nlib::N1<NV>` using the [L5 decisions](SPEC.md#l5-handwritten-snex-decisions). Exercise voice specialization and independent placements.
+- Explore which self-contained DSL compositions could become SNEX types with the exporter owner. Generating new SNEX types from graphs is a follow-up, not a release requirement.
+
+### Acceptance
+
+- Verify two pinned releases via a DSL compatibility entry, without handwritten version syntax. Reject bare type access and builtin collisions. Check shared private includes, release isolation and cycle diagnostics.
+- Compile the SPEC example with `N1` public and `N2` private inside `Both`. Exercise both graph and handwritten consumers and verify independent state, parameter bindings and rejection of direct consumer access to `N2`.

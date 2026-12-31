@@ -54,6 +54,47 @@ do not register native nodes per import, flatten nested graphs or share mutable 
 Measure actual expansion counts separately from declaration binding and fresh placements. L5 retains
 responsibility for handwritten SNEX type generation.
 
+## L5 handwritten SNEX decisions
+
+- Keep `#include <nlib>` unchanged. Resolve the public entry using the DSL's bare selection rule.
+  Expose exported wrapped node types only under the library namespace, e.g. `nlib::N1<NV>`,
+  never as bare names. A graph composition such as `Both` does not automatically become a SNEX type.
+- Keep pins and aliases in the DSL. Do not extend handwritten include syntax. A compatibility
+  entry can forward a pinned public interface or expose multiple releases under distinct names.
+  Preserve each exported type's defining identity and version.
+- Reject project library names that collide with builtin SNEX includes. Do not shadow builtins.
+- Resolve quoted includes relative to the including document. Include each resolved file once
+  per release, isolating different releases. Check active include cycles before deduplication.
+
+```snex
+// compatibility.snexlib
+#lib
+import analog:1.5.0 as previous;
+import analog:2.0.0 as current;
+export previous::Filter as LegacyFilter;
+export current::Filter as ModernFilter;
+#endlib
+```
+
+```cpp
+#include <compatibility>
+
+template <int NV> struct Voice
+{
+    compatibility::LegacyFilter<NV> a;
+    compatibility::ModernFilter<NV> b;
+};
+```
+
+### L5 exporter boundary
+
+The [network exporter contract](../snex-network-to-snob/SPEC.md) already accepts eligible concrete
+network trees through `ValueTreeBuilder` and `JitCompiledInstance`. A future type-generation proof
+could start with a fully applied native chain with a closed parameter interface, no caller endpoints
+and no host resources. Reuse exporter eligibility after graph expansion. Do not assume the `Both`
+fixture qualifies: its network-local wrapped factories require source and parameter metadata absent
+from XML. L5 exports the original wrapped type, not a generated type for a composition.
+
 ## Proposed requirements (not approved)
 
 ### Compilation boundaries
