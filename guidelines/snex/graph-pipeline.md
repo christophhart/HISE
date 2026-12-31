@@ -76,6 +76,23 @@ configuration, not a second copy of the C++ descriptors. Omit a native default r
 its text: `wrap::data<T>` uses the C++ default, while the SNEX binding requires `DataHandler` via
 `requiredOnTarget`. Keep `wrap::oversample<0, T>` (dynamic) distinct from runtime exponent 0 (unity).
 
+### Ordinary container composition
+
+[ContainerComposition.cpp](../../hi_dsp_library/node_docs/ContainerComposition.cpp) maps the 27 ordinary
+physical factories to serial, split, multi or branch composition and an optional qualified wrapper.
+`Catalogue::resolveContainer(factory, properties, context, result)` uses constants, declared property
+values (or their defaults), and the caller's `NumChannels` for `container.framex_block`. `container.clone`
+has dedicated handling. Missing composition is not serial. These facts do not choose exporter bypass,
+root or polyphonic behavior and do not add DSL syntax.
+
+For example, `container.fix_blockx` with `BlockSize=64` resolves to serial `wrap.fix_block` with
+`BlockSize=64`. `containerFactory(result, path)` preserves the imported path. Clearing `result.factoryPath`
+selects `container.fix64_block` for new authoring. A property size of 512 has no canonical fixed factory.
+Ambiguous matches and unsupported specializations fail. Dynamic `container.oversample` selects template
+factor 0; its `Oversampling` parameter still stores the exponent, not the template argument. The graph
+pilot's factory list is derived from these physical declarations. Reloading a snapshot without composition
+cannot supply these mappings; regenerate it from builtins.
+
 ### Extracting native registrations
 
 Use `Factory::node<T>()` for a reviewed safe leaf when the factory policy is unknown. Use

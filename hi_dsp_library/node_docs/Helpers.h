@@ -127,9 +127,29 @@ struct Documentation
 };
 
 /** Owned structural data only. No live DSP instances or parameter callbacks. */
+/** Physical container contract. Ordinary factories supply at most one non-child specialization.
+    No composition means dedicated handling, never an implicit serial chain. */
+struct ContainerComposition
+{
+	enum Base { None, Serial, Split, Multi, Branch } base = None;
+	String wrapper;
+	enum Source { NoArgument, Constant, Property, Context } source = NoArgument;
+	String argument;
+	var value; // Constant or lookup key in the supplied properties / compilation context.
+};
+
+struct ContainerSpecialization
+{
+	ContainerComposition::Base base = ContainerComposition::None;
+	String wrapper;
+	NamedValueSet arguments;
+	String factoryPath; // Preserve on import; leave empty to select the canonical factory.
+};
+
 struct Node
 {
 	enum Kind { Leaf, Wrapper, Container };
+	ContainerComposition composition;
 	String factoryPath;
 	Kind kind = Leaf;
 	/** Builtin template details, including native defaults not expanded by configuration.resolve(). */
@@ -396,11 +416,15 @@ struct Catalogue
 	Result validateJavadocLinks(const hise::javadoc::Resource& source) const;
 #endif
 	const Node* find(const String& path) const;
+	Result resolveContainer(const String& factory, const NamedValueSet& properties, const NamedValueSet& context,
+	                        ContainerSpecialization& output) const;
+	Result containerFactory(const ContainerSpecialization& input, String& output) const;
 	const auto& entries() const { return nodes; }
 	var toJSON() const;
 	Result load(const var& data);
 
 private:
+	Result validateCompositions() const;
 	Result addValidated(Node node);
 	std::map<String, Node> nodes;
 };

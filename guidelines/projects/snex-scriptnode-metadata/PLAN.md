@@ -51,7 +51,8 @@ Provide one reliable, qualified metadata catalogue for the entire scriptnode lib
   Status: accepted
   Requires: #C4
   Interview: pending
-- [ ] C7.2 - Ordinary container composition and reversible mappings
+- [x] C7.2 - Ordinary container composition and reversible mappings
+  Status: accepted
   Requires: #C7.1
   Interview: pending
 - [ ] C7.3 - Simplify SNEX wrapper and container registration

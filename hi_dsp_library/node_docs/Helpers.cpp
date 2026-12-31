@@ -853,6 +853,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	NodeBuilder::emptyEventHandler(pilot.back());
 	auto& branch = networkNode("container.branch");
 	branch.kind = Node::Container;
+	branch.composition.base = ContainerComposition::Branch;
 	branch.callbacks = { { Callback::Process, Callback::Implementation::Active },
 	                     { Callback::HandleHiseEvent, Callback::Implementation::Active } };
 	branch.voicePolicy = Node::VoicePolicy::MonoFallback;
@@ -1003,6 +1004,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	// No standalone target binding: this control node also requires a parameter class.
 	pilot.push_back(std::move(toggle));
 
+	container_mapping::append(pilot, input);
 	for (const auto& descriptor : wrapper_signatures::all)
 	{
 		using Kind = WrapperDescriptor::Kind;
@@ -1035,7 +1037,14 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		if (n.factoryPath != "wrap.oversample") continue;
 		n.polyphonic = Node::Support::No;
 		auto& os = n.oversampling;
-		os.dynamicFactory = "container.oversample";
+		// Compatibility projection for the existing graph readers until C7.4.
+		for (const auto& physical : pilot)
+		{
+			const auto& mapping = physical.composition;
+			if (mapping.wrapper != n.factoryPath) continue;
+			if ((int)mapping.value == 0) os.dynamicFactory = physical.factoryPath;
+			else os.fixedFactories.add(physical.factoryPath);
+		}
 		os.xmlParameter = "Oversampling";
 		constexpr int limit = wrap::oversample_base::MaxOversamplingExponent;
 		static_assert(limit == 4, "Check registered fixed oversampling factories");
@@ -1045,13 +1054,13 @@ Result Catalogue::createBuiltin(Catalogue& output)
 		{
 			auto label = String(1 << i) + "x";
 			factor.names.add(label);
-			os.fixedFactories.add(os.dynamicFactory + label);
 		}
 		input(n, "FilterType", { 0, 1, 1 }, 0).names = StringArray{ "Polyphase", "FIR" };
 	}
 	Node chain;
 	chain.factoryPath = "container.chain";
 	chain.kind = Node::Container;
+	chain.composition.base = ContainerComposition::Serial;
 	chain.callbacks = { { Callback::Process, Callback::Implementation::Active } };
 	chain.voicePolicy = Node::VoicePolicy::MonoFallback;
 	chain.configuration.cpp.type = chain.configuration.snex.type = "container::chain";
@@ -1066,6 +1075,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 #if HISE_INCLUDE_SCRIPTNODE_DOCS
 	if (auto r = catalogue.validateJavadocLinks(docs::javadoc::getResource()); r.failed()) return r;
 #endif
+	if (auto r = catalogue.validateCompositions(); r.failed()) return r;
 	for (auto& entry : catalogue.nodes) describeUnits(entry.second);
 	output = std::move(catalogue);
 	return Result::ok();

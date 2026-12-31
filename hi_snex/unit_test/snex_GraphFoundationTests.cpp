@@ -1376,7 +1376,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 					if (plain) break;
 				}
 			}
-			expectEquals(records, 149);
+			expectEquals(records, 174); // 147 leaves and 27 ordinary containers.
 			expectEquals(imports, 69);
 			for (auto id : { "control.ppq", "core.clock_ramp" })
 			{
@@ -1521,6 +1521,68 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(d::Catalogue().add(follower).failed());
 			auto compressor = d::Factory{ "dynamics" }.node<s::dynamics::updown_comp>();
 			expect(compressor.hasTail == S::No && compressor.suspendedOnSilence == S::Unknown);
+		}
+
+		if (shouldRunTest("Ordinary container composition"))
+		{
+			/** Setup: Reload physical container declarations without a graph or runtime factory.
+			 *  Scenario: Resolve each specialization and reverse it with and without factory provenance.
+			 *  Expected: Exact imports, canonical fixed factories, no clone, guessing or ambiguous results.
+			 */
+			namespace d = scriptnode::metadata;
+			d::Catalogue catalogue, loaded;
+			auto result = d::Catalogue::createBuiltin(catalogue);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			result = loaded.load(JSON::parse(JSON::toString(catalogue.toJSON())));
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed()) return;
+			NamedValueSet properties, context;
+			properties.set("BlockSize", 64);
+			properties.set("SmoothingTime", 20);
+			context.set("NumChannels", 2);
+			d::ContainerSpecialization s;
+			String factory;
+			int count = 0;
+			for (const auto& entry : loaded.entries())
+			{
+				if (entry.second.composition.base == d::ContainerComposition::None) continue;
+				++count;
+				expect(loaded.resolveContainer(entry.first, properties, context, s).wasOk(), entry.first);
+				expect(loaded.containerFactory(s, factory).wasOk() && factory == entry.first, entry.first);
+			}
+			expectEquals(count, 27);
+			for (auto pair : { std::pair{ "midichain", "wrap.event" }, { "no_midi", "wrap.no_midi" },
+			                   { "modchain", "wrap.control_rate" }, { "soft_bypass", "bypass.smoothed" } })
+				expect(loaded.resolveContainer(String("container.") + pair.first, properties, context, s).wasOk()
+				       && s.wrapper == pair.second);
+			expect(loaded.resolveContainer("container.soft_bypass", {}, {}, s).wasOk());
+			expect((int)s.arguments["SmoothingTime"] == 20);
+			s.factoryPath.clear();
+			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.soft_bypass");
+			expect(loaded.resolveContainer("container.clone", {}, {}, s).failed());
+			expect(loaded.resolveContainer("container.framex_block", {}, {}, s).failed());
+			expect(loaded.resolveContainer("container.framex_block", {}, context, s).wasOk());
+			s.factoryPath.clear();
+			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.frame2_block");
+			expect(loaded.resolveContainer("container.fix_blockx", properties, {}, s).wasOk());
+			s.factoryPath.clear();
+			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.fix64_block");
+			s.arguments.set("BlockSize", 512);
+			expect(loaded.containerFactory(s, factory).failed());
+			properties.set("BlockSize", 1024);
+			expect(loaded.resolveContainer("container.fix_blockx", properties, {}, s).failed());
+			expect(loaded.resolveContainer("container.oversample", {}, {}, s).wasOk());
+			expect(s.arguments.contains("Factor") && (int)s.arguments["Factor"] == 0);
+			s.factoryPath.clear();
+			s.arguments.set("Factor", 1);
+			expect(loaded.containerFactory(s, factory).failed());
+			s.arguments.set("Factor", 4);
+			expect(loaded.containerFactory(s, factory).wasOk() && factory == "container.oversample4x");
+			auto duplicate = *loaded.find("container.oversample4x");
+			duplicate.factoryPath = "container.duplicate";
+			expect(loaded.add(duplicate).wasOk());
+			expect(loaded.containerFactory(s, factory).failed());
 		}
 
 		if (shouldRunTest("Wrapper catalogue signatures"))

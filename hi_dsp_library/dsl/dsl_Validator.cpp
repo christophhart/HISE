@@ -140,7 +140,9 @@ private:
 		{
 			const auto path = e.path.containsChar('.') ? e.path : "wrap." + e.path;
 			const auto* record = catalogue.find(path);
-			if (!record) errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
+			// Physical composition does not introduce new qualified graph expressions.
+			if (!record || (record->kind == metadata::Node::Container && record->composition.wrapper.isNotEmpty()))
+				errors.push_back({ e.offset, "Unknown node or reference: " + e.path });
 			else if (record->kind == metadata::Node::Wrapper && !record->oversampling.enabled())
 				errors.push_back({ e.offset, "No network binding for " + path });
 		}

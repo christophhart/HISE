@@ -33,14 +33,6 @@
 - Verify graph completion and hover with the combined catalogue, including qualified name collisions, variant grouping, missing metadata and unchanged builtin-only results. Expose project type facts for handwritten SNEX analysis, not just graph suggestions.
 - Verify separate project snapshots with identical node IDs cannot contaminate one another. No dependency on C5 bulk migration or the CLI inspection command.
 
-## C7.2 - Ordinary container composition and reversible mappings
-
-- Describe 27 ordinary factories by composition and optional logical wrapper with constant, property or context arguments. Map MIDI, control rate and suppression as reviewed in C7.1. No conditional rules, clone or fallback to serial for missing composition. Keep live implementation internals private. Leave selection to C4.1 and recursive capabilities to `snex-node-capabilities#M2`.
-
-### Acceptance
-
-- Check forward and reverse lookup without the normalizer. Preserve source factory identity, canonical fixed-size authoring and dynamic alternatives. Reject ambiguity and unsupported specializations. Keep generated dynamic factor 0 distinct from runtime exponent 0 and live sentinel -1.
-
 ## C7.3 - Simplify SNEX wrapper and container registration
 
 - Consume shared descriptors for signatures and documentation, not executable inliners. Retire legacy SNEX `core::midi` and its special handling, preserving native `control.midi`. Review serial-only `split`, child indexing, channel handling and duplicate forwarding before changing them. Do not silently advertise serial forwarding as parallel DSP.

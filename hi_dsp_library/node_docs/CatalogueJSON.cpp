@@ -23,6 +23,12 @@ static V makeSchema()
 	field(root, "schemaVersion", "int");
 	auto n = list(root, "nodes");
 	field(n, "factoryPath", "String");
+	auto composition = field(n, "composition", "JSON", true);
+	field(composition, "base", "int");
+	field(composition, "wrapper", "String");
+	field(composition, "source", "int");
+	field(composition, "argument", "String");
+	field(composition, "value", "int|String", true);
 	auto native = field(n, "native", "JSON", true);
 	field(native, "fixedTarget", "int");
 	field(native, "modeNamespace", "String");
@@ -232,7 +238,12 @@ var Catalogue::toJSON() const
 			config.add(object({ { "id", a.id.toString() }, { "kind", (int)a.kind }, { "symbols", var(a.symbols) },
 				{ "optional", a.optional }, { "defaultValue", a.defaultValue },
 				{ "help", a.help.isEmpty() ? var() : var(a.help) } }));
-		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind },
+		var composition;
+		const auto& mapping = n.composition;
+		if (mapping.base != ContainerComposition::None)
+			composition = object({ { "base", (int)mapping.base }, { "wrapper", mapping.wrapper },
+				{ "source", (int)mapping.source }, { "argument", mapping.argument }, { "value", mapping.value } });
+		records.add(object({ { "factoryPath", n.factoryPath }, { "kind", (int)n.kind }, { "composition", composition },
 			{ "native", encode(n.native) }, { "documentation", encode(n.documentation) }, { "properties", properties },
 			{ "outputCountProperty", n.outputCountProperty }, { "normalizedOutput", (int)n.normalizedOutput },
 			{ "outputUnit", unitName(n.outputUnit) }, { "forwardUnit", n.forwardUnit },
@@ -272,6 +283,15 @@ Result Catalogue::load(const var& data)
 		const auto record = records[nodeIndex++];
 		Node n;
 		n.factoryPath = item["factoryPath"].toString();
+		if (const auto& c = item["composition"]; c.isObject())
+		{
+			using C = ContainerComposition;
+			int base = c["base"], source = c["source"];
+			if (base <= C::None || base > C::Branch || source < C::NoArgument || source > C::Context)
+				return Result::fail(n.factoryPath + ": invalid composition");
+			n.composition = { (C::Base)base, c["wrapper"].toString(), (C::Source)source,
+			                  c["argument"].toString(), c["value"] };
+		}
 		const auto& native = item["native"];
 		if (native.isObject())
 		{
@@ -426,6 +446,7 @@ Result Catalogue::load(const var& data)
 		// Serialized documentation has already been bound. Do not append generated collections twice.
 		if (auto r = next.addValidated(std::move(n)); r.failed()) return r;
 	}
+	if (auto r = next.validateCompositions(); r.failed()) return r;
 	*this = std::move(next);
 	return Result::ok();
 }

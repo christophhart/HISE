@@ -337,3 +337,28 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 ### Acceptance
 
 - Verify all 22 structural signatures, argument order, child slots, constraints, defaults and target availability without help. Preserve native oversampling conventions and existing DLL output. Keep new target-only records out of DSL discovery. Update `guidelines/snex/graph-pipeline.md`.
+
+
+## C7.2 - Ordinary container composition and reversible mappings
+
+### Implementation reflection
+
+#### Discoveries
+
+- The existing inventory check caught missing voice policy on the 25 added records. All use raw mono factory fallback, independent of child polyphony.
+
+#### Dogfooding friction
+
+- Debug compiler conversion printed a missing fx::reverb::handleHiseEvent description assertion at snex_jit_FunctionData.cpp:200. Conversion succeeded and the reverse conversion preserved the graph; no workaround or reverb change.
+
+<!-- end implementation reflection -->
+
+- archive: Implemented reversible mappings for all 27 ordinary containers, preserving imported factory identity and canonical fixed-size authoring. Clone and exporter behavior unchanged. All 29 graph foundation tests and a DSL/XML round trip passed. Maintainer review pending.
+
+- accepted: Maintainer signed off on ordinary container composition and reversible mappings.
+
+- Describe 27 ordinary factories by composition and optional logical wrapper with constant, property or context arguments. Map MIDI, control rate and suppression as reviewed in C7.1. No conditional rules, clone or fallback to serial for missing composition. Keep live implementation internals private. Leave selection to C4.1 and recursive capabilities to `snex-node-capabilities#M2`.
+
+### Acceptance
+
+- Check forward and reverse lookup without the normalizer. Preserve source factory identity, canonical fixed-size authoring and dynamic alternatives. Reject ambiguity and unsupported specializations. Keep generated dynamic factor 0 distinct from runtime exponent 0 and live sentinel -1.
