@@ -2,7 +2,14 @@
 
 North Star: Currently multiple instances of the same SNOB need to be recompiled because the data pointers are embedded in the JIT code. This project changes that to allow reusing JIT functions with different instance pointers to speed up compilation times for multiple SNOB objects.
 
-Speed up plugin loading by sharing compiled MIR JIT programs across ordinary SNEX JIT and v9 SNOB instances without sharing DSP state.
+Start M0 on the Mac Mini from `snex_fft` at `5dcd88148` or a descendant. This includes native
+metadata C5 and the verified cold-compile optimizations. Use [M0](FUTURE.md#m0---establish-the-baseline-and-find-every-caller)
+to capture fresh JIT and SNOB v10 evidence before changing the internal calling convention.
+
+M0-M5 deliver the code/data split: a consumer can explicitly create independent instances of an
+eligible compiled program. No automatic lookup or retention policy is needed for that proof.
+Check Windows x64 after M1 as well as Apple Silicon; compare both again at M5. Review the results
+before starting M6, the separate live lookup and reuse milestone. Plugin startup is not a CLI timing.
 
 ## Milestones
 

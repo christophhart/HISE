@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "overview": {
+    "hise-cli-sample-accurate-sequence": {
+      "x": 62,
+      "y": 27
+    },
+    "snex": {
+      "x": -9,
+      "y": 8
+    },
+    "snex-api-catalogue": {
+      "x": 42,
+      "y": 48
+    },
+    "snex-compiler-usability": {
+      "x": 42,
+      "y": 40
+    },
+    "snex-dsl-libraries": {
+      "x": 14,
+      "y": 37
+    },
+    "snex-external-editor": {
+      "x": 74,
+      "y": 45
+    },
+    "snex-graph-dsl": {
+      "x": 13,
+      "y": 45
+    },
+    "snex-hisescript-interop": {
+      "x": 19,
+      "y": 17
+    },
+    "snex-interactive-graph": {
+      "x": 14,
+      "y": 8
+    },
+    "snex-javadoc": {
+      "x": 69,
+      "y": 58
+    },
+    "snex-migration": {
+      "x": 1,
+      "y": 1
+    },
+    "snex-mir-instance-pointers": {
+      "x": 51,
+      "y": 12
+    },
+    "snex-network-to-snob": {
+      "x": 79,
+      "y": 27
+    },
+    "snex-operator-parity": {
+      "x": 14,
+      "y": 8
+    },
+    "snex-prepare-exception-safety": {
+      "x": 28,
+      "y": 1
+    },
+    "snex-runtime-targets": {
+      "x": 62,
+      "y": 34
+    },
+    "snex-scriptnode-metadata": {
+      "x": 48,
+      "y": 34
+    },
+    "snex-snob-project-integration": {
+      "x": 18,
+      "y": 61
+    },
+    "snex-workbench-retirement": {
+      "x": -5,
+      "y": 29
+    },
+    "proposal:hise-cli-test-feedback.md": {
+      "x": 44,
+      "y": -8
+    },
+    "proposal:snex-compiler-hise-project-context.md": {
+      "x": 59,
+      "y": -8
+    },
+    "proposal:snex-dsl-libraries.md": {
+      "x": 76,
+      "y": -8
+    },
+    "proposal:snex-graph-refactoring.md": {
+      "x": -15,
+      "y": -6
+    },
+    "proposal:snex-node-capabilities.md": {
+      "x": 92,
+      "y": -8
+    },
+    "proposal:snex-prepare-exception-safety.md": {
+      "x": 0,
+      "y": -6
+    },
+    "proposal:snex-runtime-mir-pointers.md": {
+      "x": 15,
+      "y": -7
+    },
+    "proposal:snex-runtime-targets.md": {
+      "x": 30,
+      "y": -8
+    },
+    "snex-compile-performance": {
+      "x": 28,
+      "y": 8
+    },
+    "proposal:snex-compile-performance.md": {
+      "x": 42,
+      "y": 19
+    }
+  },
+  "projects": {
+    "snex-scriptnode-metadata": {
+      "snex-scriptnode-metadata#A": {
+        "x": -18,
+        "y": 33
+      },
+      "snex-scriptnode-metadata#C1": {
+        "x": 55,
+        "y": 43
+      },
+      "snex-scriptnode-metadata#C2": {
+        "x": -21,
+        "y": 18
+      },
+      "snex-scriptnode-metadata#C3": {
+        "x": 0,
+        "y": 1
+      },
+      "snex-scriptnode-metadata#C4": {
+        "x": 15,
+        "y": 5
+      },
+      "snex-scriptnode-metadata#C4.1": {
+        "x": 20,
+        "y": 27
+      },
+      "snex-scriptnode-metadata#C5.1": {
+        "x": 20,
+        "y": 13
+      },
+      "snex-scriptnode-metadata#C5.2": {
+        "x": 40,
+        "y": 13
+      },
+      "snex-scriptnode-metadata#C5.3": {
+        "x": 60,
+        "y": 13
+      },
+      "snex-scriptnode-metadata#C5.4": {
+        "x": 79,
+        "y": 13
+      },
+      "snex-scriptnode-metadata#C5": {
+        "x": 99,
+        "y": 13
+      },
+      "snex-scriptnode-metadata#C6": {
+        "x": 20,
+        "y": 48
+      },
+      "snex-scriptnode-metadata#C7": {
+        "x": 34,
+        "y": 1
+      },
+      "snex-javadoc#J-B.4": {
+        "x": 79,
+        "y": 20
+      },
+      "snex-network-to-snob#M4.1": {
+        "x": 40,
+        "y": 27
+      },
+      "snex#R": {
+        "x": 1,
+        "y": 48
+      },
+      "snex-compiler-usability#M4.3": {
+        "x": 1,
+        "y": 55
+      },
+      "snex-compiler-usability#M4.4": {
+        "x": 1,
+        "y": 62
+      },
+      "snex-external-editor#L6": {
+        "x": 40,
+        "y": 40
+      }
+    },
+    "snex": {
+      "snex#D0": {
+        "x": -15,
+        "y": 2
+      },
+      "snex#E.generate": {
+        "x": -15,
+        "y": 8
+      },
+      "snex#E.proof": {
+        "x": 28,
+        "y": 1
+      },
+      "snex#R": {
+        "x": 22,
+        "y": 53
+      },
+      "snex#J-A": {
+        "x": 42,
+        "y": 1
+      },
+      "snex#J-C": {
+        "x": 56,
+        "y": 1
+      },
+      "snex#J-B": {
+        "x": 70,
+        "y": 1
+      },
+      "snex#C5": {
+        "x": -15,
+        "y": 14
+      },
+      "snex#MIR.baseline": {
+        "x": -19,
+        "y": 28
+      },
+      "snex#MIR.reuse": {
+        "x": 28,
+        "y": 8
+      },
+      "snex#B.host": {
+        "x": 42,
+        "y": 8
+      },
+      "snex#B.replace": {
+        "x": 56,
+        "y": 8
+      },
+      "snex#C.trust": {
+        "x": 70,
+        "y": 8
+      },
+      "snex#D.frontend": {
+        "x": 1,
+        "y": 22
+      },
+      "snex#B6.5": {
+        "x": -20,
+        "y": 47
+      },
+      "snex#H4": {
+        "x": 28,
+        "y": 15
+      },
+      "snex#C4.5": {
+        "x": 42,
+        "y": 15
+      },
+      "snex#G1": {
+        "x": 56,
+        "y": 15
+      },
+      "snex#DAP": {
+        "x": 70,
+        "y": 15
+      },
+      "snex#W.baseline": {
+        "x": -19,
+        "y": 34
+      },
+      "snex#FFI": {
+        "x": -19,
+        "y": 41
+      },
+      "snex#API": {
+        "x": 18,
+        "y": 24
+      },
+      "snex#Libraries": {
+        "x": 42,
+        "y": 22
+      },
+      "snex-network-to-snob#M5": {
+        "x": -1,
+        "y": 60
+      },
+      "snex-javadoc#J-A.1": {
+        "x": 40,
+        "y": 42
+      },
+      "snex-javadoc#J-A.2": {
+        "x": 40,
+        "y": 49
+      },
+      "snex-network-to-snob#M4.1": {
+        "x": 40,
+        "y": 56
+      },
+      "snex-scriptnode-metadata#C4.1": {
+        "x": 40,
+        "y": 63
+      },
+      "snex-runtime-targets#M8": {
+        "x": -1,
+        "y": 67
+      }
+    }
+  }
+}

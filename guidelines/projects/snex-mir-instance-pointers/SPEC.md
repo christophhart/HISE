@@ -2,12 +2,13 @@
 
 ## Established requirements
 
-- Scope is ordinary SNEX JIT and v9 SNOB consumption. Keep SNEX syntax, public signatures, v9 bytes, O3, interpreter and its context convention, native import conventions, `OpaqueNode` layout, project DLL ABI and bundled MIR unchanged.
-- Keep ABI/language/library at 1, units and `validate --agent` output `parameterEnums` intact. Source-free means no authoring files; v9 embeds prepared source. Restore parameter enum scopes before parsing and compare interfaces after local compilation on a miss.
-- A miss returns a ready, independently owned `JitObject` or `snob::Runtime`. Copying a handle must not construct another processor. Never serialize the instance pointer.
+- Scope is ordinary SNEX JIT and [SNOB v10](../../snex/snob-format.md). Keep SNEX syntax, public signatures, v10 wire format, O3, interpreter and its context convention, native import conventions, `OpaqueNode` layout, project DLL ABI and bundled MIR unchanged. The hidden root is local to generated code, never a public argument or serialized pointer.
+- Keep ABI/language/library at 1. Preserve `wrappedTemplateNode`, `projectDependencies`, `parameterUnits`, `parameterEnums` and the public `validate --agent` interface. Source-free means no authoring files: v10 embeds prepared source, not a compiled program. Restore enum scopes before parsing, resolve project dependencies in the supplied context and check the locally compiled interface before exposing addresses.
+- Normal compilation or loading still returns a ready `JitObject` or `snob::Runtime`. Copying a handle must not construct another processor. Explicit instantiation creates a new lifetime, not a snapshot of a running instance. In a dual-backend session the interpreter borrows that instance's roots and retains their owner; it must not borrow a sibling's roots or run construction twice.
 - No caching through M5. M6 requires isolation (M3), exclusion of active host receivers (M4) and measurements before reuse (M5). Limit reuse to eligible live programs.
 - Do not switch global storage, select instances through thread-local state or generate trampolines. No background compilation, persistent cache, serialized machine code or new format.
 - Keep compilation, lookup, allocation, construction and teardown off the audio thread. Processing calls prebound pointers without locks, lookup or per-call reference counting.
+- Preserve the [runtime target contract](../../snex/runtime.md) verified by `snex-runtime-targets#M8`. Bind each placement to its instance before registration can deliver synchronously. A resource hash is not a receiver identity. Keep bindings valid through disconnect, including on failure and teardown. Suspend and disconnect before switching, rebind before preparation, and leave both instances disconnected and processing stopped on failed replacement. Detach before providers disappear.
 - Host replacement and trust belong to B/C. Interface checks are not replay of authoring context; Q7 policy remains with C/D.
 
 ## Proposed requirements (not approved)
