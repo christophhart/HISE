@@ -3,6 +3,8 @@
     "base": "snex_fft",
     "executor": "DESKTOP-5TUNT9H",
     "milestones": [
+      "snex-javadoc-internal#M1",
+      "snex-javadoc-internal#M2",
       "snex-scriptnode-metadata#C7",
       "snex-scriptnode-metadata#C4.1",
       "snex-scriptnode-metadata#C6",
