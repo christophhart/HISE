@@ -48,6 +48,25 @@ The normalizer still binds arguments in the caller and creates fresh placements.
 `templateExpansions` counts actual template body expansions, not imported symbols or elapsed time.
 The result is a network tree for `convert`, not generated SNEX code.
 
+### Private wrapped implementations
+
+`SourceLibraries::Traversal` collects active quoted includes per release. It checks the active
+path before deduplicating files and records nested lookups in the composition's dependency list.
+`Diagnostics::prepare` discovers wrapped nodes, validates parameter callbacks and builds metadata
+just as for same-source nodes. The library imports these types locally. An exported symbol retains
+its defining wrapped ID even when a later release renames or forwards it.
+
+For graphs, the model carries implementation source for instantiated wrapped IDs only. The backend
+uses it instead of the consumer document when creating network-local factories. Repeated placements
+get independent state. The XML alone does not include that code. Do not publish these internal
+factory keys to the project inventory.
+
+For handwritten consumers, `SourceLibraries::prepareHandwritten` uses the same resolver for active
+angle includes. It links qualified type tokens through the public interface and gives implementation
+structs release-local names before ordinary compilation. `HiseLib_` is reserved for these generated
+names. This is not a general C++ header system: use wrapped structs, not macros to manufacture type
+names. Debugging and navigation across the resulting source boundaries require separate source maps.
+
 For isolated callers, pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
 already bound public interfaces and the caller's `const metadata::Catalogue&`. Use `library=true`
 for a declaration block and `false` for a graph.

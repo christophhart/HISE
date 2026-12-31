@@ -893,16 +893,22 @@ bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool 
 		throw UriError::fail(stream.getStatus().getErrorMessage());
 	jit::GlobalScope scope;
 	scope.setPreprocessorDefinitions(preprocessors, false);
-	const auto graphSource = stream.readEntireStreamAsString();
+	auto graphSource = stream.readEntireStreamAsString();
+	UriLocation base;
+	base.processorId = getUriProcessorId();
+	base.uri = source.getFullPathName();
+	auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, graphSource, base,
+	                                                     scope.getPreprocessorDefinitions());
+
+	if (!status.wasOk())
+		throw status;
+
 	jit::Preprocessor pp(graphSource);
 	pp.setCurrentFileName(source.getFullPathName());
 	pp.preserveDirectives = !singleNetwork;
 	pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
-	UriLocation base;
-	base.processorId = getUriProcessorId();
-	base.uri = source.getFullPathName();
 	jit::Diagnostics::Source input { graphSource, base, getChannelCount(), singleNetwork, project->sourceLibraries };
 	auto analysis = jit::Diagnostics::prepare(input, pp, expanded, !singleNetwork);
 	StringArray seen;
@@ -1788,7 +1794,7 @@ int CommandLineRunner::create()
 	return 0;
 }
 
-SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri)
+SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri, String* resolved)
 {
 	SnexCallableObjectBase::CreateData cd;
 	cd.url.first = networkSource.isNotEmpty() ? networkId : input::instanceId(uri);
@@ -1796,8 +1802,23 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.url.second.uri = uri;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	const auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
+	auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
 		? String() : (networkSource.isNotEmpty() ? networkSource : getUriContent(uri).second);
+
+	if (resolved && networkSource.isEmpty() && project->sourceLibraries && text.contains("#include"))
+	{
+		jit::GlobalScope scope;
+		scope.setPreprocessorDefinitions(preprocessors, false);
+		auto original = text;
+		auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, text, cd.url.second,
+		                                                     scope.getPreprocessorDefinitions());
+
+		if (!status.wasOk())
+			throw status;
+
+		if (text != original)
+			*resolved = text;
+	}
 	if (text.contains("#parameters") || text.contains("#endparameters") || text.contains("#graph") ||
 	    text.contains("setParameter"))
 	{
@@ -2066,10 +2087,11 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 		options[Options::WrapNodeClass] = {};
 	defaultsApplied = true;
 #endif
-	auto cd = makeCreateData(getInputUri());
+	String resolved;
+	auto cd = makeCreateData(getInputUri(), &resolved);
 
 	MultiBackendFactory f;
-	f.setBackend(getBackend(), networkSource);
+	f.setBackend(getBackend(), resolved.isEmpty() ? networkSource : resolved);
 	SnexCallableObjectBase::Ptr ptr;
 #if SNEX_CLI_EMBEDDED
 	if (getBackend() == Identifier("cpp"))

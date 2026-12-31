@@ -158,7 +158,12 @@ struct LibraryExpansion
 			const auto& refs = block.bindings.references;
 			auto it = refs.find(t.offset);
 
-			if (it != refs.end() && owners.count(it->second.get()))
+			if (it != refs.end() && it->second->wrappedId.isNotEmpty())
+			{
+				t.path = it->second->wrappedId;
+				graph.imports.emplace(t.path, t.offset + block.base);
+			}
+			else if (it != refs.end() && owners.count(it->second.get()))
 			{
 				auto* symbol = it->second.get();
 				t.path = owners.at(symbol)->prefix + symbol->name;

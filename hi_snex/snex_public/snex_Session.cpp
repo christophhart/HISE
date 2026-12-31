@@ -273,8 +273,9 @@ Result SnexSession::compileFromSource()
 	return lastCompileResult;
 }
 
-Result SnexSession::compile(const String& sourceSnapshot)
+Result SnexSession::compile(const String& sourceText)
 {
+	auto sourceSnapshot = sourceText;
 	UriErrorLogger::SimpleProfiler sp("source compilation");
 
 	errorProvider.clearUriErrors(hise::UriError::SourceType::Compilation);
@@ -291,6 +292,16 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	try
 	{
 		UriErrorLogger::SimpleProfiler sp("registering libraries");
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (sourceSnapshot.contains("#include"))
+		{
+			auto status = jit::SourceLibraries::prepareHandwritten(getSourceLibraries(), sourceSnapshot,
+				getBaseLocation(), scope.getPreprocessorDefinitions());
+
+			if (!status.wasOk())
+				throw status;
+		}
+#endif
 		// Reuse the include scan before the SNEX-only node transformers inject root callbacks.
 		auto libraries = SnexObjectDatabase::parseIncludes(compiler, cd.numChannels, sourceSnapshot, true, &exportSource);
 		Types::SnexObjectDatabase::registerObjects(compiler, cd.numChannels, libraries);
@@ -298,7 +309,9 @@ Result SnexSession::compile(const String& sourceSnapshot)
 	catch (UriError& e)
 	{
 		e.processorId = getBaseLocation().processorId;
-		e.uri = getBaseLocation().uri;
+		if (e.uri.isEmpty())
+			e.uri = getBaseLocation().uri;
+
 		lastCompileResult = Result::fail(e.errorMessage);
 		errorProvider.logUriError(hise::UriError::SourceType::Compilation, e);
 		return lastCompileResult;

@@ -240,7 +240,7 @@ private:
 	String getInputUri() const;
 	JavascriptSource getJavascriptSource() const;
 	JavascriptSource launchSource;
-	SnexCallableObjectBase::CreateData makeCreateData(const String& uri);
+	SnexCallableObjectBase::CreateData makeCreateData(const String& uri, String* resolved = nullptr);
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();

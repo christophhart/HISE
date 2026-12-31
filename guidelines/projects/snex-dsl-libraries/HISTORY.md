@@ -150,3 +150,22 @@ using NewChain = current::myNode;
 
 - Reject external access to `old::myNodeT` despite the newer implementation's friend access.
 - Obtain the same results after transferring the library to a second project.
+
+
+## L5 - Compose wrapped SNEX nodes across library boundaries
+
+### Implementation reflection
+
+#### Discoveries
+
+- The same direct resolver can supply DSL bindings and qualified SNEX type names. A compatibility entry exposed two pinned releases without adding handwritten version syntax.
+
+#### Friction
+
+- Two calls to the same range-based processFrame loop produced a repeated MIR register declaration under O3, also reproduced with plain local SNEX. O0 passed. Used direct mono sample access in the library isolation test.
+
+#### Follow-ups
+
+- Track the local O3 repeated range-loop issue separately. L6 needs original source maps for linked handwritten code. HISE backend network-local factory selection still needs maintainer verification.
+
+<!-- end implementation reflection -->

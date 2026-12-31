@@ -61,6 +61,8 @@ public:
 	struct Document
 	{
 		std::map<String, scriptnode::dsl::Compiler::Input> blocks;
+		StringArray includes;
+		scriptnode::dsl::Compiler::Definitions nodes;
 		Array<hise::UriError> errors;
 	};
 
@@ -97,6 +99,8 @@ public:
 		std::map<Key, Graph::Bindings> blocks;
 		std::vector<Edge> imports;
 		Dependencies dependencies;
+		Graph::Definitions nodes;
+		Files implementations;
 	};
 
 	/** Bind reachable declarations without expanding templates or generating DSP. */
@@ -107,6 +111,10 @@ public:
 	static scriptnode::dsl::Compiler::Output processGraph(const Provider::Ptr& provider,
 		const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
 		bool analyse, const Preprocessor* preprocessor = nullptr);
+
+	/** Resolve active project angle includes into a self-contained handwritten compiler input. */
+	static hise::UriError prepareHandwritten(const Provider::Ptr& provider, String& code,
+		const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions);
 
 	/** Capture saved sources from an explicit project root. Never searches parent directories. */
 	explicit SourceLibraries(const File& projectRoot);

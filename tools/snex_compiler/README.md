@@ -273,7 +273,13 @@ carry embedded SNEX declarations. The clone draft is not yet a supported fixture
 Run `convert` in a HISE project to expand [DSL library imports](../../guidelines/snex/graph-dsl.md#source-libraries)
 from `DspNetworks/Libraries/` into network XML. For example, `snex_compiler convert --input:Main.snex --stdout`
 uses the project at the current working directory. A `--cwd` project also works. The XML contains fresh node
-placements, not the import statements or reusable templates. Handwritten SNEX library nodes are not supported.
+placements, not the import statements, reusable templates or implementation source for wrapped nodes.
+
+For [wrapped library nodes](../../guidelines/snex/graph-dsl.md#wrapped-snex-nodes-in-source-libraries),
+use `#include <nlib>` and `nlib::N1<NV>` in handwritten source. The project-aware CLI resolves the public
+interface before compilation. Use a DSL compatibility entry for exact pins or renamed types, not a
+versioned angle include. `expand` on handwritten source writes the linked implementation as well.
+See [library lookup tests](test_project_context.py) and [voice processing tests](test_project_nodes.py).
 
 Use `convert` to inspect the network XML or explicitly convert XML back to structural DSL. Normal graph
 compilation returns a network tree and source mappings, not executable SNEX. For active graphs, `expand`

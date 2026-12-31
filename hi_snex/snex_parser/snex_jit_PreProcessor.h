@@ -91,6 +91,10 @@ struct Preprocessor
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
+	/** Handle active project includes before builtin namespace validation. */
+	std::function<bool(int, const String&, bool)> libraryInclude;
+	/** Rewrite complete type tokens only, leaving comments, strings and graph bodies untouched. */
+	String linkLibraryTypes(const std::map<String, String>& types, bool qualified);
 	/** Complete DSL blocks including both directives, populated by getDeactivatedLines(). */
 	Array<Range<int>> dslBlockLines;
 	/** After process(), disable graph bodies with #if 0 while preserving offsets and #parameters. */

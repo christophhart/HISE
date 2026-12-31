@@ -33,7 +33,7 @@ struct Compiler
 		using Ptr = ReferenceCountedObjectPtr<LibrarySymbol>;
 		using Scope = std::map<String, Ptr>;
 
-		String name, block, version;
+		String name, block, version, wrappedId;
 		hise::UriLocation location;
 		Range<int> declaration;
 		bool isNamespace = false;
@@ -108,6 +108,7 @@ struct Compiler
 	{
 		String graphId;
 		Definitions imports;
+		std::map<String, String> wrappedSources; // Only project-local library implementations.
 		StringArray availableImports, instantiated;
 		struct PublicParameter
 		{

@@ -931,8 +931,90 @@ String Preprocessor::process()
 	return toString(blocks);
 }
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+String Preprocessor::linkLibraryTypes(const std::map<String, String>& types, bool qualified)
+{
+	using namespace PreprocessorTokens;
+	auto blocks = parseTextBlocks();
+	String result;
+	auto cursor = code.getCharPointer();
+	bool inDsl = false;
+
+	for (auto* b : blocks)
+	{
+		if (b->is(endParameters_) || b->is(endGraph_) || b->is(endLib_))
+			inDsl = false;
+
+		const bool header = b->is(parameters_) && !qualified;
+
+		if (b->is(parameters_) || b->is(graph_) || b->is(lib_))
+			inDsl = true;
+
+		if (!header && (inDsl || b->isPreprocessorDirective()))
+			continue;
+
+		const auto text = b->toString();
+		ParserHelpers::TokenIterator token(text);
+		auto local = text.getCharPointer();
+		auto original = b->getStart();
+		bool member = false;
+
+		while (!token.isEOF())
+		{
+			const auto begin = token.location.location;
+			const bool identifier = token.currentType == JitTokens::identifier && !member;
+			member = token.currentType == JitTokens::double_colon || token.currentType == JitTokens::dot;
+			String name(begin, token.p);
+			auto end = token.p;
+			token.skip();
+
+			if (!identifier)
+				continue;
+
+			if (qualified && name.startsWith("HiseLib_"))
+				b->throwError("Reserved library implementation identifier");
+
+			while (qualified && token.currentType == JitTokens::double_colon && !types.count(name))
+			{
+				token.skip();
+
+				if (token.currentType != JitTokens::identifier)
+					break;
+
+				name << "::" << String(token.location.location, token.p);
+				end = token.p;
+				token.skip();
+			}
+
+			auto it = types.find(name);
+
+			if (it == types.end())
+				continue;
+
+			original += (int)CharacterFunctions::lengthUpTo(local, begin);
+			result << String(cursor, original) << it->second;
+			original += (int)CharacterFunctions::lengthUpTo(begin, end);
+			local = end;
+			cursor = original;
+		}
+	}
+
+	return result << String(cursor);
+}
+#endif
+
 void Preprocessor::parseInclude(TextBlock& b)
 {
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (libraryInclude)
+	{
+		const auto path = stripComments(b.toString()).trim();
+
+		if (path.startsWithChar('"') && path.endsWithChar('"') && path.length() > 2
+		    && libraryInclude(b.getCharNumber(), path.unquoted(), true))
+			return;
+	}
+#endif
 	auto p = b.createParser();
 
 	auto lineNumber = b.getLineRange().getStart()+1;
@@ -942,6 +1024,11 @@ void Preprocessor::parseInclude(TextBlock& b)
 	auto id = p.parseIdentifier();
 	p.match(JitTokens::greaterThan);
 	p.match(JitTokens::eof);
+
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (libraryInclude && libraryInclude(b.getCharNumber(), id.toString(), false))
+		return;
+#endif
 
 	if (!availableLibraryNamespaces.isEmpty() && !availableLibraryNamespaces.contains(id))
 		idLocation.throwError("Can't resolve #include " + id.toString().quoted('`'));

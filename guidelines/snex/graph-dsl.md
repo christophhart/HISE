@@ -271,6 +271,57 @@ family and block grants private access. Inside `#lib <detail>`, `:1.0.0` must fi
 that release. A named export can publish `Drive`, but neither `previous::*` nor exporting the
 namespace grants consumers access to `Helper`. Circular imports are errors.
 
+### Wrapped SNEX nodes in source libraries
+
+A library entry can include private `.snex` implementations. Put `template <int NV> struct N1`
+with `SNEX_NODE(N1);` and its `#parameters <N1>` block in `nlib/N1.snex`, and similarly for `N2`.
+For a complete node implementation see [Imports.snex](../../tools/snex_compiler/graph_tests/Imports.snex).
+The entry at `DspNetworks/Libraries/nlib/nlib.snexlib` controls visibility:
+
+```snex
+#include "N1.snex"
+#include "N2.snex"
+
+#lib
+import N1;
+import N2;
+using Both = N1 -> N2;
+export N1;
+export Both;
+#endlib
+```
+
+A graph can use either public name. It cannot import `N2` from `nlib` separately.
+
+```snex
+#graph <Main>
+import nlib;
+export nlib::Both -> nlib::N1;
+#endgraph
+```
+
+Handwritten SNEX can include the same library and use exported wrapped types by qualified name:
+
+```cpp
+#include <nlib>
+
+template <int NV> struct Voice
+{
+    nlib::N1<NV> left;
+    nlib::N1<NV> right;
+};
+```
+
+Neither bare `N1` nor `nlib::N2` is exposed. `nlib::Both` is a graph expression, not a SNEX type.
+Choose a library name that does not collide with a builtin include. For a pinned handwritten type,
+use a DSL entry such as `compat.snexlib` with `import nlib:1.5.0 as old; export old::N1 as Legacy;`
+inside `#lib`. Then `#include <compat>` exposes `compat::Legacy<NV>`. Do not put pins or aliases
+in `#include` itself.
+
+Quoted paths resolve relative to each including file. Shared helpers are included once per release;
+cycles are errors. An unnamed `#parameters` block in `N1.snex` targets `N1`. Keep implementation
+files private and use separate files for releases whose implementations differ.
+
 ### Qualification and reserved names
 
 Use `core.gain` for factories and `analog::Saturator` for library declarations in examples. Both
@@ -285,7 +336,7 @@ and `core::gain` still refer to the native factory. `project` is reserved for pr
 
 ## Limits and proposals
 
-- Current limits: catalogue-backed factories and properties only. No cross-file handwritten SNEX nodes, graph-to-graph imports, recursive
+- Current limits: catalogue-backed factories and properties only. No graph-to-graph imports, recursive
   expansion, scalar graph formals, computed constants or arbitrary string choice ranges. Interpreted loading
   and editor write-back are experimental, not language guarantees.
 - Proposals only: inline namespace declarations, clone banks and clone distribution. `clone.snex` is a scratchpad, not syntax.

@@ -2193,11 +2193,12 @@ static UriError compileGraphImports(const dsl::Compiler::Model& model, const sne
                                     bool debugInstances, dll::SnobCollection::Ptr& local)
 {
 #if HISE_INCLUDE_SNOB
-	const auto source = pp.sourceWithoutGraphs();
+	const auto localSource = pp.sourceWithoutGraphs();
 	std::vector<dll::SnobCollection::Entry> entries;
 	PolyHandler voices(holder.isPolyphonic());
 	for (const auto& name : model.instantiated)
 	{
+		const auto& source = model.wrappedSources.count(name) ? model.wrappedSources.at(name) : localSource;
 		auto node = cd.withInstanceId(name).withPolyHandler(&voices);
 		if (debugInstances)
 		{

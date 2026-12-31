@@ -147,6 +147,82 @@ File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
         self.assertIn('SNEX generation not implemented', error)
         self.assertFalse(self.source.with_suffix('.snob').exists())
 
+    def test_wrapped_library(self):
+        self.create_node()
+        libs = self.root / 'DspNetworks/Libraries/nlib'
+        libs.mkdir(parents=True)
+        (libs / 'nlib.snexlib').write_text('#include "N1.snex"\n#include "N2.snex"\n'
+            '#lib\nimport N1; import N2; using Both = N1 -> N2; export N1; export Both;\n#endlib\n')
+        (libs / 'common.snex').write_text('struct State { int count = 0; };\n')
+        node = '''#include "common.snex"
+template <int NV> struct NodeId
+{
+    SNEX_NODE(NodeId);
+    State state;
+    int tick() { state.count += 1; return state.count * NV; }
+    float level = 1.0f;
+    template <int P> void setParameter(double value) { if (P == Parameters::Level) level = (float)value; }
+    void prepare(PrepareSpecs ps) {}
+    void reset() {}
+    void setExternalData(const ExternalData& d, int index) {}
+    void handleHiseEvent(HiseEvent& e) {}
+    template <typename T> void processFrame(T& f) { f[0] *= level; }
+    template <typename T> void process(T& d) { for (auto c : d) d.toChannelData(c) *= level; }
+};
+#parameters <NodeId>
+export { Level[0 .. 2 $gain, DefaultValue:1]; };
+#endparameters
+'''
+        for name in ['N1', 'N2']:
+            (libs / (name + '.snex')).write_text(node.replace('NodeId', name))
+        self.source.write_text('#graph\nimport nlib; export nlib::Both -> nlib::N1[Level:0.5];\n#endgraph\n')
+        self.cli('convert', '--input:' + self.wildcard, '--output:wrapped.xml')
+        network = ET.parse(self.root / 'wrapped.xml').getroot()
+        paths = [n.get('FactoryPath') for n in network.iter('Node') if not n.findall('Nodes/Node')]
+        self.assertEqual(len(paths), 3)
+        self.assertEqual(paths[0], paths[2])
+        self.assertNotEqual(paths[0], paths[1])
+        self.source.write_text('#graph\nimport nlib; export nlib::N2;\n#endgraph\n')
+        self.assertIn('No public member', self.cli('convert', '--input:' + self.wildcard, '--stdout', fail=True))
+        raw = ('#include <nlib>\n#include <nlib>\nnlib::N1<1> a; nlib::N1<4> b; nlib::N1<1> c;\n'
+               'int test() { a.setParameter<0>(0.5); span<float, 1> frame = { 2.0f }; '
+               'a.processFrame(frame); c.processFrame(frame); a.tick(); return a.tick() + b.tick() + (int)frame[0]; }\n')
+        self.source.write_text(raw)
+        args = ('run', '--input:' + self.wildcard, '--function:test')
+        for backend in ['jit', 'interpreter', 'snob']:
+            self.assertIn('Output: 7', self.cli(*args, '--backend:' + backend))
+        self.cli('expand', '--input:' + self.wildcard, '--output:linked.snexpanded')
+        expanded = (self.root / 'linked.snexpanded').read_text()
+        self.assertNotIn('#include <nlib>', expanded)
+        self.assertIn('HiseLib_', expanded)
+        for invalid in ['N1', 'nlib::N2', 'nlib::Both']:
+            self.source.write_text(raw.replace('nlib::N1', invalid))
+            self.cli(*args, '--backend:jit', fail=True)
+
+        (libs / 'common.snex').write_text('#include "N1.snex"\n')
+        self.source.write_text(raw)
+        self.assertIn('Include cycle', self.cli(*args, '--backend:jit', fail=True))
+
+    def test_library_versions(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'compat.snexlib').write_text('#lib\nimport vendor:1.0.0 as old; import vendor:2.0.0 as current; '
+            'export old::Filter as Legacy; export current::Filter as Modern; export old as previous;\n#endlib\n')
+        for version in [1, 2]:
+            (libs / f'vendor.{version}.0.0.snexlib').write_text(f'#include "v{version}.snex"\n'
+                '#lib\nimport Filter; export Filter;\n#endlib\n')
+            (libs / f'v{version}.snex').write_text('template <int NV> struct Filter { SNEX_NODE(Filter); '
+                f'int get() {{ return {version} * NV; }} }};\n')
+        raw = '#include <compat>\ncompat::Legacy<1> a; compat::Modern<4> b; int test() { return a.get() + b.get(); }'
+        (self.root / 'Test.snex').write_text(raw)
+        args = ('run', '--input:Test.snex', '--function:test', '--backend:jit')
+        self.assertIn('Output: 9', self.cli(*args))
+        (self.root / 'Test.snex').write_text(raw.replace('compat::Legacy', 'compat::previous::Filter'))
+        self.assertIn('Output: 9', self.cli(*args))
+        (libs / 'core.snexlib').write_text('#lib\n#endlib\n')
+        (self.root / 'Test.snex').write_text('#include <core>\nint test() { return 1; }')
+        self.assertIn('conflicts with builtin', self.cli(*args, fail=True))
+
     def test_library_network_transfer(self):
         self.create_node()
         libs = self.root / 'DspNetworks/Libraries'

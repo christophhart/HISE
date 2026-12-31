@@ -737,6 +737,70 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(metadata.parameters.size() == 1 && metadata.parameters.front().getId() == "Level");
 			expectEquals(metadata.parameterUnits.joinIntoString(","), String("gain"));
 			expectEquals(metadata.parameterEnums["Trimmer"].joinIntoString(","), String("Level"));
+
+			/** Setup: The same node behind a public library alias, with an implicit parameter block.
+			 *  Scenario: Compile one graph-local factory and load it twice with different parameter values.
+			 *  Expected: Repeated placements share code but not parameter state or DSP objects.
+			 */
+			const auto impl = source.code.substring(source.code.indexOf("struct Helper"))
+				.replace("#parameters <Trimmer>", "#parameters");
+			SourceLibraries::Files files {
+				{ "trim.snexlib", "#include \"src/entry.snex\"\n#lib\nimport Trimmer; export Trimmer as Level;\n#endlib\n" },
+				{ "src/entry.snex", "#if 0\n#include \"absent.snex\"\n#endif\n#include \"Trimmer.snex\"\n" },
+				{ "src/Trimmer.snex", impl }
+			};
+			SourceLibraries::Provider::Ptr libraries = new SourceLibraries::Provider("Project", files);
+			Graph::Input imported;
+			imported.graphId = "Consumer";
+			imported.source = "import trim; export trim::Level[Level:0.25] -> trim::Level[Level:0.75];";
+			auto snapshotView = libraries->getOrCreate();
+			auto composition = snapshotView->bind(imported, catalogue);
+			expect(composition.dependencies.edges.size() == 3);
+			files["src/Trimmer.snex"] << "// replacement\n";
+			expect(snapshotView->isStale(composition.dependencies, SourceLibraries("Project", files)));
+			auto linked = SourceLibraries::processGraph(libraries, imported, catalogue, false);
+
+			for (const auto& issue : linked.errors)
+				expect(false, issue.errorMessage);
+
+			expect(linked.network.isValid() && linked.model.wrappedSources.size() == 1);
+
+			for (const auto& item : linked.model.wrappedSources)
+			{
+				auto data = cd.withInstanceId(item.first);
+				const auto& node = linked.model.imports.at(item.first);
+				auto artifact = cppgen::SnexCppConverter::createGraphSnob(data, item.second, node);
+				expect(artifact.first.wasOk(), artifact.first.toMessageWithLocation());
+
+				if (!artifact.first.wasOk())
+					return;
+
+				data.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+				SnexCallableObjectBase::Ptr instances[2];
+				scriptnode::SnexCallableObjectNode wrappers[2];
+
+				for (int i = 0; i < 2; ++i)
+				{
+					instances[i] = new snob::CallableObject(data, artifact.second);
+					instances[i]->finaliseRuntimeCallables();
+					wrappers[i].setObject(instances[i].get());
+					scriptnode::ParameterDataList list;
+					wrappers[i].createParameters(list);
+					expect(list.size() == 1);
+
+					if (list.size() != 1)
+						return;
+
+					list[0].callback.call(i == 0 ? 0.25 : 0.75);
+				}
+
+				for (int i = 0; i < 2; ++i)
+				{
+					span<float, 1> frame = { 1.0f };
+					wrappers[i].processFrame(frame);
+					expectWithinAbsoluteError(frame[0], i == 0 ? 0.25f : 0.75f, 0.0001f);
+				}
+			}
 			cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
 			SnexCallableObjectBase::Ptr object = new snob::CallableObject(cd, bytes);
 			object->finaliseRuntimeCallables();

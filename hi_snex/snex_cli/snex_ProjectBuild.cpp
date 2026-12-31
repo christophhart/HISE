@@ -97,11 +97,22 @@ struct CommandLineRunner::ProjectBuild
 
 	StringArray sourceInputs(const CommandLineRunner& runner) const
 	{
-		const auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
-		                                                   : runner.getUriContent(runner.getInputUri()).second;
-		if (!text.contains("project") && !text.contains("#graph")) return {};
+		auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
+		                                            : runner.getUriContent(runner.getInputUri()).second;
+		if (!text.contains("project") && !text.contains("#graph") && !text.contains("#include")) return {};
 		jit::GlobalScope scope;
 		scope.setPreprocessorDefinitions(runner.preprocessors);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		UriLocation origin;
+		origin.uri = runner.getInputUri();
+		auto status = jit::SourceLibraries::prepareHandwritten(runner.project->sourceLibraries, text, origin,
+		                                                     scope.getPreprocessorDefinitions());
+
+		if (!status.wasOk())
+			throw status;
+#endif
+		if (!text.contains("project") && !text.contains("#graph")) return {};
+
 		jit::Preprocessor source(text);
 		source.setCurrentFileName(runner.getInputUri());
 		jit::Preprocessor::PreparedSource prepared;

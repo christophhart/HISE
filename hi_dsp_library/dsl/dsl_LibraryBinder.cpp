@@ -138,7 +138,12 @@ struct LibraryBinder
 			auto& node = wrapped[name];
 
 			if (!node)
+			{
 				node = symbol(name, d.offset, d.end);
+
+				if (!input.blockDeclaration.isEmpty())
+					node->wrappedId = input.available->at(name).factoryPath.fromLastOccurrenceOf(".", false, false);
+			}
 
 			target = node;
 		}

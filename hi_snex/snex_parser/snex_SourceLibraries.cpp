@@ -44,6 +44,23 @@ StringArray SourceLibraries::getPublicIds() const
 
 struct SourceLibraries::Helpers
 {
+	static String replaceIncludes(const String& text, const std::map<int, String>& replacements)
+	{
+		String result;
+		int start = 0;
+
+		for (const auto& item : replacements)
+		{
+			result << text.substring(start, item.first) << item.second;
+			start = text.indexOfAnyOf("\r\n", item.first);
+
+			if (start < 0)
+				return result;
+		}
+
+		return result << text.substring(start);
+	}
+
 	static String directory(const String& path)
 	{
 		return path.substring(0, path.lastIndexOfChar('/') + 1);
@@ -359,6 +376,13 @@ SourceLibraries::Document SourceLibraries::readBlocks(const Target& target,
 	{
 		Preprocessor pp(*text);
 		pp.setCurrentFileName(target.path);
+		pp.libraryInclude = [&](int, const String& name, bool quoted)
+		{
+			if (quoted)
+				doc.includes.add(name);
+
+			return quoted;
+		};
 		pp.addDefinitionsFromScope(definitions);
 		pp.process();
 
@@ -423,9 +447,113 @@ struct SourceLibraries::Traversal
 	using Graph = Composition::Graph;
 	using Key = Composition::Key;
 
-	Graph::Bindings visit(const Target& from, const Graph::Input& input)
+	// Keep include state local to the selected release, not to the whole project snapshot.
+	struct Implementation
 	{
-		auto resolve = [&](const Graph::Import& request, Array<hise::UriError>& errors) -> Graph::Interface
+		String include(const String& from, const String& relative)
+		{
+			auto target = owner.sources.include(owner.result.dependencies, from, relative);
+			const auto& path = target.path;
+
+			if (target.error.isNotEmpty())
+				throw hise::UriError::fail(target.error);
+
+			if (active.contains(path))
+				throw hise::UriError::fail("Include cycle: " + active.joinIntoString(" -> ") + " -> " + path);
+
+			if (!loaded.addIfNotAlreadyThere(path))
+				return {};
+
+			active.add(path);
+			const auto& text = *owner.sources.read(target);
+			Preprocessor pp(text);
+			pp.setCurrentFileName(path);
+			pp.addDefinitionsFromScope(owner.definitions);
+			std::map<int, String> replacements;
+			pp.libraryInclude = [&](int at, const String& name, bool quoted)
+			{
+				if (quoted)
+					replacements[at] = include(path, name);
+
+				return quoted;
+			};
+			pp.process();
+
+			for (const auto& block : pp.blocksFound)
+			{
+				if (!block.parameters)
+					throw hise::UriError::fail("Expected a private SNEX implementation in " + path);
+
+				if (block.name.isEmpty())
+				{
+					const auto id = path.fromLastOccurrenceOf("/", false, false).upToFirstOccurrenceOf(".", false, false);
+					replacements[block.header] = "#parameters <" + id + ">";
+				}
+			}
+
+			active.remove(active.size() - 1);
+			return Helpers::replaceIncludes(text, replacements) + "\n";
+		}
+
+		void load(const Target& target, Document& document)
+		{
+			active.add(target.path);
+			String code;
+
+			for (const auto& name : document.includes)
+				code << include(target.path, name);
+
+			Diagnostics::Source source;
+			source.baseLocation.uri = target.path;
+			source.code = code;
+			Preprocessor pp(code);
+			pp.setCurrentFileName(target.path);
+			pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+			pp.addDefinitionsFromScope(owner.definitions);
+			String processed;
+			auto report = Diagnostics::prepare(source, pp, processed);
+
+			for (const auto& error : report->errors)
+				if (error.errorType == hise::UriError::Error)
+					document.errors.add(error);
+
+			if (!document.errors.isEmpty() || !report->rootScope)
+				return;
+
+			// Use a stable factory key across layout changes, without publishing a project processor.
+			const auto identity = target.family + ":" + target.version;
+			const auto prefix = "HiseLib_" + String::toHexString(identity.hashCode64()) + "_";
+
+			if (!owner.prefixes.addIfNotAlreadyThere(prefix))
+				throw hise::UriError::fail("Duplicate library implementation key for " + identity);
+			std::map<String, String> types;
+
+			for (auto child : *report->rootScope)
+				if (child->category == Identifier("struct"))
+					types[child->id.toString()] = prefix + child->id.toString();
+
+			auto linked = pp.linkLibraryTypes(types, false);
+
+			for (auto& item : report->embeddedNodes)
+			{
+				const auto id = types.at(item.first);
+				item.second.factoryPath = "project." + id;
+				document.nodes.emplace(item);
+				owner.result.nodes.emplace(id, item.second);
+				owner.result.implementations.emplace(id, linked);
+			}
+
+			for (auto& block : document.blocks)
+				block.second.available = &document.nodes;
+		}
+
+		Traversal& owner;
+		StringArray active, loaded;
+	};
+
+	Graph::Resolver getResolver(const Target& from, const String& graphId)
+	{
+		return [this, from, graphId](const Graph::Import& request, Array<hise::UriError>& errors) -> Graph::Interface
 		{
 			auto fail = [&](const String& message) -> Graph::Interface
 			{
@@ -444,7 +572,7 @@ struct SourceLibraries::Traversal
 
 			// An entry importing its own family can select another release. A helper's bare
 			// import of the entry still refers to its own file, even in an older release.
-			const bool familyImport = block == from.id && (input.graphId == block || request.pin.isNotEmpty());
+			const bool familyImport = block == from.id && (graphId == block || request.pin.isNotEmpty());
 
 			if (request.relative || !sameFile || familyImport)
 			{
@@ -460,7 +588,30 @@ struct SourceLibraries::Traversal
 			auto& document = inserted.first->second;
 
 			if (inserted.second)
+			{
 				document = sources.readBlocks(target, definitions);
+
+				if (document.errors.isEmpty() && !document.includes.isEmpty())
+				{
+					Implementation implementation { *this };
+
+					try
+					{
+						implementation.load(target, document);
+					}
+					catch (hise::UriError& e)
+					{
+						e.uri = implementation.active[implementation.active.size() - 1];
+						document.errors.add(e);
+					}
+					catch (ParserHelpers::Error& e)
+					{
+						auto error = hise::UriError::fail(e.errorMessage);
+						error.uri = implementation.active[implementation.active.size() - 1];
+						document.errors.add(error);
+					}
+				}
+			}
 
 			auto propagate = [&](const Array<hise::UriError>& issues) -> Graph::Interface
 			{
@@ -519,11 +670,14 @@ struct SourceLibraries::Traversal
 			}
 
 			const bool friends = request.pin.isNotEmpty() && from.family == target.family
-			                  && input.graphId == block && from.version != target.version;
+			                  && graphId == block && from.version != target.version;
 			return { bound.publicInterface, friends ? &bound.locals : nullptr };
 		};
+	}
 
-		return Graph::bindImports(input, resolve, catalogue, from.path.isNotEmpty());
+	Graph::Bindings visit(const Target& from, const Graph::Input& input)
+	{
+		return Graph::bindImports(input, getResolver(from, input.graphId), catalogue, from.path.isNotEmpty());
 	}
 
 	const SourceLibraries& sources;
@@ -532,6 +686,7 @@ struct SourceLibraries::Traversal
 	Composition result;
 	std::map<String, Document> documents;
 	std::vector<Key> active;
+	StringArray prefixes;
 };
 
 SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
@@ -564,7 +719,21 @@ scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::
 	if (binding.dependencies.edges.empty())
 		return local();
 
-	auto result = Graph::expand(input, catalogue, std::move(binding.consumer), std::move(binding.blocks), analyse);
+	auto consumer = input;
+
+	if (!binding.nodes.empty())
+	{
+		if (input.available)
+			binding.nodes.insert(input.available->begin(), input.available->end());
+
+		consumer.available = &binding.nodes;
+	}
+
+	auto result = Graph::expand(consumer, catalogue, std::move(binding.consumer), std::move(binding.blocks), analyse);
+
+	for (const auto& id : result.model.instantiated)
+		if (binding.implementations.count(id))
+			result.model.wrappedSources.emplace(id, binding.implementations.at(id));
 
 	for (auto* issues : { &result.errors, &result.warnings })
 	{
@@ -578,6 +747,102 @@ scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::
 	}
 
 	return result;
+}
+
+hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider, String& code,
+	const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions)
+{
+	using Graph = scriptnode::dsl::Compiler;
+	using Error = hise::UriError;
+
+	if (!provider || !code.contains("#include"))
+		return Error::ok();
+
+	auto snapshot = provider->getOrCreate();
+
+	if (!snapshot)
+		return Error::ok();
+
+	const auto builtins = Types::SnexObjectDatabase::getAvailableLibraryList();
+	std::map<int, String> replacements;
+	std::map<String, int> requested;
+	Preprocessor pp(code);
+	pp.setCurrentFileName(origin.uri);
+	pp.addDefinitionsFromScope(definitions);
+	pp.libraryInclude = [&](int at, const String& id, bool quoted)
+	{
+		if (quoted || !snapshot->families.count(id))
+			return false;
+
+		requested.emplace(id, at);
+		replacements.emplace(at, String());
+		return true;
+	};
+
+	try
+	{
+		pp.process();
+
+		if (requested.empty())
+			return Error::ok();
+
+		scriptnode::metadata::Catalogue catalogue;
+
+		if (auto status = scriptnode::metadata::Catalogue::createBuiltin(catalogue); status.failed())
+			return Error::fail(status.getErrorMessage());
+
+		Traversal traversal { *snapshot, catalogue, definitions };
+		auto resolve = traversal.getResolver({}, {});
+		StringArray sources;
+		std::map<String, String> types;
+
+		auto expose = [&](auto& self, const String& name, const Graph::LibrarySymbol& symbol) -> void
+		{
+			if (symbol.isNamespace)
+			{
+				for (const auto& member : symbol.members)
+					self(self, name + "::" + member.first, *member.second);
+			}
+			else if (symbol.wrappedId.isNotEmpty())
+			{
+				types.emplace(name, symbol.wrappedId);
+				sources.addIfNotAlreadyThere(traversal.result.implementations.at(symbol.wrappedId));
+			}
+		};
+
+		for (const auto& item : requested)
+		{
+			if (builtins.contains(Identifier(item.first)))
+			{
+				auto error = Error::fail("Library conflicts with builtin include: " + item.first);
+				error.fillLocation(origin);
+				error.charIndex = item.second;
+				return error;
+			}
+
+			Graph::Import request { item.first, {}, false, origin, {} };
+			request.location.charIndex = item.second;
+			Array<Error> errors;
+			auto entry = resolve(request, errors);
+
+			if (!entry.target)
+				return errors.getFirst();
+
+			expose(expose, item.first, *entry.target);
+		}
+
+		Preprocessor consumer(Helpers::replaceIncludes(code, replacements));
+		code = sources.joinIntoString("\n") + "\n" + consumer.linkLibraryTypes(types, true);
+	}
+	catch (ParserHelpers::Error& e)
+	{
+		auto error = Error::fail(e.errorMessage);
+		error.fillLocation(origin);
+		error.charIndex = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
+		return error;
+	}
+
+	return Error::ok();
 }
 
 bool SourceLibraries::isStale(const Dependencies& deps, const SourceLibraries& replacement) const
