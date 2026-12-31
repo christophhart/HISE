@@ -1,5 +1,16 @@
 # History - snex
 
+### MIR instance isolation and live reuse - Windows x64 follow-up
+
+- Reviewed `snex-mir-instance-pointers` through `a384e5e39`. Eligible SNOB instances share code, not roots,
+  native lifetimes or runtime bindings. Automatic reuse lasts only while a matching program is live.
+  Providers, project dependencies, host declarations and compiler capture bypass automatic lookup.
+- [Windows M6 verification](../snex-mir-instance-pointers/M6-verification.md): 1285 playground cases,
+  four exact Windows M0 replays, three forwarding checks and 29 focused CLI passes (one Python-version skip).
+  InstanceEcho validated hits were 13.58x faster than independent repeated loads. Explicit siblings were
+  683.74x faster but skip artifact processing. Neither result measures plugin startup or historical M0
+  cold-load parity. The separate compilation baseline did not run without Git revision metadata.
+
 ### Source-reported history
 
 - Source: `hi_snex/development_plans/migration/drafts/snex.md`. Provenance, not dependencies: [original roadmap](../../../hi_snex/development_plans/migration_payload/SNEX_META_PLAN.md), [accepted landscape](../../../hi_snex/development_plans/migration/ARCHITECTURE.md), [inventory](../../../hi_snex/development_plans/migration/INVENTORY.md) and [claim checks](../../../hi_snex/development_plans/migration/CLAIM_RESEARCH.md). The original unchecked A and portable transport prerequisite are historical, not restart instructions.

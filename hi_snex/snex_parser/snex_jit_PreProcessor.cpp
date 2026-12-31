@@ -656,8 +656,11 @@ Result Preprocessor::prepareForSnob(const ExternalPreprocessorDefinition::List& 
 	return Result::ok();
 }
 
-Result Preprocessor::PreparedSource::specialize(const var& values, String& source, StringArray& activeLibraries) const
+Result Preprocessor::PreparedSource::specialize(const var& values, String& source, StringArray& activeLibraries,
+                                               StringArray* effectiveDefinitions) const
 {
+	if (effectiveDefinitions)
+		effectiveDefinitions->clear();
 	if (runtimeIds.isEmpty())
 	{
 		source = code;
@@ -676,6 +679,11 @@ Result Preprocessor::PreparedSource::specialize(const var& values, String& sourc
 		ExternalPreprocessorDefinition d(ExternalPreprocessorDefinition::Type::Definition);
 		d.name = id;
 		d.value = value.toString();
+		if (effectiveDefinitions)
+		{
+			effectiveDefinitions->add(id);
+			effectiveDefinitions->add(d.value);
+		}
 		definitions.add(d);
 	}
 	Preprocessor pp(code);

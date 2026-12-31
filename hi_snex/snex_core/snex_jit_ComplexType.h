@@ -182,6 +182,8 @@ struct ComplexType : public ReferenceCountedObject,
 		placement = std::move(create);
 	}
 
+	bool hasBoundPlacement() const noexcept { return static_cast<bool>(placement); }
+
 	/** Adapt ordinary native hooks once, when scheduling, not during instance replay. */
 	Placement getPlacement(void (*native)(void*)) const
 	{

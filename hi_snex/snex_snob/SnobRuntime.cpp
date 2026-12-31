@@ -39,8 +39,53 @@ using namespace hise;
 
 struct Runtime::State
 {
+	// The module fixes the compiler, target ABI and native catalogue. Dynamic providers and
+	// host imports bypass this registry. Compare actual inputs, not filenames or source hashes.
+	struct Key
+	{
+		MemoryBlock payload;
+		String specialized;
+		StringArray definitions, libraries, optimizations;
+		std::map<String, StringArray> parameterEnums;
+		int channels = 0;
+
+		bool operator==(const Key& other) const
+		{
+			return channels == other.channels && payload == other.payload && specialized == other.specialized
+			    && definitions == other.definitions && libraries == other.libraries
+			    && optimizations == other.optimizations && parameterEnums == other.parameterEnums;
+		}
+	};
+
+	struct Slot
+	{
+		explicit Slot(Key k) : key(std::move(k)) {}
+		const Key key;
+		std::mutex publication;
+		Program program;
+	};
+
+	static std::shared_ptr<Slot> acquire(Key key)
+	{
+		// Only load threads enter here. Keep no source, code or instance alive between owners.
+		static std::mutex guard;
+		static std::vector<std::weak_ptr<Slot>> slots;
+		std::lock_guard<std::mutex> lock(guard);
+		slots.erase(std::remove_if(slots.begin(), slots.end(), [](const auto& s) { return s.expired(); }),
+		            slots.end());
+		for (const auto& weak : slots)
+			if (auto live = weak.lock())
+				if (live->key == key)
+					return live;
+		auto fresh = std::make_shared<Slot>(std::move(key));
+		slots.push_back(fresh);
+		return fresh;
+	}
+
+	std::shared_ptr<Slot> slot;
+	bool reused = false;
 	Artifact::Metadata metadata;
-	std::map<String, void*> functions;
+	std::map<String, BoundFunction> functions;
 	SnexCallableObjectBase::RuntimeCallableList callbacks;
 	jit::GlobalScope scope;
 	ReferenceCountedArray<jit::FunctionClass> classes;
@@ -102,6 +147,18 @@ struct Runtime::Helpers
 			return Result::fail("Ambiguous SNOB function signature");
 		return Result::ok();
 	}
+
+	static Result bind(State& candidate)
+	{
+		Artifact::Metadata actual;
+		if (auto r = describeSource(candidate.object, actual, &candidate.functions); r.failed())
+			return r;
+		if (auto r = checkInterface(candidate.metadata, actual); r.failed())
+			return r;
+		// Use only locally generated labels and addresses, never exporter-supplied labels.
+		candidate.metadata.functions = std::move(actual.functions);
+		return Result::ok();
+	}
 };
 
 Result Runtime::checkMetadata(const Artifact::Metadata& metadata, int channelCapacity)
@@ -152,6 +209,40 @@ Result Runtime::validate(const MemoryBlock& artifact, int channelCapacity,
 	return result;
 }
 
+bool Runtime::didReuseProgram() const
+{
+	return state && state->reused;
+}
+
+void Runtime::clear()
+{
+	state.reset();
+}
+
+Runtime::ProgramMemory Runtime::getProgramMemory() const
+{
+	return state != nullptr ? measureProgram(state->object) : ProgramMemory{};
+}
+
+Result Runtime::instantiate(Runtime& destination) const
+{
+	if (!state || this == &destination)
+		return Result::fail("Expected a loaded source and a distinct destination");
+
+	auto next = std::make_unique<State>();
+	if (auto r = state->object.instantiate(next->object); r.failed())
+		return r;
+
+	// Never copy a producer's live callback list, scope, or resolved addresses.
+	next->slot = state->slot;
+	next->metadata = state->metadata;
+	next->metadata.preprocessors = state->metadata.preprocessors.clone();
+	if (auto r = Helpers::bind(*next); r.failed())
+		return r;
+	destination.state = std::move(next);
+	return Result::ok();
+}
+
 Result Runtime::load(const MemoryBlock& artifact, int channelCapacity)
 {
 	return load(artifact, channelCapacity, {});
@@ -179,8 +270,8 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 		if (runtimeDefinitions.hasProperty(Identifier(id)))
 			values.getDynamicObject()->setProperty(Identifier(id), runtimeDefinitions[Identifier(id)]);
 	String specialized;
-	StringArray libraries;
-	if (auto r = prepared.specialize(values, specialized, libraries); r.failed())
+	StringArray libraries, definitions;
+	if (auto r = prepared.specialize(values, specialized, libraries, &definitions); r.failed())
 		return r;
 
 	for (const auto& requirement : m.callbacks)
@@ -224,6 +315,36 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 			next->scope.addOptimization(jit::OptimizationIds::NoDebugCalls);
 		next->scope.projectNodes = projectNodes;
 		next->classes = next->scope.addRuntimeCallables(next->callbacks);
+
+		// Dump and sequential replay requests need the compiler's own capture path. Even stripped
+		// host declarations are conservative misses here; no host registrations enter a slot.
+		std::unique_lock<std::mutex> publishing;
+		if (reuseEnabled && !projectNodes && m.projectDependencies.isEmpty() && m.callbacks.empty()
+		    && !capture && !astDump && !mirDump)
+		{
+			State::Key key;
+			key.payload = std::move(payload);
+			key.specialized = specialized;
+			key.channels = channelCapacity;
+			key.libraries = libraries;
+			key.parameterEnums = m.parameterEnums;
+			key.optimizations = next->scope.getOptimizationPassList();
+			key.definitions = std::move(definitions);
+			next->slot = State::acquire(std::move(key));
+			// Serialize only misses for the same key. The slot stays unpublished on any failure.
+			publishing = std::unique_lock<std::mutex>(next->slot->publication);
+			if (auto program = next->slot->program)
+			{
+				publishing.unlock();
+				if (auto r = instantiateProgram(program, next->object); r.failed())
+					return r;
+				if (auto r = Helpers::bind(*next); r.failed())
+					return r;
+				next->reused = true;
+				state = std::move(next);
+				return Result::ok();
+			}
+		}
 		jit::Compiler compiler(next->scope);
 		compiler.setUseInterpreter(false);
 		compiler.setMirDumpTarget(mirDump);
@@ -234,15 +355,18 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 		next->object = compiler.compilePreprocessedCode(specialized);
 		if (auto r = compiler.getCompileResult(); r.failed())
 			return r;
-		Artifact::Metadata actual;
-		if (auto r = describeSource(next->object, actual, &next->functions); r.failed())
+		if (auto r = Helpers::bind(*next); r.failed())
 			return r;
-		if (auto r = Helpers::checkInterface(m, actual); r.failed())
-			return r;
-		// Bind only locally generated labels and addresses, never exporter-supplied labels.
-		m.functions = std::move(actual.functions);
 		if (astDump != nullptr)
 			*astDump = compiler.getAST().toXmlString();
+		if (next->slot)
+		{
+			auto program = shareableProgram(next->object);
+			next->slot->program = program;
+			publishing.unlock();
+			if (!program)
+				next->slot.reset();
+		}
 		state = std::move(next);
 		return Result::ok();
 	}
@@ -256,7 +380,7 @@ Result Runtime::load(const MemoryBlock& artifact, int channelCapacity,
 	}
 }
 
-void* Runtime::findFunction(const String& name) const
+Runtime::BoundFunction Runtime::findFunction(const String& name) const
 {
 	if (state != nullptr)
 	{
@@ -265,7 +389,7 @@ void* Runtime::findFunction(const String& name) const
 			if (function.id == name)
 			{
 				if (match != nullptr)
-					return nullptr; // An overloaded entry needs an explicit signature API.
+					return {}; // An overloaded entry needs an explicit signature API.
 				match = &function;
 			}
 
@@ -277,20 +401,20 @@ void* Runtime::findFunction(const String& name) const
 		}
 	}
 
-	return nullptr;
+	return {};
 }
 
-void* Runtime::findFunction(const String& name, const String& abiSignature) const
+Runtime::BoundFunction Runtime::findFunction(const String& name, const String& abiSignature) const
 {
 	if (state == nullptr || abiSignature.isEmpty())
-		return nullptr;
+		return {};
 
 	const Artifact::ExportedFunction* match = nullptr;
 	for (const auto& function : state->metadata.functions)
 		if (function.id == name && function.abiSignature == abiSignature)
 		{
 			if (match != nullptr)
-				return nullptr;
+				return {};
 			match = &function;
 		}
 
@@ -301,7 +425,7 @@ void* Runtime::findFunction(const String& name, const String& abiSignature) cons
 			return it->second;
 	}
 
-	return nullptr;
+	return {};
 }
 
 const Artifact::Metadata* Runtime::getMetadata() const
@@ -334,49 +458,40 @@ Expression::Expression(const MemoryBlock& snobData, const UriLocation& baseLocat
 		return;
 	}
 
-	functionPtr = rt.findFunction("get");
-
-	if (auto mt = rt.getMetadata())
+	getFunction = rt.findFunction("get", "double(double)");
+	if (getFunction)
 	{
-		if (!mt->functions.empty())
-		{
-			auto fd = rt.getMetadata()->functions.front();
-			auto sig = Callable::parseSignature(fd.abiSignature);
-			valueType = sig.returnType;
+		valueType = Types::ID::Double;
+		return;
+	}
 
-			if (valueType == Types::ID::Float)
-			{
-				processFunctionPtr = rt.findFunction("process");
-
-				if (processFunctionPtr == nullptr)
-				{
-					functionPtr = nullptr;
-					valueType = Types::ID::Void;
-				}
-			}
-		}
+	getFunction = rt.findFunction("get", "float(float,float)");
+	processFunction = rt.findFunction("process", "void(dyn<float>*,float)");
+	if (getFunction && processFunction)
+		valueType = Types::ID::Float;
+	else
+	{
+		getFunction = {};
+		processFunction = {};
 	}
 }
 
 double Expression::getValueUnchecked(double input) const
 {
-	auto typed = reinterpret_cast<double(*)(double)>(functionPtr);
-	return typed(input);
+	return getFunction.call<double>(input);
 }
 
 float Expression::getFloatValueWithInputUnchecked(float input, float value) const
 {
-	auto typed = reinterpret_cast<float(*)(float, float)>(functionPtr);
-	return typed(input, value);
+	return getFunction.call<float>(input, value);
 }
 
 void Expression::processUnchecked(dyn<float>& data, float value) const
 {
-	auto typed = reinterpret_cast<void(*)(void*, float)>(processFunctionPtr);
-	typed(&data, value);
+	processFunction.call<void>(static_cast<void*>(&data), value);
 }
 
-bool Expression::isValid() const { return functionPtr != nullptr; }
+bool Expression::isValid() const { return getFunction != nullptr; }
 
 #if !HISE_HEADLESS_SNEX_COMPILER
 std::pair<Result, MemoryBlock> Expression::exportSnob(const String& expression, Types::ID valueType)

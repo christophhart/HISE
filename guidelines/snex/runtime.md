@@ -34,10 +34,94 @@ live node is a `SnexSession` or that it has a corresponding artifact.
    replacing live state, wake paused execution and use the host's suspension path. Do not retain function
    pointers into a replaced collection. A diagnostics snapshot is not the executing debugger's state.
 
+### Calling a generated entry point
+
+Typed MIR functions receive a hidden `_instance_` before any member `_this_` and source arguments.
+The pointer addresses the aligned root block owned by this instance, even for an empty layout.
+Generated callers forward it unchanged, including when a base adjustment changes `_this_`. Return blocks
+are result operands, not source arguments. Native imports, untyped MIR and the interpreter retain their
+existing conventions. Neither SNOB v10 metadata nor the public argument list includes the token.
+
+Keep the code and receiver together. JIT `FunctionData` binds the token as `object`. Both overloads of
+[Runtime::findFunction](../../hi_snex/snex_snob/SnobRuntime.h) return a borrowed `BoundFunction`:
+
+```cpp
+if (auto entry = runtime.findFunction("test", "int(int)"))
+{
+	const int result = entry.call<int>(12);
+	// Use result while the runtime is live.
+}
+```
+
+The caller must match the public signature. A successful reload or runtime destruction invalidates
+previous bindings. Do not retain the code address alone, including for parameter and cable delivery.
+
+### Explicit MIR instances
+
+Copying `jit::JitObject` keeps the same state. To construct independent state from an eligible typed
+MIR object, use [instantiate](../../hi_snex/snex_core/snex_jit_JitCompiledFunctionClass.h) off the audio
+thread. Check the result before binding callbacks:
+
+```cpp
+jit::JitObject second;
+if (auto result = first.instantiate(second); result.failed())
+	return result;
+```
+
+[CompiledProgram](../../hi_snex/snex_mir/snex_MirObject.cpp) owns the linked code, unbound functions,
+layout, initial bytes and ordered placement schedule. A fresh collection restores the initial bytes,
+binds the new root and runs constructors. It never copies a live object or its parameter targets.
+Failure unwinds only completed steps of the new collection and leaves the destination unchanged.
+Each collection retains the program through teardown, so either can outlive the compiler or its peer.
+Connect external resources separately for each placement. This API is distinct from sequential
+`InitialState` replay and does not create an interpreter.
+
+For an already loaded SNOB, `first.instantiate(second)` on `snob::Runtime` constructs the same
+specialization and rebuilds the destination's bound export table. This is not a request to load new
+artifact bytes or change runtime definitions. `getProgramMemory()` reports the program's used and
+reserved MIR code bytes and the root image size, not native object heaps or total resident memory.
+
+Eligibility is fixed at publication. Raw or multi-module MIR, uncertain initial bytes, non-null pointer
+immediates, unclassified imports, project providers and host-bound placement factories stay exclusive.
+Native builtins and receiver-free typed native entries can qualify. The linker checks imports that
+actually survived lowering: registering a debug callback is not a dependency if stripping removes both
+its import and receiver. Active host callbacks are never rebound to a different host. Per-instance
+runtime cables are different: native placement and registration recreate their bindings independently.
+
+Before clearing host callbacks, stop processing and disconnect targets. `clearRuntimeCallables()` on a
+SNOB callable invalidates wrappers and clears the live runtime before releasing callback registrations.
+`Runtime::clear()` invalidates all borrowed entries just like destruction.
+
+### Automatic reuse on SNOB load
+
+[Runtime::load](../../hi_snex/snex_snob/SnobRuntime.cpp) checks for an eligible live program by default.
+The module-local registry holds only weak references. A matching load or an explicit sibling keeps the
+program alive, not the original processor. Once all owners are gone, the next load compiles again.
+Interactive source compilation does not participate. `setProgramReuseEnabled(false)` bypasses lookup
+and publication for future loads. `didReuseProgram()` reports an automatic hit on the current state.
+
+Every load reads and checks the artifact, specializes it, verifies channel and callback requirements,
+and checks the resulting public interface against the incoming metadata. The key compares the full
+prepared payload, specialized source, referenced effective definitions, active libraries, optimizations,
+parameter enums and channel capacity. The current module fixes the target, compiler and stable native
+imports. Neither the filename nor a hash is sufficient. Providers, project dependencies, host callback
+declarations (including stripped ones), compiler dumps and sequential replay capture bypass lookup.
+Trust decisions remain with the host and must precede every load, including potential hits.
+
+Matching cold loads serialize publication for their key. A hit skips compilation, constructs new roots
+and binds its own exports. Failed validation or construction does not replace a running instance.
+Acquire, replace and destroy on a non-audio thread. Processing does not touch the registry. A runtime
+must not be reloaded or destroyed while its callbacks run; separate runtimes may process concurrently.
+
 ### Root ownership and failure cases
 
-[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp) exposes separate linked
-symbols, not one relocatable buffer. Changing `dataItems` after linking cannot redirect generated accesses.
+[RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets
+and target alignments before instruction selection. Each typed module gets constructor-free initial bytes
+copied to its final aligned block. Empty roots reserve distinct addresses. Padding in the serialized
+initializer is not the object's logical size. Generated accesses use `_instance_ + offset`; member offsets
+are relative to their receiver. Constructors bind internal links only after storage is in place.
+[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp), debugger inspection,
+native initialization and generated functions use the same bytes within one instance.
 [Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
 size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
 `isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.

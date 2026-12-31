@@ -38,73 +38,33 @@ using namespace hise;
 
 struct FunctionCall
 {
-	typedef var(*CallPtr)(void*, const var::NativeFunctionArgs& args);
+	using BoundFunction = Runtime::BoundFunction;
+	using CallPtr = var(*)(BoundFunction, const var::NativeFunctionArgs&);
 
 private:
 
-	template <typename RT> static var callT0(void* func, const var::NativeFunctionArgs& args)
+	template <typename RT, typename... Ts, size_t... I>
+	static var invoke(BoundFunction func, const var::NativeFunctionArgs& args, std::index_sequence<I...>)
 	{
-		auto typed = (RT(*)())func;
-
-		if constexpr (std::is_same<RT, void>())
+		if constexpr (std::is_same_v<RT, void>)
 		{
-			typed();
-			return var();
+			func.call<void>(static_cast<Ts>(args.arguments[I])...);
+			return {};
 		}
 		else
-			return var(typed());
+			return var(func.call<RT>(static_cast<Ts>(args.arguments[I])...));
 	}
 
-
-	template <typename RT, typename A1> static var callT(void* func, const var::NativeFunctionArgs& args)
+	template <typename RT, typename... Ts>
+	static var callT(BoundFunction func, const var::NativeFunctionArgs& args)
 	{
-		auto typed = (RT(*)(A1))func;
-
-		if constexpr (std::is_same<RT, void>())
-		{
-			typed((A1)args.arguments[0]);
-			return var();
-		}
-		else
-			return var(typed((A1)args.arguments[0]));
-	}
-
-
-	template <typename RT, typename A1, typename A2> static var callT(void* func, const var::NativeFunctionArgs& args)
-	{
-		auto typed = (RT(*)(A1, A2))func;
-
-		if constexpr (std::is_same<RT, void>())
-		{
-			typed((A1)args.arguments[0], (A2)args.arguments[1]);
-			return var();
-		}
-		else
-			return var(typed((A1)args.arguments[0], (A2)args.arguments[1]));
-	}
-
-	template <typename RT, typename A1, typename A2, typename A3> static var callT(void* func, const var::NativeFunctionArgs& args)
-	{
-		auto typed = (RT(*)(A1, A2, A3))func;
-
-		if constexpr (std::is_same<RT, void>())
-		{
-			typed((A1)args.arguments[0], (A2)args.arguments[1], (A3)args.arguments[2]);
-			return var();
-		}
-		else
-			return var(typed((A1)args.arguments[0], (A2)args.arguments[1], (A3)args.arguments[2]));
+		return invoke<RT, Ts...>(func, args, std::index_sequence_for<Ts...>{});
 	}
 
 	template <typename RT, typename... Ts> static CallPtr toCallPtr(const Types::ID* args, int numArgs)
 	{
 		if (numArgs == 0)
-		{
-			if constexpr (sizeof...(Ts) == 0)
-				return &FunctionCall::callT0<RT>;
-			else
-				return &FunctionCall::callT<RT, Ts...>;
-		}
+			return &FunctionCall::callT<RT, Ts...>;
 
 		if constexpr (sizeof...(Ts) < Callable::NumMaxArguments)
 		{
@@ -147,13 +107,13 @@ private:
 
 public:
 
-	static void fillCallable(Callable& cb, void* rawPointer)
+	static void fillCallable(Callable& cb, BoundFunction binding)
 	{
 		auto fptr = getCallPtr(cb);
 
-		cb.callback = [fptr, rawPointer](const var::NativeFunctionArgs& args) -> var
+		cb.callback = [fptr, binding](const var::NativeFunctionArgs& args) -> var
 		{
-			return fptr(rawPointer, args);
+			return fptr(binding, args);
 		};
 	}
 };
@@ -177,6 +137,16 @@ CallableObject::CallableObject(const CreateData& cd_, std::unique_ptr<SnexSessio
 	lastCompileResult = Result::ok();
 }
 #endif
+
+void CallableObject::clearRuntimeCallables()
+{
+	// Invalidate wrappers before dropping the code. Teardown can still call the old host.
+	bumpCompileCounter();
+	functionMap.clear();
+	scriptnodeFunctions.clear();
+	instance.clear();
+	SnexCallableObjectBase::clearRuntimeCallables();
+}
 
 void CallableObject::finaliseRuntimeCallables()
 {
@@ -270,10 +240,14 @@ Result CallableObject::initialiseScriptnodeFunctions()
 
 		for (auto m : mt->functions)
 		{
+			const auto binding = instance.findFunction(m.id, m.abiSignature);
+			if (!binding)
+				return Result::fail("Missing SNOB function: " + m.id);
+
 			if (FC::isCableFunction(m.id))
 			{
 				auto signature = m.id.startsWith("snexCableBind") ? "void(CableBinding*)" : "void(double)";
-				newCollection.addCableFunction(m.id, nullptr, instance.findFunction(m.id, m.abiSignature),
+				newCollection.addCableFunction(m.id, binding.object, binding.function,
 				                                m.abiSignature == signature);
 				continue;
 			}
@@ -284,18 +258,14 @@ Result CallableObject::initialiseScriptnodeFunctions()
 				if (m.abiSignature != "void(double)")
 					return Result::fail("Invalid SNOB parameter signature: " + m.id);
 
-				auto* function = instance.findFunction(m.id, m.abiSignature);
-				if (function == nullptr)
-					return Result::fail("Missing SNOB parameter function: " + m.id);
-
-				newCollection.parameterFunctions.push_back({ parameterIndex, nullptr, function });
+				newCollection.parameterFunctions.push_back({ parameterIndex, binding.object, binding.function });
 				continue;
 			}
 
 			auto nc = metadata2cb(m);
 
 			if (nc != FC::CallbackSlot::unknown)
-				newCollection.functions[(int)nc] = { nullptr, instance.findFunction(m.id, m.abiSignature) };
+				newCollection.functions[(int)nc] = { binding.object, binding.function };
 		}
 
 		for (const auto& p : cd.parameters)

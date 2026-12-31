@@ -34,6 +34,7 @@
 
 namespace snex
 {
+namespace mir { struct CompiledProgram; }
 namespace snob
 {
 using namespace juce;
@@ -55,6 +56,31 @@ using namespace hise;
 class Runtime
 {
 public:
+	/** Borrows a generated entry point and its hidden instance argument. */
+	struct BoundFunction
+	{
+		void* object = nullptr;
+		void* function = nullptr;
+
+		explicit operator bool() const noexcept { return object != nullptr && function != nullptr; }
+		bool operator==(const BoundFunction& other) const noexcept
+		{
+			return object == other.object && function == other.function;
+		}
+		bool operator!=(const BoundFunction& other) const noexcept { return !(*this == other); }
+		bool operator==(std::nullptr_t) const noexcept { return !*this; }
+		bool operator!=(std::nullptr_t) const noexcept { return static_cast<bool>(*this); }
+		friend bool operator==(std::nullptr_t, BoundFunction f) noexcept { return f == nullptr; }
+		friend bool operator!=(std::nullptr_t, BoundFunction f) noexcept { return f != nullptr; }
+
+		/** R and Args must match the published abiSignature, without the hidden instance. */
+		template <typename R, typename... Args> R call(Args... args) const
+		{
+			jassert(*this);
+			return reinterpret_cast<R(*)(void*, Args...)>(function)(object, args...);
+		}
+	};
+
 	/** Creates an empty instance. No functions are available until load() succeeds. */
 	Runtime();
 	/** Destroys the program's native objects and releases its generated code and data.
@@ -62,16 +88,37 @@ public:
 	*/
 	~Runtime();
 
+	/** Invalidate borrowed entries and destroy live roots before releasing receiver classes.
+	    The caller must stop processing and disconnect runtime targets first. */
+	void clear();
+
+	/** Construct fresh state with this exact specialization, without parsing or compiling again.
+	    Off the audio thread only. On failure the destination is unchanged. */
+	Result instantiate(Runtime& destination) const;
+
+	struct ProgramMemory
+	{
+		size_t codeUsed = 0, codeReserved = 0, rootBytes = 0;
+	};
+
+	/** Executable storage (including alignment) and logical root image, not total heap usage. */
+	ProgramMemory getProgramMemory() const;
+
 	/** Controls whether debug runtime callables execute when the next artifact is loaded.
 	    Disabling them removes their calls and argument evaluation before MIR generation.
 	    The callable descriptors are still required to identify debug calls.
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
+
+	/** Opt out of automatic acquisition and publication on subsequent loads. */
+	void setProgramReuseEnabled(bool enabled) { reuseEnabled = enabled; }
+	/** True only if the current state came from an automatic live-program hit. */
+	bool didReuseProgram() const;
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
 	void setProjectNodes(std::shared_ptr<ProjectNodeProvider> provider) { projectNodes = std::move(provider); }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
 	static Result describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
-	                             std::map<String, void*>* addresses);
+	                             std::map<String, BoundFunction>* bindings);
 
 	/** Recompile the embedded source against local types and verify its public interface.
 	    The channel capacity must match the exported configuration. A successful load replaces
@@ -109,19 +156,12 @@ public:
 	static Result validate(const MemoryBlock& artifact, int channelCapacity,
 	                       Artifact::Metadata* output = nullptr);
 
-	/** Returns the address of a function with the given exported name, such as "test".
-
-	    Returns nullptr if no program is loaded, the name is absent, or multiple overloads
-	    have that name. Check the matching metadata function's abiSignature before casting
-	    this address. An empty abiSignature means no safe native call shape is published.
-	    The address remains valid until the next successful load() or this instance's destruction.
+	/** Returns an empty binding for absent or ambiguous names. Check the exported
+	    abiSignature before calling. Bindings expire on successful load() or destruction.
 	*/
-	void* findFunction(const String& name) const;
-	/** Returns an overload only if its source name and native invocation ABI both match.
-	    Returns nullptr for missing or ambiguous matches. The pointer has the same lifetime
-	    as one returned by findFunction(name).
-	*/
-	void* findFunction(const String& name, const String& abiSignature) const;
+	BoundFunction findFunction(const String& name) const;
+	/** Like findFunction(name), but resolves an overload by its nonempty public ABI. */
+	BoundFunction findFunction(const String& name, const String& abiSignature) const;
 
 	/** Returns information about the currently loaded program, or nullptr if none is loaded.
 
@@ -133,10 +173,15 @@ public:
 
 private:
 	struct Helpers;
+	static ProgramMemory measureProgram(const jit::JitObject& object);
+	using Program = std::shared_ptr<const mir::CompiledProgram>;
+	static Program shareableProgram(const jit::JitObject& object);
+	static Result instantiateProgram(const Program& program, jit::JitObject& object);
 
 	struct State;
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
+	bool reuseEnabled = true;
 	var runtimeDefinitions;
 	std::shared_ptr<ProjectNodeProvider> projectNodes;
 	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
@@ -167,8 +212,8 @@ private:
 
 	Runtime rt;
 	Types::ID valueType = Types::ID::Void;
-	void* functionPtr = nullptr;
-	void* processFunctionPtr = nullptr;
+	Runtime::BoundFunction getFunction;
+	Runtime::BoundFunction processFunction;
 };
 
 } // namespace snob

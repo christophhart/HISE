@@ -46,6 +46,7 @@ struct CallableObject : public SnexCallableObjectBase
 	explicit CallableObject(const CreateData& cd, std::unique_ptr<SnexSession::CodeProvider> source = nullptr);
 #endif
 
+	void clearRuntimeCallables() override;
 	void finaliseRuntimeCallables() override;
 
 	Result initialiseScriptnodeFunctions() override;

@@ -115,6 +115,20 @@ public:
 
 	FunctionCollectionBase* getFunctionCollection() const { return functionClass.get(); }
 
+	/** Construct fresh state, not a copy of the running processor. Off the audio thread only.
+	    The destination is unchanged on failure. Ordinary handle copies retain the same state. */
+	Result instantiate(JitObject& destination) const
+	{
+		if (functionClass == nullptr)
+			return Result::fail("No compiled program");
+
+		FunctionCollectionBase::Ptr next;
+		auto result = functionClass->instantiate(next);
+		if (result.wasOk())
+			destination.functionClass = std::move(next);
+		return result;
+	}
+
 	FunctionData operator[](const Identifier& functionId) const;
 
 	FunctionData operator[](const NamespacedIdentifier& functionId) const;

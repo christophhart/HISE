@@ -113,13 +113,13 @@ public:
 				expect(result.wasOk(), result.getErrorMessage());
 				if (result.failed())
 					continue;
-				auto function = reinterpret_cast<int (*)(int)>(runtime->findFunction("test"));
+				auto function = runtime->findFunction("test");
 
 				expect(function != nullptr);
 				if (function == nullptr)
 					continue;
 				for (int i = 0; i < expected.size(); ++i)
-					expectEquals(function(inputs[i]), expected[i]);
+					expectEquals(function.call<int>(inputs[i]), expected[i]);
 			}
 
 			auto result = first.load(artifact, 2);
@@ -127,11 +127,11 @@ public:
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				continue;
-			auto function = reinterpret_cast<int (*)(int)>(first.findFunction("test"));
+			auto function = first.findFunction("test");
 
 			expect(function != nullptr);
 			if (function != nullptr)
-				expectEquals(function(inputs[0]), expected[0]);
+				expectEquals(function.call<int>(inputs[0]), expected[0]);
 		}
 
 		/** Setup: One callback-bearing program and two independent live callback receivers.
@@ -168,6 +168,25 @@ public:
 			}
 			if (artifact.getSize() != 0)
 			{
+				// Clearing a loaded script object must invalidate dispatch before the host is released.
+				SnexCallableObjectBase::Ptr loaded = new CallableObject(SnexCallableObjectBase::CreateData(), artifact);
+				SnexCallableObjectBase::CallWrapper wrapper;
+				wrapper.setObject(loaded);
+				std::weak_ptr<int> receiver;
+				{
+					auto lifetime = std::make_shared<int>(17);
+					receiver = lifetime;
+					auto binding = callback;
+					binding.callback.callback = [lifetime](const var::NativeFunctionArgs&) -> var { return *lifetime; };
+					expect(loaded->addRuntimeCallable(binding));
+				}
+				loaded->finaliseRuntimeCallables();
+				int index = -1, args = 0;
+				expect(wrapper.getIndexAndNumArgsForSnexFunction("test", index, args));
+				expect(!receiver.expired() && !wrapper.checkIfStale(index));
+				loaded->clearRuntimeCallables();
+				expect(receiver.expired() && wrapper.checkIfStale(index) && wrapper.getFunctionIds().isEmpty());
+
 				Runtime first, second;
 				expect(first.load(artifact, 2).failed());
 				auto mismatched = callables;
@@ -187,17 +206,22 @@ public:
 				};
 				result = second.load(artifact, 2, secondCallables);
 				expect(result.wasOk(), result.getErrorMessage());
+				expect(!first.didReuseProgram() && !second.didReuseProgram());
+				expect(first.findFunction("test").function != second.findFunction("test").function);
 				callables.clear();
 				secondCallables.clear();
 				if (result.wasOk())
 				{
-					auto f1 = reinterpret_cast<int (*)(int)>(first.findFunction("test"));
-					auto f2 = reinterpret_cast<int (*)(int)>(second.findFunction("test"));
+					auto f1 = first.findFunction("test");
+					auto f2 = second.findFunction("test");
 					expect(f1 != nullptr && f2 != nullptr);
 					if (f1 != nullptr && f2 != nullptr)
 					{
-						expectEquals(f1(3), 13);
-						expectEquals(f2(3), 23);
+						expectEquals(f1.call<int>(3), 13);
+						expectEquals(f2.call<int>(3), 23);
+						first.clear();
+						expect(!first.findFunction("test") && first.getMetadata() == nullptr);
+						expectEquals(f2.call<int>(3), 23);
 					}
 				}
 			}
@@ -359,6 +383,11 @@ public:
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (compiler.getCompileResult().wasOk())
 				{
+					jit::JitObject sibling;
+					auto fresh = object.instantiate(sibling);
+					expect(fresh.wasOk() == stripAtCompileTime, "Only eliminated debug receivers may share");
+					if (sibling)
+						expectEquals(sibling["test"].call<int>(7), 0);
 					auto result = Exporter::write(compiler, object, source,
 					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
 					expect(result.wasOk(), result.getErrorMessage());
@@ -381,11 +410,11 @@ public:
 				expect(result.wasOk(), result.getErrorMessage());
 				result = disabled.load(artifact, 2, callables);
 				expect(result.wasOk(), result.getErrorMessage());
-				if (auto f = reinterpret_cast<int (*)(int)>(enabled.findFunction("test")))
-					expectEquals(f(2), 2);
+				if (auto f = enabled.findFunction("test"))
+					expectEquals(f.call<int>(2), 2);
 				else expect(false, "enabled function missing");
-				if (auto f = reinterpret_cast<int (*)(int)>(disabled.findFunction("test")))
-					expectEquals(f(2), 0);
+				if (auto f = disabled.findFunction("test"))
+					expectEquals(f.call<int>(2), 0);
 				else expect(false, "disabled function missing");
 				expectEquals(numDebugCalls, 2);
 			}
@@ -396,8 +425,8 @@ public:
 				Runtime runtime;
 				auto result = runtime.load(strippedArtifact, 2);
 				expect(result.wasOk(), result.getErrorMessage());
-				if (auto f = reinterpret_cast<int (*)(int)>(runtime.findFunction("test")))
-					expectEquals(f(2), 0);
+				if (auto f = runtime.findFunction("test"))
+					expectEquals(f.call<int>(2), 0);
 				else expect(false, "compiler-stripped function missing");
 			}
 		}
@@ -436,7 +465,8 @@ public:
 						if (function.id == "process")
 						{
 							labels.emplace(function.abiSignature, function.mirName);
-							expect(runtime.findFunction("process", function.abiSignature) != nullptr);
+							auto bound = runtime.findFunction("process", function.abiSignature);
+							expect(bound.object != nullptr && bound.function != nullptr);
 						}
 
 				return labels;

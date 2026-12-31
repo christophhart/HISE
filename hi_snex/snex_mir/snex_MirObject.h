@@ -48,6 +48,7 @@ using jit::StaticFunctionPointer;
 
 
 struct MirFunctionCollection;
+struct CompiledProgram;
 
 struct MirCompiler
 {
@@ -63,6 +64,8 @@ struct MirCompiler
 	~MirCompiler();
 
 	void setLibraryFunctions(const Array<StaticFunctionPointer>& functionMap);
+	Result initialise(const Array<jit::FunctionCollectionBase::NativeRoot>& schedule,
+	                  jit::FunctionCollectionBase::InitialState* initial);
 
 	static LoweringInput createLoweringInput(const ValueTree& ast, const Array<ValueTree>& layouts,
 		const Array<StaticFunctionPointer>& functions);
@@ -76,8 +79,10 @@ struct MirCompiler
 	private:
 
 	jit::GlobalScope& memory;
+	std::shared_ptr<CompiledProgram> program;
 
 	MirFunctionCollection* getFunctionClass();
+	jit::FunctionCollectionBase* compileModule(const String& code, const RootLayout* layout);
 
     Array<ValueTree> dataLayout;
     String assembly;

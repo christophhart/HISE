@@ -176,6 +176,137 @@ std::map<String, LoweringFunction> LoweringInput::getRootFunctions() const
 	return result;
 }
 
+void RootLayout::build(const LoweringInput& input)
+{
+	RootLayout result;
+	size_t extent = 0;
+	// MIR displacements, AST sizes and the JUCE image decoder use signed int lengths.
+	constexpr auto limit = (size_t)std::numeric_limits<int>::max();
+	std::vector<std::pair<size_t, MemoryBlock>> images;
+
+	auto reserve = [&](const NamespacedIdentifier& name, const String& type, size_t size, size_t align)
+	{
+		const auto id = name.toString();
+		if (!name.isValid() || type.isEmpty() || align == 0 || align > limit || (align & (align - 1)) != 0)
+			throw String("Invalid root layout: ") + id;
+
+		const auto offset = (extent + align - 1) & ~(align - 1);
+		// Even an empty object has an address and can be borrowed by the interpreter.
+		const auto slotSize = jmax(size, size_t(1));
+		if (offset > limit || slotSize > limit - offset)
+			throw String("Root storage exceeds MIR offset range: ") + id;
+		if (!result.entries.emplace(id, Entry{id, type, offset, size, align}).second)
+			throw String("Duplicate root declaration: ") + id;
+
+		result.alignment = jmax(result.alignment, align);
+		extent = offset + slotSize;
+		return offset;
+	};
+
+	std::function<void(const ValueTree&)> visit = [&](const ValueTree& node)
+	{
+		// ClassParser represents namespaces as statement blocks. Never descend into
+		// functions, class bodies, inline expansions or declaration expressions.
+		if (node.hasType("SyntaxTree") || node.hasType("StatementBlock"))
+		{
+			for (auto child : node)
+				visit(child);
+		}
+		else if (node.hasType("Assignment") && (bool)node["First"])
+		{
+			auto target = node.getChild(1);
+			while (target.hasType("Cast"))
+				target = target.getChild(0);
+			const auto symbol = input.getSymbol(target["Symbol"].toString());
+			const auto type = symbol.typeInfo.getType();
+			const auto source = node.getChild(0);
+			const auto text = source["Value"].toString();
+			if (symbol.typeInfo.isRef() || text.isEmpty())
+				throw String("Unsupported scalar root initializer: ") + symbol.id.toString();
+
+			auto store = [&](auto value)
+			{
+				const auto offset = reserve(symbol.id, Types::Helpers::getCppTypeName(type), sizeof(value),
+				                            alignof(decltype(value)));
+				images.emplace_back(offset, MemoryBlock(&value, sizeof(value)));
+			};
+
+			switch (type)
+			{
+				case Types::ID::Integer: store(text.getIntValue()); break;
+				case Types::ID::Float: store(text.getFloatValue()); break;
+				case Types::ID::Double: store(text.getDoubleValue()); break;
+				case Types::ID::Pointer:
+				{
+					if (!source.hasProperty("PointerValue"))
+						throw String("Missing pointer initializer: ") + symbol.id.toString();
+					const auto pointer = (uintptr_t)(int64)source["PointerValue"];
+					result.shareable &= pointer == 0;
+					store(pointer);
+					break;
+				}
+				default: throw String("Unsupported scalar root type: ") + symbol.id.toString();
+			}
+		}
+		else if (node.hasType("ComplexTypeDefinition"))
+		{
+			const auto type = node["Type"].toString();
+			if (input.getType(type).type.isRef())
+				return;
+
+			const auto size = (size_t)(int64)node.getProperty("NumBytes", -1);
+			const auto align = (size_t)(int64)node["Alignment"];
+			auto ids = StringArray::fromTokens(node["Ids"].toString(), ",", "");
+			ids.trim();
+			ids.removeEmptyStrings();
+			if (ids.isEmpty())
+				throw String("Missing root name: ") + type;
+
+			MemoryBlock image;
+			for (const auto& id : ids)
+			{
+				const auto offset = reserve(NamespacedIdentifier::fromString(id), type, size, align);
+				if (!node.hasProperty("InitValuesB64"))
+				{
+					if (node.hasProperty("InitValues"))
+						throw String("Missing root initializer image: ") + id;
+					result.shareable &= node.getNumChildren() == 0;
+					continue;
+				}
+
+				if (image.getSize() == 0)
+				{
+					const auto encoded = node["InitValuesB64"].toString();
+					const auto padded = (jmax(size, size_t(1)) + 7) & ~size_t(7);
+					const auto prefix = String((int64)padded) + ".";
+					// MemoryBlock trusts the byte count prefix and uses an int bit cursor.
+					if (padded > limit / 8 || !encoded.startsWith(prefix)
+					    || (size_t)encoded.length() != prefix.length() + (padded * 8 + 5) / 6
+					    || !image.fromBase64Encoding(encoded))
+						throw String("Invalid root initializer image: ") + id;
+					result.shareable &= (bool)node["InitShareable"];
+				}
+				if (size != 0)
+				{
+					if (image.getSize() != size)
+						image.setSize(size);
+					if (id == ids[ids.size() - 1])
+						images.emplace_back(offset, std::move(image));
+					else
+						images.emplace_back(offset, image);
+				}
+			}
+		}
+	};
+	visit(input.ast);
+
+	result.initialBytes.setSize(jmax(extent, size_t(1)), true);
+	for (const auto& image : images)
+		std::memcpy(static_cast<uint8*>(result.initialBytes.getData()) + image.first,
+		            image.second.getData(), image.second.getSize());
+	*this = std::move(result);
+}
+
 bool RootFunctionIndex::SignatureLess::operator()(const LoweringFunction* a, const LoweringFunction* b) const
 {
 	if (auto order = a->plainSignature.compare(b->plainSignature))

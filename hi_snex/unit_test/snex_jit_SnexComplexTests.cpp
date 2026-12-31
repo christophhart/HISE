@@ -1337,7 +1337,11 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			auto slot = wrapper->getScriptnodeCallback(Slot::connectToRuntimeTarget);
 			expect((slot.second != nullptr) == enabled, backend + " callback discovery: " + callback);
 			if (enabled)
-				expect((slot.first != nullptr) == (backend == "Interpreter"), backend + " receiver ABI");
+			{
+				auto sibling = second.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				expect(slot.first != nullptr && sibling.first != nullptr && slot.first != sibling.first,
+				       backend + " distinct instance receivers");
+			}
 			scriptnode::OpaqueNode node;
 			node.create(std::move(wrapper));
 			Source source;
@@ -1520,6 +1524,83 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			session->setUseInterpreter(false);
 			other->setUseInterpreter(false);
 			verify(session, other, "MIR");
+
+			/** Setup: The generated MIR network and a fresh placement of its linked program.
+			 *  Scenario: Register both on one cable, detach the original and release its session.
+			 *  Expected: Registration delivers locally and the sibling remains independently callable.
+			 */
+			if (generated)
+			{
+				struct Placement : SnexCallableObjectBase
+				{
+					Placement(const CreateData& data) : SnexCallableObjectBase(data) {}
+					void registerCallbacks() override {}
+					Result initialiseScriptnodeFunctions() override
+					{
+						return object.initialiseScriptnodeFunctions(scriptnodeFunctions);
+					}
+					jit::JitObject object;
+				};
+
+				ReferenceCountedObjectPtr<Placement> sibling = new Placement(cd);
+				auto status = session->getObject().instantiate(sibling->object);
+				if (status.wasOk()) status = sibling->initialiseScriptnodeFunctions();
+				expect(status.wasOk(), status.getErrorMessage());
+				if (status.failed()) continue;
+
+				Source cable;
+				cable.hash = String("VolumeCable").hashCode();
+				auto c = cable.createConnection();
+				c.connectFunction = Source::add;
+				c.disconnectFunction = Source::remove;
+				c.sendBackFunction = (void*)Source::send;
+				scriptnode::SnexCallableObjectNode a, b;
+				a.setObject(session);
+				b.setObject(sibling.get());
+				using Slot = scriptnode::SnexCallableObjectNode::CallbackSlot;
+				auto first = a.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				auto next = b.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				expect(first.second && first.second == next.second, "Shared MIR connection code");
+				expect(first.first && next.first && first.first != next.first, "Distinct MIR receivers");
+				auto check = [&](scriptnode::SnexCallableObjectNode& node, float value)
+				{
+					span<float, 2> data = { 1.0f, 1.0f };
+					node.processFrame(data);
+					expectWithinAbsoluteError(data[0], std::tanh(value), 0.00001f);
+				};
+				a.connectToRuntimeTarget(true, c);
+				b.connectToRuntimeTarget(true, c);
+				expectEquals(cable.targets.size(), 2);
+				if (cable.targets.size() != 2)
+				{
+					a.connectToRuntimeTarget(false, c);
+					b.connectToRuntimeTarget(false, c);
+					continue;
+				}
+				auto remaining = cable.targets[1];
+				check(a, 0.25f);
+				check(b, 0.5f);
+				cable.targets[0]->onValue(0.75);
+				check(a, 0.75f);
+				check(b, 0.5f);
+				a.connectToRuntimeTarget(false, c);
+				const bool detached = cable.targets.size() == 1 && cable.targets[0] == remaining;
+				expect(detached, "Disconnect only the original placement");
+				if (!detached)
+				{
+					b.connectToRuntimeTarget(false, c);
+					continue;
+				}
+				Source::send(&cable, 0.625);
+				check(a, 0.75f);
+				check(b, 0.625f);
+				a.setObject(nullptr);
+				session = nullptr;
+				Source::send(&cable, 0.875);
+				check(b, 0.875f);
+				b.connectToRuntimeTarget(false, c);
+				expect(cable.targets.isEmpty(), "Sibling disconnect after original teardown");
+			}
 
 			/** Setup: One opaque placement backed by a live dual-backend session.
 			 *  Scenario: Detach before switching and replay the cable after each switch.
@@ -3622,14 +3703,14 @@ void SnexComplexTests::testAnalysisProcessor()
 		if (result.failed())
 			return;
 
-		auto run = reinterpret_cast<int (*)(ExternalData*)>(runtime.findFunction("run"));
+		auto run = runtime.findFunction("run");
 		SimpleReadWriteLock::ScopedWriteLock lock(source.getDataLock());
 		ed.clearAllAnalysisData();
-		expect(run != nullptr && run(&ed) == 47342 && run(&ed) == 47342);
-		auto read = reinterpret_cast<int (*)(MonoSample*)>(runtime.findFunction("mono"));
+		expect(run && run.call<int>(&ed) == 47342 && run.call<int>(&ed) == 47342);
+		auto read = runtime.findFunction("mono");
 		MonoSample sample;
 		HiseEvent event(HiseEvent::Type::NoteOn, 60, 127);
-		expect(ed.getMonoSample(sample, event) && read != nullptr && read(&sample) == 10);
+		expect(ed.getMonoSample(sample, event) && read && read.call<int>(&sample) == 10);
 	}
 #endif
 }
@@ -3861,12 +3942,11 @@ void SnexComplexTests::testLiteralPrecision()
 			return;
 		for (const auto& test : checks)
 		{
-			auto ptr = runtime.findFunction(test.name);
-			expect(ptr != nullptr, test.name);
-			if (ptr == nullptr)
+			auto fn = runtime.findFunction(test.name);
+			expect(fn != nullptr, test.name);
+			if (!fn)
 				continue;
-			const double actual = test.single ? reinterpret_cast<float (*)()>(ptr)()
-			                                  : reinterpret_cast<double (*)()>(ptr)();
+			const double actual = test.single ? fn.call<float>() : fn.call<double>();
 			expect(actual == test.expected, "SNOB " + test.name);
 		}
 #endif
@@ -4175,8 +4255,8 @@ void SnexComplexTests::testHeapSnob()
 		if (!interpret)
 		{
 			// Check native layout locally. A heap reference is not a public SNOB return ABI.
-			auto last = reinterpret_cast<Types::HeapStorage* (*)()>(object["last"].function);
-			expect(last && last() && last()->unused == (int)Types::ID::Block && !last()->data.get());
+			auto* last = object["last"].call<Types::HeapStorage*>();
+			expect(last && last->unused == (int)Types::ID::Block && !last->data.get());
 		}
 		int i = 0;
 		for (auto n : sizes)
@@ -4197,37 +4277,37 @@ void SnexComplexTests::testHeapSnob()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto check = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
-		auto run = reinterpret_cast<int (*)(int)>(runtime.findFunction("run"));
+		auto check = runtime.findFunction("check");
+		auto run = runtime.findFunction("run");
 		expect(check != nullptr && run != nullptr);
 		if (check == nullptr || run == nullptr)
 			return;
-		expectEquals(check(), 23);
+		expectEquals(check.call<int>(), 23);
 		expect(runtime.findFunction("last") == nullptr);
 		for (int pass = 0; pass < 16; ++pass)
 		{
 			int i = 0;
 			for (auto n : sizes)
-				expectEquals(run(n), expected[i++]);
+				expectEquals(run.call<int>(n), expected[i++]);
 		}
 	}
 
-	/** Setup: Keep the final live object and its exported function pointer.
+	/** Setup: Keep the final live object and its exported binding.
 	 *  Scenario: Load an independent instance, then reject a replacement with an incompatible interface.
 	 *  Expected: Preserve the original object and its heap contents.
 	 */
 	snex::snob::Artifact::Metadata metadata;
 	MemoryBlock payload, bad;
 	expect(snex::snob::Artifact::read(bytes, metadata, payload).wasOk());
-	auto previous = reinterpret_cast<int (*)()>(runtime.findFunction("check"));
+	auto previous = runtime.findFunction("check");
 	snex::snob::Runtime independent;
 	auto result = independent.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
-	if (auto run = reinterpret_cast<int (*)(int)>(independent.findFunction("run")))
-		expectEquals(run(13), expected[2]);
+	if (auto run = independent.findFunction("run"))
+		expectEquals(run.call<int>(13), expected[2]);
 	else
 		expect(false);
-	expectEquals(previous(), 23 + 5 * 19);
+	expectEquals(previous.call<int>(), 23 + 5 * 19);
 
 	for (auto& f : metadata.functions)
 		if (f.id == "run")
@@ -4237,7 +4317,7 @@ void SnexComplexTests::testHeapSnob()
 	expect(result.getErrorMessage().contains("changed SNOB function: run"), result.getErrorMessage());
 	if (result.wasOk())
 		return;
-	expectEquals(previous(), 23 + 5 * 19);
+	expectEquals(previous.call<int>(), 23 + 5 * 19);
 
 	/** Setup: A root with no heap imports, followed by mixed FFT and heap storage.
 	 *  Scenario: Inspect the owner descriptor before any resize, then replace with a mixed object.
@@ -4281,12 +4361,12 @@ void SnexComplexTests::testHeapSnob()
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto inspect = reinterpret_cast<int (*)()>(independent.findFunction("inspect"));
-		expect(inspect != nullptr && inspect() == 0);
+		auto inspect = independent.findFunction("inspect");
+		expect(inspect && inspect.call<int>() == 0);
 		if (mixed)
 		{
-			auto test = reinterpret_cast<int (*)()>(independent.findFunction("test"));
-			expect(test != nullptr && test() == 137);
+			auto test = independent.findFunction("test");
+			expect(test && test.call<int>() == 137);
 		}
 	}
 #endif
@@ -5447,7 +5527,7 @@ void SnexComplexTests::testSessionChannelSwitch()
 	if (session->getLastResult().failed())
 		return;
 
-	auto compileCount = Compiler::compileCount;
+	const int compileCount = Compiler::compileCount.load();
 	scriptnode::SnexCallableObjectNode node;
 	node.setObject(session);
 	PrepareSpecs ps;
@@ -5469,7 +5549,7 @@ void SnexComplexTests::testSessionChannelSwitch()
 	session->setUseInterpreter(false);
 	node.processFrame(stereo);
 	expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
-	expectEquals(Compiler::compileCount, compileCount);
+	expectEquals(Compiler::compileCount.load(), compileCount);
 
 }
 
@@ -6278,41 +6358,338 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 
 void SnexComplexTests::testUniformSpanMirData()
 {
-	/** Setup: Compile small, sub-threshold, large and nested uniformly initialized spans.
-	*  Scenario: Lower their shared AST to MIR text.
-	*  Expected: Only the large spans use the compact repeat directive.
-	*/
-	if (!shouldRunTest("Uniform span MIR data"))
-		return;
+	/** Setup: Compile uniform spans and a nonuniform span of padded records.
+	 *  Scenario: Read both ends in generated code and mutate the same storage from the host.
+	 *  Expected: Values survive expansion, alignment gaps and the stride between records.
+	 */
+	if (shouldRunTest("Uniform span MIR data"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		auto object = compiler.compileJitObject(R"(
+			span<float, 4> small = { 1.0f };
+			span<int, 96> mid = { 7 };
+			span<float, 200> large = { 1.0f };
+			struct Inner { float value = 1.5f; };
+			struct Outer { Inner inner; int number = 7; };
+			span<Outer, 104> nested = { {{1.5f}, 7} };
+			struct Record { int tag = 0; double value = 0.0; };
+			span<Record, 2> records = { {3, 2.5}, {11, -4.25} };
+			float read()
+			{
+				return small[3] + (float)mid[95] + large[0] + large[199]
+					+ nested[0].inner.value + (float)nested[103].number;
+			}
+			double difference()
+			{
+				return records[0].value - records[1].value + (double)(records[1].tag - records[0].tag);
+			}
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+		{
+			expectEquals(object["read"].call<float>(), 18.5f);
+			expectEquals(object["difference"].call<double>(), 14.75);
+			if (auto large = object.getVariablePtr<float>("large"))
+			{
+				for (int i = 0; i < 200; ++i)
+					expectEquals(large[i], 1.0f);
+				large[199] = 4.0f;
+				expectEquals(object["read"].call<float>(), 21.5f);
+			}
+			else
+				expect(false, "Missing large span storage");
+		}
+	}
 
-	GlobalScope memory;
-	Compiler compiler(memory);
-	auto object = compiler.compileJitObject(
-		"span<float, 4> small = { 1.0f }; "
-		"span<int, 96> mid = { 7 }; "
-		"span<float, 200> large = { 1.0f }; "
-		"struct Inner { float value = 1.5f; }; "
-		"struct Outer { Inner inner; int number = 7; }; "
-		"span<Outer, 104> nested = { {{1.5f}, 7} }; "
-		"int main(int input) { return input; }");
-	expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
-	if (compiler.getCompileResult().failed())
-		return;
+	/** Setup: Identical constructor-free layouts with empty roots and a shadowed scalar.
+	 *  Scenario: Call the first function with the second binding, with and without inlining.
+	 *  Expected: Scalar and member reference writes follow the binding, not the code address.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR instance roots" : "MIR instance roots"))
+			continue;
 
-	auto input = mir::MirCompiler::createLoweringInput(compiler.getAST(),
-		compiler.getNamespaceHandler().createDataLayouts(), compiler.getFunctionMap());
-	mir::MirBuilder builder(input);
-	auto result = builder.parse();
-	expect(result.wasOk(), result.getErrorMessage());
-	if (result.failed())
-		return;
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (inlineCalls)
+			scope.addOptimization(OptimizationIds::Inlining);
 
-	auto text = builder.getMirText();
-	expect(text.contains("repeat 4, 200"), "Large uniform span was expanded into MIR data lines");
-	expect(text.contains("repeat 8, 104"), "Nested uniform span was expanded into MIR data lines");
-	expect(!text.contains("repeat 4, 96") && !text.contains("repeat 4, 4"),
-		"Small spans should retain the ordinary data path");
-	expect(text.length() < 10000, "Uniform span MIR text is unexpectedly large");
+		const String code = R"(
+			int count = 7;
+			struct Empty {};
+			Empty first;
+			Empty second;
+			struct Meter { int tag = 3; double level = 1.5; };
+			Meter meter;
+			span<float, 4> lanes = { 2.0f };
+			void add(double& level, int input)
+			{
+				int count = input + 1;
+				level += (double)count;
+			}
+			double advance(int input)
+			{
+				add(meter.level, input);
+				count += meter.tag;
+				return meter.level + (double)count + (double)lanes[3];
+			}
+		)";
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		auto a = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!a)
+			continue;
+
+		auto first = a.getVariablePtr<void>("first");
+		auto second = a.getVariablePtr<void>("second");
+		expect(first != nullptr && second != nullptr && first != second);
+		auto meter = a.getVariablePtr<void>("meter");
+		auto lanes = a.getVariablePtr<float>("lanes");
+		expect(meter != nullptr && reinterpret_cast<uintptr_t>(meter) % alignof(double) == 0);
+		expect(lanes != nullptr && reinterpret_cast<uintptr_t>(lanes) % span<float, 4>::alignment() == 0);
+
+		compiler.reset();
+		auto b = compiler.compileJitObject(code);
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (!b)
+			continue;
+
+		auto advance = a["advance"];
+		auto other = b["advance"];
+		expect(advance.object != nullptr && other.object != nullptr && advance.object != other.object);
+		auto countA = a.getVariablePtr<int>("count");
+		auto countB = b.getVariablePtr<int>("count");
+		expect(countA != nullptr && countB != nullptr && countA != countB);
+		if (countA == nullptr || countB == nullptr || other.object == nullptr)
+			continue;
+
+		*countB = 20;
+		advance.object = other.object;
+		expectEquals(advance.call<double>(2), 29.5);
+		expectEquals(*countB, 23);
+		expectEquals(*countA, 7);
+		expectEquals(other.call<double>(1), 34.5);
+		expectEquals(a["advance"].call<double>(0), 14.5);
+	}
+
+	/** Setup: One inherited chain with a constructor-wired plain parameter per MIR placement.
+	 *  Scenario: Interleave setters and frames, then release either placement and the compiler.
+	 *  Expected: Each setter follows its own target, including after the peer is destroyed.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR parameter siblings" : "MIR parameter siblings"))
+			continue;
+
+		for (bool destroyOriginal : { true, false })
+		{
+			jit::JitObject a, b;
+			auto check = [&](jit::JitObject& object, float expected)
+			{
+				SnexCallableObjectBase::FunctionCollection functions;
+				auto result = object.initialiseScriptnodeFunctions(functions);
+				expect(result.wasOk(), result.getErrorMessage());
+				using Node = scriptnode::SnexCallableObjectNode;
+				auto frame = functions.functions[(int)Node::CallbackSlot::processFrame2];
+				expect(frame.first && frame.second);
+				if (!frame.first || !frame.second) return;
+				span<float, 2> data = { 0.0f, 0.0f };
+				Node::prototypes::call1_obj<Node::CallbackSlot::processFrame2>(frame.first, frame.second, data);
+				expectEquals(data[0], expected);
+				expectEquals(data[1], expected);
+			};
+			{
+				GlobalScope scope;
+				scope.clearOptimizations();
+				if (inlineCalls) scope.addOptimization(OptimizationIds::Inlining);
+				scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("Network", 1, 2));
+				scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("Network", 1, 1));
+				Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+				a = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+#include <container>
+					template <int NV> struct Network:
+						public container::chain<parameter::plain<math::add<NV>, 0>, math::add<NV>>
+					{
+						Network() { getParameter<0>().connect<0>(get<0>()); }
+					};
+				)");
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (!a) continue;
+				a["setParameter0"].callVoid(3.0);
+				auto status = a.instantiate(b);
+				expect(status.wasOk(), status.getErrorMessage());
+				if (status.failed()) continue;
+				b["setParameter0"].callVoid(5.0);
+				auto previous = b.getFunctionCollection();
+				expect(jit::JitObject().instantiate(b).failed());
+				expect(b.getFunctionCollection() == previous, "Failed instantiation preserves the destination");
+				if (b.getFunctionCollection() != previous) continue;
+				check(a, 3.0f);
+				check(b, 5.0f);
+				a["setParameter0"].callVoid(12.0);
+				check(b, 5.0f);
+				check(a, 12.0f);
+			}
+			(destroyOriginal ? a : b) = jit::JitObject();
+			auto& survivor = destroyOriginal ? b : a;
+			check(survivor, destroyOriginal ? 5.0f : 12.0f);
+			survivor["setParameter0"].callVoid(7.0);
+			check(survivor, 7.0f);
+		}
+	}
+
+	/** Setup: Two explicit MIR siblings with separate parameters, tables, voice handlers and native ramps.
+	 *  Scenario: Start two render threads together and visit the two voices in opposite orders.
+	 *  Expected: Every sample follows its own table, per-voice history and sample-by-sample ramp.
+	 */
+	if (shouldRunTest("Concurrent MIR instance siblings"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto source = compiler.compileJitObject(R"(
+			double gain = 0.0;
+			block table;
+			PolyData<int, 2> counts;
+			sdouble ramp;
+			void prepare(PrepareSpecs ps) { counts.prepare(ps); }
+			void setParameter0(double value) { gain = value; }
+			void setExternalData(ExternalData& ed, int index) { ed.referBlockTo(table, index); }
+			void start(double target)
+			{
+				ramp.prepare(1000.0, 1024.0);
+				ramp.set(target);
+			}
+			void seed(int value) { counts.get() = value; }
+			double render(int input)
+			{
+				auto& count = counts.get();
+				count += input;
+				return gain * (double)table[0] + (double)count + ramp.advance();
+			}
+		)");
+		expect((bool)source, compiler.getCompileResult().getErrorMessage());
+		if (source)
+		{
+			PolyHandler handlers[2] { { true }, { true } };
+			span<float, 2> values[2] = { { 3.0f, 0.0f }, { 7.0f, 0.0f } };
+			jit::JitObject siblings[2];
+			auto status = source.instantiate(siblings[0]);
+			if (status.wasOk()) status = source.instantiate(siblings[1]);
+			expect(status.wasOk(), status.getErrorMessage());
+			if (status.wasOk())
+			{
+				auto first = siblings[0]["render"];
+				auto second = siblings[1]["render"];
+				const bool independent = first.function && first.function == second.function &&
+					first.object && second.object && first.object != second.object;
+				expect(independent, "Shared render code requires distinct instance receivers");
+				if (independent)
+				{
+					constexpr int numSamples = 1024;
+					double output[2][numSamples] = {};
+					for (int i = 0; i < 2; ++i)
+					{
+						auto& object = siblings[i];
+						PrepareSpecs ps { 1000.0, numSamples, 1 };
+						ps.voiceIndex = &handlers[i];
+						object["prepare"].callVoid(&ps);
+						ExternalData ed(values[i], ExternalData::DataType::Table);
+						object["setExternalData"].callVoid(&ed, 0);
+						object["setParameter0"].callVoid(i == 0 ? 2.0 : 5.0);
+						object["start"].callVoid(i == 0 ? 1.0 : 2.0);
+						for (int voice = 0; voice < 2; ++voice)
+						{
+							PolyHandler::ScopedVoiceSetter select(handlers[i], voice);
+							object["seed"].callVoid(100 * voice);
+						}
+					}
+
+					WaitableEvent ready[2];
+					auto render = [&](int i)
+					{
+						auto& fn = i == 0 ? first : second;
+						ready[i].signal();
+						ready[1 - i].wait();
+						for (int n = 0; n < numSamples; ++n)
+						{
+							PolyHandler::ScopedVoiceSetter select(handlers[i], (n + i) % 2);
+							output[i][n] = fn.call<double>(i + 1);
+						}
+					};
+					std::thread a(render, 0), b(render, 1);
+					a.join();
+					b.join();
+
+					for (int i = 0; i < 2; ++i)
+					{
+						// Integer inputs and a power-of-two ramp make every result exactly representable.
+						int n = 0;
+						for (; n < numSamples; ++n)
+						{
+							const int voice = (n + i) % 2;
+							const int count = 100 * voice + (n / 2 + 1) * (i + 1);
+							const double expected = (i == 0 ? 6.0 : 35.0) + count + n * (i + 1.0) / numSamples;
+							if (output[i][n] != expected)
+								break;
+						}
+						expectEquals(n, numSamples, "Matching samples for sibling " + String(i));
+					}
+				}
+			}
+		}
+	}
+
+	/** Setup: A direct parameter root starts unbound beside two possible targets.
+	 *  Scenario: Call before connecting, then connect and redirect the same pointer member.
+	 *  Expected: Null is harmless and each subsequent call updates only the current target.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR parameter root" : "MIR parameter root"))
+			continue;
+
+		GlobalScope scope;
+		scope.clearOptimizations();
+		if (inlineCalls)
+			scope.addOptimization(OptimizationIds::Inlining);
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::MathNodeLibrary(compiler, 2));
+		libraries.add(new Types::ParameterLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+			math::add<1> first;
+			parameter::plain<math::add<1>, 0> amount;
+			math::add<1> second;
+			int test(int input)
+			{
+				amount.call(99.0);
+				amount.connect<0>(first);
+				amount.call(3.0);
+				amount.connect<0>(second);
+				amount.call((double)input);
+				span<float, 2> data = { 0.0f };
+				first.processFrame(data);
+				second.processFrame(data);
+				return (int)data[0];
+			}
+		)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(5), 8);
+	}
 }
 
 void SnexComplexTests::testSelectedLibraryNativeImports()

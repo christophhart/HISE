@@ -37,13 +37,25 @@ For SNEX performance work, agents may run the following from the repository root
 python3 tools/snex_compiler/buildandtest.py --benchmark networks
 python3 tools/snex_compiler/buildandtest.py --benchmark depth
 python3 tools/snex_compiler/buildandtest.py --benchmark baseline
+python3 tools/snex_compiler/buildandtest.py --benchmark instances
 ```
 
 Each invocation incrementally builds the existing Release compiler target and runs one suite
 using the explicit executable path (`Release` instead of `Debug` in the paths above). Run suites
-serially. The script skips Zed deployment and prints the temporary report directory. Add `--dry-run`
+serially. The script skips Zed deployment. Compilation suites print a temporary report directory;
+`instances` prints results to stdout and removes its temporary fixture. Add `--dry-run`
 to inspect both commands without building or benchmarking. See [measurements](compile_baseline.md).
 `--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
+
+`instances` exports InstanceEcho once, removes the source and checks two simultaneous runtimes against
+independent delay histories in both destruction orders for explicit siblings and automatic hits.
+It runs six fresh processes per mode in all six orderings of independent loads (reuse disabled), explicit
+instantiation and automatic reuse. Each process holds 16 live objects and checks code and root identity.
+The report includes load and destruction times (ms), RSS, peak and MIR code storage (bytes), block and
+frame processing (ns per stereo frame) and parameter calls (ns). See the [M0 baseline](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md)
+and [M5 Windows replay](../../guidelines/projects/snex-mir-instance-pointers/M5-verification.md).
+The [M6 results](../../guidelines/projects/snex-mir-instance-pointers/M6-verification.md) distinguish
+fully validated automatic hits from explicit construction without parsing an artifact.
 
 ## Optional HISE project context
 
@@ -503,6 +515,12 @@ The playground also loads two independent DriveVolume instances from the same ge
 and interleaves their frames with different gain settings. The CLI tests above cover source-free reload.
 
 ### Handwritten DriveVolume deployment check
+
+From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_instance_echo_deployment`
+for the [InstanceEcho](graph_tests/handwritten/InstanceEcho.snex) stateful stereo fixture. The test generates a
+48 kHz input, supplies two wet levels from a slider pack and automates feedback at samples 656 and 1280.
+It checks the O3 JIT against an independent delay recurrence and compares source-free SNOB renders at
+block sizes 1, 64 and 128. This checks sequential deployment, not concurrent program sharing.
 
 From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_drive_volume_deployment`.
 The test uses the [handwritten chain](graph_tests/handwritten/DriveVolume.snex), not generated SNEX.

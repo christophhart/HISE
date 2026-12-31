@@ -44,6 +44,19 @@
 #define MIR_NO_IO 0
 #define MIR_NO_SCAN 0
 #include "snex_mir/src/mir.c"
+
+/* Read-only accounting for a linked context. Keep knowledge of MIR's private
+   code holders in this translation unit, outside the vendored implementation. */
+void snex_mir_code_bytes(MIR_context_t ctx, size_t* used, size_t* reserved)
+{
+	*used = *reserved = 0;
+	for (size_t i = 0; i < VARR_LENGTH(code_holder_t, code_holders); ++i)
+	{
+		const code_holder_t* holder = VARR_ADDR(code_holder_t, code_holders) + i;
+		*used += (size_t)(holder->free - holder->start);
+		*reserved += (size_t)(holder->bound - holder->start);
+	}
+}
 #endif
 
 #if (defined (_WIN32) || defined (_WIN64))

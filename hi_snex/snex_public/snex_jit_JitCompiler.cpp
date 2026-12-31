@@ -38,7 +38,7 @@ using namespace juce;
 
 
 
-int Compiler::compileCount = 0;
+std::atomic<int> Compiler::compileCount { 0 };
 
  void Compiler::reset()
  {
@@ -59,6 +59,9 @@ int Compiler::compileCount = 0;
  snex::jit::FunctionClass::Map Compiler::getFunctionMap()
  {
 	 auto m = memory.getMap();
+	 // Scope registrations may be host supplied. Built-in and typed native registrations
+	 // below provide module-lifetime code, but a bound receiver still prevents sharing.
+	 const auto nativeStart = m.size();
 
 	 if (auto ifc = getInbuiltFunctionClass())
 		 m.addArray(ifc->getMap());
@@ -70,6 +73,11 @@ int Compiler::compileCount = 0;
 			 m.addArray(fc->getMap());
 	 }
 
+	 for (int i = nativeStart; i < m.size(); ++i)
+	 {
+		 auto& entry = m.getReference(i);
+		 entry.stableImport = entry.object == nullptr && entry.function != nullptr;
+	 }
 	 return m;
  }
 
@@ -322,7 +330,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		if (cr.wasOk() && mirObject)
 		{
 			UriErrorLogger::SimpleProfiler sp("native root initialization");
-			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
+			cr = mc.initialise(compiler->nativeRoots, initialState);
 		}
 		if (cr.failed())
 			return {};
@@ -438,7 +446,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	UriErrorLogger::SimpleProfiler roots("native root initialization");
 
 	// The interpreter borrows these addresses and holds the owning MIR collection alive.
-	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
+	cr = mc.initialise(compiler->nativeRoots, initialState);
 	if (cr.failed())
 		return {};
 

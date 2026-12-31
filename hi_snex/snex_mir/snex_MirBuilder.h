@@ -53,7 +53,8 @@ struct MirBuilder
 
 	String getMirText() const;
 
-    ValueTree getGlobalData();
+	ValueTree getGlobalData();
+	const RootLayout& getRootLayout() const;
     
 private:
 
