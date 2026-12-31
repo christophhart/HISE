@@ -137,8 +137,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", "--build", action="store_true", help="Build Debug only (default)")
     mode.add_argument("--test", metavar="EXAMPLE", help="Build and process one example, e.g. --test:Timeline")
-    mode.add_argument("--benchmark", choices=("baseline", "depth", "networks"),
-                      help="Build Release and benchmark cold compiles without deploying to Zed")
+    mode.add_argument("--benchmark", choices=("baseline", "depth", "networks", "instances"),
+                      help="Build Release and run a local benchmark without deploying to Zed")
     parser.add_argument("--backend", choices=("debug", "jit"))
     parser.add_argument("--optimizations", choices=("O0", "O1", "O2", "O3"))
     parser.add_argument("--block-size", metavar="SIZE", help="Positive sample count or fruity-loops")
@@ -165,6 +165,8 @@ def main():
         if not args.dry_run and not executable.is_file():
             raise RuntimeError(f"{configuration} executable missing after build: {executable}")
         print(f"{configuration} executable: {executable}", flush=True)
+        if args.benchmark == "instances":
+            return run([sys.executable, str(COMPILER / "benchmark_instances.py"), str(executable)], args.dry_run)
         if args.benchmark:
             return run([sys.executable, str(COMPILER / "benchmark_compile.py"), str(executable),
                         "--suite", args.benchmark], args.dry_run)

@@ -8,6 +8,22 @@
 
 ## M0 - Establish the baseline and find every caller
 
+### Implementation reflection
+
+#### Discoveries
+
+- SNEX O0 retains generated calls but MIR can still inline them. The forwarding test exceeds the bundled 200-instruction limit in both callees.
+
+#### Deviations
+
+- Replaced private StretchPlayer with public InstanceEcho by agreement. Its independent sample oracle caught a pre-existing 37/53 delay discrepancy, so the baseline uses equal delay lengths and distinct levels.
+
+#### Follow-ups
+
+- Investigate the 37/53 template specialization discrepancy separately. M1 must migrate the new Release benchmark lookups too.
+
+<!-- end implementation reflection -->
+
 - Pre-implementation reference: `snex_fft` merge `5dcd88148` includes C5 and `snex-compile-performance`. [Windows x64 Release verification](../../../tools/snex_compiler/compile_baseline.md#windows-x64-release-merge-verification) passed 1275 cases per interpreter/JIT and O0/O3 combination (5100 total), 310 compiler invocations per executable and 31 byte-identical final SNOB pairs. Routed8x8 CLI median fell from 18938.4 to 789.4 ms. This did not measure Windows reload, shared execution or plugin startup. M0 remains open.
 - `snex-runtime-targets#M8` and the generated network proof cover placement binding and independent loads, not two instances sharing one executable. The current reader is v10 only; earlier v8/v9 evidence is historical.
 - S9:7-20 reports 960 playground and 41 CLI cases, including source-free multi-node parameter dispatch, not shared execution. Its Windows x64 O3 v8 StretchPlayer Release median was 278.39 ms across seven fresh processes after one warmup, before compiler cleanup. Neither v8 exchange nor portable MIR retirement establishes v9 parity.

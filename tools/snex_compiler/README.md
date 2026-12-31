@@ -37,13 +37,21 @@ For SNEX performance work, agents may run the following from the repository root
 python3 tools/snex_compiler/buildandtest.py --benchmark networks
 python3 tools/snex_compiler/buildandtest.py --benchmark depth
 python3 tools/snex_compiler/buildandtest.py --benchmark baseline
+python3 tools/snex_compiler/buildandtest.py --benchmark instances
 ```
 
 Each invocation incrementally builds the existing Release compiler target and runs one suite
 using the explicit executable path (`Release` instead of `Debug` in the paths above). Run suites
-serially. The script skips Zed deployment and prints the temporary report directory. Add `--dry-run`
+serially. The script skips Zed deployment. Compilation suites print a temporary report directory;
+`instances` prints results to stdout and removes its temporary fixture. Add `--dry-run`
 to inspect both commands without building or benchmarking. See [measurements](compile_baseline.md).
 `--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
+
+`instances` exports InstanceEcho once and measures five fresh processes, each loading the same
+in-memory SNOB into 16 independent runtimes. On M2 Pro the M0 medians were 15.55 ms cold and
+13.35 ms repeated, including local compiler teardown. These are recompiles, not shared instances.
+The report includes file sizes, RSS and peak bytes, runtime destruction and direct DSP timings
+(ns per stereo frame). See [M0 results and limitations](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md).
 
 ## Optional HISE project context
 
@@ -503,6 +511,12 @@ The playground also loads two independent DriveVolume instances from the same ge
 and interleaves their frames with different gain settings. The CLI tests above cover source-free reload.
 
 ### Handwritten DriveVolume deployment check
+
+From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_instance_echo_deployment`
+for the [InstanceEcho](graph_tests/handwritten/InstanceEcho.snex) stateful stereo fixture. The test generates a
+48 kHz input, supplies two wet levels from a slider pack and automates feedback at samples 656 and 1280.
+It checks the O3 JIT against an independent delay recurrence and compares source-free SNOB renders at
+block sizes 1, 64 and 128. This checks sequential deployment, not concurrent program sharing.
 
 From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_drive_volume_deployment`.
 The test uses the [handwritten chain](graph_tests/handwritten/DriveVolume.snex), not generated SNEX.

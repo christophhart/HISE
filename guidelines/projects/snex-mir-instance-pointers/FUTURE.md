@@ -9,7 +9,7 @@
 
 ## M0 - Establish the baseline and find every caller
 
-- Record commit, toolchain, architecture, flags and current Debug results. Retain pre-change v10 bytes, inputs, automation, external data and rendered WAVs for a raw function, a wrapped processor, a generated network with runtime targets and StretchPlayer. Rebuild stale fixtures before starting: `Artifact::FormatVersion` is 10 and the reader rejects v9. Keep an older version as a negative test only.
+- Record commit, toolchain, architecture, flags and current Debug results. Retain pre-change v10 bytes, inputs, automation, external data and rendered WAVs for a raw function, a wrapped processor, a generated network with runtime targets and [InstanceEcho](../../../tools/snex_compiler/graph_tests/handwritten/InstanceEcho.snex), the public stereo delay fixture replacing private StretchPlayer. Rebuild stale fixtures before starting: `Artifact::FormatVersion` is 10 and the reader rejects v9. Keep an older version as a negative test only.
 - Capture fresh Release headless measurements for cold and repeated loads, peak and retained memory, binary size and throughput. Use the [merged performance measurements](../../../tools/snex_compiler/compile_baseline.md) for context only. Separate cold local compilation, repeated independent loads and, once available, explicit instantiation from one program. Record live instance counts and compiler teardown. Do not infer warm costs from XML export.
 - Trace `snex_snob/SnobExporter.cpp`, `SnobArtifact.{h,cpp}` and `SnobRuntime.cpp` through prepared source, project node resolution, callback checks, enum restoration, `compilePreprocessedCode`, `describeSource` and `checkInterface`. Compare public metadata, not generated MIR labels.
 - Inventory raw entry points, unchecked calls, generated addresses passed to native code, external receivers, pointer immediates and global initializers across JIT, SNOB, CLI, workbench and tests. Save ordinary MIR dumps for scalar, nested member, native call and complex return cases, including builds without inlining to expose missing forwarding.
@@ -77,7 +77,7 @@
 
 ### Acceptance
 
-- Compare StretchPlayer renders against M0 with identical input, automation and external data, then test concurrent distinct inputs, both teardown orders and survival after compiler teardown.
+- Compare InstanceEcho renders against M0 with identical input, automation and external data, then test concurrent distinct inputs, both teardown orders and survival after compiler teardown.
 
 ## M6 - Reuse only eligible live programs
 
