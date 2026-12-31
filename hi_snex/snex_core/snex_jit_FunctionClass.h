@@ -158,12 +158,13 @@ public:
 	Inliner::Ptr getInliner(const NamespacedIdentifier& id) const;
 
 	virtual Map getMap();
-	void setExternalObjectType(const NamespacedIdentifier& type) { externalObjectType = type; }
+	/** Borrow the receiver for MIR labels. The compiler owns it throughout map generation. */
+	void setExternalObjectType(ComplexType* type) { externalObjectType = type; }
 
 protected:
 
 	ReferenceCountedArray<FunctionClass> registeredClasses;
-	NamespacedIdentifier externalObjectType;
+	WeakReference<ComplexType> externalObjectType;
 	NamespacedIdentifier classSymbol;
 	OwnedArray<FunctionData> functions;
 

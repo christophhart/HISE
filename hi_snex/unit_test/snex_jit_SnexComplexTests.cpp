@@ -1829,6 +1829,100 @@ void SnexComplexTests::testValueTreeCodeBuilder()
 			scope.registerCodeTransformer(t);
 	};
 
+	/** Setup: Generate network snapshots and use the playground's default or wrapped node context.
+	 *  Scenario: Compile twice per session, separately with and without profiling.
+	 *  Expected: Both paired compiles succeed. Exclude XML generation, UI, queueing and test playback.
+	 */
+	if (isSoloTest() && shouldRunTest("session-compile-profile"))
+	{
+		using Builder = cppgen::ValueTreeBuilder;
+		using CreateData = SnexCallableObjectBase::CreateData;
+		auto folder = JitFileTestCase::getTestFileDirectory().getSiblingFile("network_fixtures");
+
+		// Keep scopes with identical source locations separate instead of merging diagnostics.
+		struct SessionProfileLogger : public SnexSession::SnexErrorLogger
+		{
+			using SnexSession::SnexErrorLogger::SnexErrorLogger;
+
+			void logUriError(UriError::SourceType, const UriError& e, NotificationType) override
+			{
+				rows.push_back(e);
+			}
+
+			std::vector<UriError> rows;
+		};
+
+		for (String id : { "DriveVolume", "NestedRanges" })
+		{
+			auto xml = XmlDocument::parse(folder.getChildFile(id + ".xml"));
+			expect(xml != nullptr);
+			if (xml == nullptr)
+				return;
+
+			auto network = ValueTree::fromXml(*xml);
+			Builder builder(network.getChild(0), Builder::Format::JitCompiledInstance);
+			auto generated = builder.createJitCode();
+			expect(generated.r.wasOk(), generated.r.getErrorMessage());
+			if (generated.r.failed())
+				return;
+
+			for (bool wrapped : { false, true })
+			{
+				GlobalScope scope;
+				auto cd = wrapped ? getNetworkData(scope, generated, network) : CreateData();
+				cd.url.first = id;
+				cd.url.second.processorId = "SnexPlayground";
+				cd.url.second.uri = id + ".snex";
+				// Raw playground files need explicit opt-in for the generated namespace declarations.
+				const auto snapshot = wrapped ? generated.code : "#pragma snexclusive\n" + generated.code;
+				Value code(snapshot);
+
+				for (int round = 0; round < 6; ++round)
+				{
+					auto provider = std::make_unique<SnexSession::ValueCodeProvider>(
+						code, cd.url.second.uri, Identifier(id));
+					SnexSession::Ptr session = new SnexSession(cd, std::move(provider));
+
+					for (int pass = 0; pass < 2; ++pass)
+					{
+						String label = id + (wrapped ? ",wrapped," : ",playground,") + String(round);
+						label << (pass == 0 ? ",first" : ",repeat");
+						std::unique_ptr<UriErrorLogger::ProfileReport> report;
+						if (round == 5)
+							report = std::make_unique<UriErrorLogger::ProfileReport>();
+
+						const auto start = Time::getMillisecondCounterHiRes();
+						auto result = session->compile(snapshot);
+						const auto elapsed = Time::getMillisecondCounterHiRes() - start;
+						expect(result.wasOk(), result.getErrorMessage());
+						if (result.failed())
+							return;
+
+						if (report == nullptr)
+						{
+							std::printf("SNEX PROFILE: %s,wall,%.3f\n", label.toRawUTF8(), elapsed);
+							continue;
+						}
+
+						SessionProfileLogger logger(*session);
+						report->publish(logger);
+						expect(!logger.rows.empty(), "Missing session profile");
+						for (const auto& e : logger.rows)
+						{
+							if (e.errorMessage == "type registration" || e.errorMessage == "frontend compilation" ||
+							    e.errorMessage == "MIR compilation" || e.errorMessage == "interpreter creation")
+							{
+								auto json = JSON::toString(e.toJSON(), true);
+								std::printf("SNEX PROFILE: %s,%s\n", label.toRawUTF8(), json.toRawUTF8());
+							}
+						}
+					}
+				}
+			}
+		}
+		return;
+	}
+
 	// Temporary M4 inspection dumps. Keep the actual compiler input beside each DLL fixture.
 	auto dumpNetwork = [this](const File& folder, const String& name, const String& code)
 	{
@@ -4508,6 +4602,141 @@ void SnexComplexTests::testMirBlockReturn()
 
 void SnexComplexTests::testGeneratedChannelWrappers()
 {
+	/** Setup: Register mono and stereo channel types in one compiler.
+	 *  Scenario: Invoke each native factory directly, before the handler's final deduplication.
+	 *  Expected: Exact requests reuse their registered type, and zero channels still fail validation.
+	 */
+	if (shouldRunTest("Channel specialisation reuse"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto& handler = compiler.getNamespaceHandler();
+
+		for (auto name : { "ProcessData", "FrameProcessor" })
+		{
+			TemplateInstance id(NamespacedIdentifier(name), {});
+			auto factory = handler.getTemplateObject(id, 1);
+			expect(bool(factory.makeClassType));
+			if (!factory.makeClassType)
+				continue;
+
+			auto mono = compiler.getComplexType(id.id, { TemplateParameter(1) });
+			auto stereo = compiler.getComplexType(id.id, { TemplateParameter(2) });
+			expect(mono != nullptr && stereo != nullptr && mono != stereo);
+
+			auto result = Result::ok();
+			TemplateObject::ConstructData data(id);
+			data.handler = &handler;
+			data.r = &result;
+			data.tp.add(TemplateParameter(2));
+			expect(factory.makeClassType(data) == stereo && result.wasOk());
+			data.tp.set(0, TemplateParameter(1));
+			expect(factory.makeClassType(data) == mono && result.wasOk());
+			data.tp.set(0, TemplateParameter(0));
+			expect(factory.makeClassType(data) == nullptr && result.failed());
+		}
+	}
+
+	/** Setup: Inlined chain access uses a memory reference to the second node.
+	 *  Scenario: Request the public AST after MIR-only compilation.
+	 *  Expected: The receiver works and every memory reference retains both type properties.
+	 */
+	if (shouldRunTest("Memory reference AST metadata"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::LibraryBuilderBase::List libraries;
+		libraries.add(new Types::MathNodeLibrary(compiler, 2));
+		libraries.add(new Types::ParameterLibraryBuilder(compiler, 2));
+		libraries.add(new Types::ContainerLibraryBuilder(compiler, 2));
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
+		auto object = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+#include <container>
+container::chain<parameter::empty, math::add<1>, math::mul<1>> network;
+int test(int input)
+{
+	span<float, 2> frame = { 0.0f };
+	frame[0] = (float)input;
+	network.get<0>().setValue(3.0);
+	network.get<1>().setValue(2.0);
+	network.processFrame(frame);
+	return (int)frame[0];
+}
+)");
+		expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+		if (object)
+			expectEquals(object["test"].call<int>(12), 30);
+
+		bool foundReference = false;
+		auto checkMetadata = [&](auto& visit, const ValueTree& node) -> void
+		{
+			if (node.hasType("MemoryReference"))
+			{
+				foundReference = true;
+				expect(node.hasProperty("ObjectType") && node.hasProperty("MemberType"));
+			}
+
+			for (auto child : node)
+				visit(visit, child);
+		};
+		checkMetadata(checkMetadata, compiler.getAST());
+		expect(foundReference);
+	}
+
+	/** Setup: A templated struct containing an aliased span and an integer parameter.
+	 *  Scenario: Format a qualified reference before and after changing the nested alias.
+	 *  Expected: Suppressing the outer alias preserves nested aliases and exact punctuation.
+	 */
+	if (shouldRunTest("Recursive type formatting"))
+	{
+		ComplexType::Ptr span = new SpanType(Types::ID::Float, 8, 32);
+		NamespacedIdentifier id("Box");
+		TemplateParameter element{ TypeInfo(span) };
+		element.argumentId = id.getChildId(Identifier("T"));
+		TemplateParameter count(-2);
+		count.argumentId = id.getChildId(Identifier("N"));
+		ComplexType::Ptr box = new StructType(id, { element, count });
+		box->setAlias(NamespacedIdentifier("Outer"));
+		TypeInfo type(box, true, true);
+		expectEquals(type.toString(), String("const Outer&"));
+		expectEquals(type.toString(false), String("const Box<span<float, 8, 32>, -2>&"));
+		span->setAlias(NamespacedIdentifier("Inner"));
+		expectEquals(type.toString(false), String("const Box<Inner, -2>&"));
+		expectEquals(TemplateParameter::ListOps::toString({ element, count }), String("<Box::T=Inner, Box::N=-2>"));
+	}
+
+	/** Setup: Independent dependent types with the same template name and nested arguments.
+	 *  Scenario: Compare equivalent trees, different depths and a qualifier omitted from the fingerprint.
+	 *  Expected: Equivalent trees match; neither differing depth nor a fingerprint collision merges types.
+	 */
+	if (shouldRunTest("Dependent template equality"))
+	{
+		auto make = [](const TemplateParameter& argument) -> ComplexType::Ptr
+		{
+			TemplateInstance id(NamespacedIdentifier("Chain"), {});
+			TemplateObject::ConstructData data(id);
+			data.handler = nullptr;
+			data.r = nullptr;
+			data.tp.add(argument);
+			return new TemplatedComplexType(TemplateObject(id), data);
+		};
+
+		auto first = make(TemplateParameter(2));
+		auto second = make(TemplateParameter(2));
+		auto outer = make(TemplateParameter(TypeInfo(first, false, false)));
+		auto equivalent = make(TemplateParameter(TypeInfo(second, false, false)));
+		auto qualified = make(TemplateParameter(TypeInfo(second, true, false)));
+		auto deeper = make(TemplateParameter(TypeInfo(outer, false, false)));
+		expect(*outer == *equivalent);
+		expect(!(*outer == *qualified));
+		expect(!(*outer == *deeper));
+		expect(!(*deeper == *outer));
+	}
+
 	/** Setup: A dependent gain alias and a concrete alias for the same target.
 	 *  Scenario: Pass the specialized object to a function accepting the concrete type.
 	 *  Expected: Both backends accept the reference without a conversion or wrapper.

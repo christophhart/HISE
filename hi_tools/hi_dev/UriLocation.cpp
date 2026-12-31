@@ -618,6 +618,13 @@ void UriErrorLogger::ProfileReport::publish(UriErrorLogger& target) const
 		data->setProperty("selfTime", jmax(0.0, entry.duration - entry.childTime));
 		data->setProperty("percentage", total > 0.0 ? 100.0 * entry.duration / total : 0.0);
 		data->setProperty("calls", entry.calls);
+		if (!entry.counters.empty())
+		{
+			auto counters = new DynamicObject();
+			data->setProperty("counters", var(counters));
+			for (const auto& counter : entry.counters)
+				counters->setProperty(Identifier(counter.first), counter.second);
+		}
 		target.logUriError(SourceType::Profiling, event, dontSendNotification);
 
 		stack.emplace_back(entry.name, location);

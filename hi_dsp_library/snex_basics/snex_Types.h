@@ -112,9 +112,7 @@ using namespace juce;
 
 using SnexFloatType = float;
 
-#define SNEX_ENABLE_DEBUG_TYPENAMES 1
-
-/** This will skip the string creation of type identifiers which takes up the most time in compiling in Debug mode. */
+/** Build debug type names only in Debug unless explicitly overridden. */
 #ifndef SNEX_ENABLE_DEBUG_TYPENAMES
 #define SNEX_ENABLE_DEBUG_TYPENAMES JUCE_DEBUG
 #endif

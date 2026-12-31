@@ -62,6 +62,7 @@ struct SpanType : public ArrayTypeBase
 	var dumpAsJSON(void* dataStart, void* complexTypeStartPointer) const override;
 	void dumpTable(juce::String& s, int& intendLevel, void* dataStart, void* complexTypeStartPointer) const override;
 	juce::String toStringInternal() const override;
+	void appendTypeStringInternal(std::string& dest) const override;
 	Result initialise(InitData data) override;
 	bool forEach(const TypeFunction& t, ComplexType::Ptr typePtr, void* dataPointer) override;
 
@@ -293,6 +294,7 @@ struct DynType : public ArrayTypeBase
 	Result initialise(InitData data) override;
 	bool forEach(const TypeFunction&, Ptr, void*) override { return false; }
 	juce::String toStringInternal() const override;
+	void appendTypeStringInternal(std::string& dest) const override;
 
 	bool matchesOtherType(const ComplexType& other) const override
 	{
@@ -350,6 +352,7 @@ struct StructType : public ComplexType,
 
 	void finaliseAlignment() override;
 	juce::String toStringInternal() const override;
+	void appendTypeStringInternal(std::string& dest) const override;
 	FunctionClass* getFunctionClass() override;
 	Result initialise(InitData data) override;
 	bool forEach(const TypeFunction& t, ComplexType::Ptr typePtr, void* dataPointer) override;

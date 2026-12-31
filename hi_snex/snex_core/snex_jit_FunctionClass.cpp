@@ -256,14 +256,31 @@ FunctionClass::Map FunctionClass::getMap()
 	for (auto r : registeredClasses)
 		m.addArray(r->getMap());
 
+	// Ordinary method lookups never need the expanded template name. Resolve it once per native map.
+	if (externalObjectType.wasObjectDeleted())
+	{
+		// Never publish unqualified labels for a receiver that required typed MIR labels.
+		jassertfalse;
+		return m;
+	}
+
+	NamespacedIdentifier receiverId;
+	auto receiver = externalObjectType.get();
+
 	for (auto f : functions)
 	{
 		if (f->function != nullptr)
 		{
+			if (receiver != nullptr)
+			{
+				receiverId = NamespacedIdentifier::fromString(receiver->toString());
+				receiver = nullptr;
+			}
+
 			StaticFunctionPointer item;
 			item.signature = f->getSignature({}, false);
 
-			item.label = externalObjectType.isValid() ? f->toMirLabel(externalObjectType) : f->toLabel();
+			item.label = receiverId.isValid() ? f->toMirLabel(receiverId) : f->toLabel();
 			item.object = f->object;
 			item.function = f->function;
 			item.isDebugCall = f->isDebugCall;

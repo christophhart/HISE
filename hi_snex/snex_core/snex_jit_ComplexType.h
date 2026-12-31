@@ -289,7 +289,8 @@ struct ComplexType : public ReferenceCountedObject,
 
 	bool operator ==(const ComplexType& other) const
 	{
-		return matchesOtherType(other);
+		// Shared template arguments need no recursive structural comparison.
+		return this == &other || matchesOtherType(other);
 	}
 
 	virtual bool isValidCastSource(Types::ID nativeSourceType, ComplexType::Ptr complexSourceType) const;
@@ -324,6 +325,15 @@ struct ComplexType : public ReferenceCountedObject,
 			return usingAlias.toString();
 		else
 			return toStringInternal();
+	}
+
+	/** Nested arguments still select their own aliases when the outer alias is suppressed. */
+	void appendTypeString(std::string& dest, bool useAlias) const
+	{
+		if (useAlias && hasAlias())
+			dest += usingAlias.toString().toRawUTF8();
+		else
+			appendTypeStringInternal(dest);
 	}
 
 	bool hasAlias() const
@@ -365,6 +375,12 @@ struct ComplexType : public ReferenceCountedObject,
 	virtual Result callDestructor(InitData& d);
 
 protected:
+	/** Leaf types can keep their existing formatter. Recursive types share the caller's buffer. */
+	virtual void appendTypeStringInternal(std::string& dest) const
+	{
+		dest += toStringInternal().toRawUTF8();
+	}
+
 	Storage storage = Storage::Value;
 
 private:

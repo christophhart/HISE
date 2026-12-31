@@ -236,16 +236,25 @@ void SpanType::dumpTable(juce::String& s, int& intendLevel, void* dataStart, voi
 
 juce::String SpanType::toStringInternal() const
 {
-	juce::String s = "span<";
+	std::string s;
+	appendTypeStringInternal(s);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
 
-	s << elementType.toString();
-	s << ", " << size;
+void SpanType::appendTypeStringInternal(std::string& dest) const
+{
+	dest += "span<";
+	elementType.appendTypeString(dest);
+	dest += ", ";
+	dest += std::to_string(size);
 
 	if (alignment != Types::span<int, 1>::alignment())
-		s << ", " << alignment;
+	{
+		dest += ", ";
+		dest += std::to_string(alignment);
+	}
 
-	s << ">";
-	return s;
+	dest += '>';
 }
 
 juce::Result SpanType::initialise(InitData d)
@@ -567,9 +576,17 @@ juce::Result DynType::initialise(InitData d)
 
 juce::String DynType::toStringInternal() const
 {
-	juce::String w;
-	w << getContainerName() << "<" << elementType.toString() << ">";
-	return w;
+	std::string s;
+	appendTypeStringInternal(s);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
+
+void DynType::appendTypeStringInternal(std::string& dest) const
+{
+	dest += getContainerName();
+	dest += '<';
+	elementType.appendTypeString(dest);
+	dest += '>';
 }
 
 StructType::StructType(const NamespacedIdentifier& s, const Array<TemplateParameter>& tp) :
@@ -623,9 +640,13 @@ size_t StructType::getRequiredByteSize() const
 
 juce::String StructType::toStringInternal() const
 {
-	juce::String s;
+	std::string s;
+	appendTypeStringInternal(s);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
 
-
+void StructType::appendTypeStringInternal(std::string& dest) const
+{
 	auto parts = id.getIdList();
 
 	NamespacedIdentifier current;
@@ -634,20 +655,14 @@ juce::String StructType::toStringInternal() const
 	{
 		current = current.getChildId(parts[i]);
 
-		s << parts[i];
+		dest += parts.getReference(i).toString().toRawUTF8();
 
 		auto filtered = TemplateParameter::ListOps::filter(templateParameters, current);
+		TemplateParameter::ListOps::appendTypeString(dest, filtered, false);
 
-		if (!filtered.isEmpty())
-		{
-			s << TemplateParameter::ListOps::toString(filtered, false);
-		}
-
-		if (i != (parts.size() - 1))
-			s << "::";
+		if (i != parts.size() - 1)
+			dest += "::";
 	}
-
-	return s;
 }
 
 snex::jit::FunctionClass* StructType::getFunctionClass()
@@ -655,7 +670,7 @@ snex::jit::FunctionClass* StructType::getFunctionClass()
 	auto mf = new FunctionClass(id);
 
 	if (!templateParameters.isEmpty() || (bool)getInternalProperty("UseMirLabels", false))
-		mf->setExternalObjectType(NamespacedIdentifier::fromString(toString()));
+		mf->setExternalObjectType(this);
 
 	for (auto b : baseClasses)
 	{

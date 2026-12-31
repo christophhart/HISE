@@ -138,76 +138,70 @@ bool TemplateParameter::ListOps::isValidTemplateAmount(const List& argList, int 
 
 juce::String TemplateParameter::ListOps::toString(const List& l, bool includeParameterNames)
 {
+	std::string s;
+	appendTypeString(s, l, includeParameterNames);
+	return juce::String::fromUTF8(s.data(), (int)s.size());
+}
+
+void TemplateParameter::ListOps::appendTypeString(std::string& dest, const List& l, bool includeParameterNames)
+{
 	if (l.isEmpty())
-		return {};
+		return;
 
-	juce::String s;
-
-	s << "<";
+	dest += '<';
 
 	for (int i = 0; i < l.size(); i++)
 	{
-		auto t = l[i];
+		const auto& t = l.getReference(i);
 
 		if (t.isTemplateArgument())
 		{
-			if (t.t == TypeTemplateArgument)
+			const bool isType = t.t == TypeTemplateArgument;
+			dest += isType ? "typename" : "int";
+
+			if (t.isVariadic())
+				dest += "...";
+
+			dest += ' ';
+			dest += t.argumentId.getIdentifier().toString().toRawUTF8();
+
+			if (isType && t.type.isValid())
 			{
-				s << "typename";
-
-				if (t.isVariadic())
-					s << "...";
-
-				s << " " << t.argumentId.getIdentifier();
-
-
-
-				if (t.type.isValid())
-					s << "=" << t.type.toString();
+				dest += '=';
+				t.type.appendTypeString(dest);
 			}
-			else
+			else if (!isType && t.constant != 0)
 			{
-				s << "int";
-
-				if (t.isVariadic())
-					s << "...";
-
-				s << " " << t.argumentId.getIdentifier();
-
-				if (t.constant != 0)
-					s << "=" << juce::String(t.constant);
+				dest += '=';
+				dest += std::to_string(t.constant);
 			}
-
-
 		}
 		else
 		{
-
-
 			if (t.isVariadic())
 			{
-				s << t.argumentId.toString() << "...";
+				dest += t.argumentId.toString().toRawUTF8();
+				dest += "...";
 				continue;
 			}
 
 			if (includeParameterNames && t.argumentId.isValid())
 			{
-				s << t.argumentId.toString() << "=";
+				dest += t.argumentId.toString().toRawUTF8();
+				dest += '=';
 			}
 
 			if (t.type.isValid())
-				s << t.type.toString();
+				t.type.appendTypeString(dest);
 			else
-				s << juce::String(t.constant);
+				dest += std::to_string(t.constant);
 		}
 
 		if (i != l.size() - 1)
-			s << ", ";
+			dest += ", ";
 	}
 
-	s << ">";
-
-	return s;
+	dest += '>';
 }
 
 TemplateParameter::List TemplateParameter::ListOps::filter(const List& l, const NamespacedIdentifier& id)
@@ -493,6 +487,45 @@ bool TemplateParameter::ListOps::matchesParameterAmount(const List& parameters, 
 	}
 
 	return false;
+}
+
+uint32 TemplatedComplexType::createFingerprint() const
+{
+	// Use only fields required by equality. Do not expand type names or follow mutable aliases.
+	uint32 hash = static_cast<uint32>(c.id.id.getIdentifier().toString().hashCode());
+	auto mix = [&hash](uint32 value) { hash = (hash ^ value) * 16777619u; };
+	mix(static_cast<uint32>(d.tp.size()));
+
+	for (const auto& p : d.tp)
+	{
+		mix(static_cast<uint32>(p.t));
+		mix(static_cast<uint32>(p.constant));
+
+		if (p.type.getType() != Types::ID::Pointer)
+			continue;
+
+		// Raw pointers can compare equal to complex types and weak references can expire.
+		if (!p.type.isRefCounted())
+			return 0;
+
+		auto type = p.type.getComplexType();
+		if (auto child = dynamic_cast<const TemplatedComplexType*>(type.get()))
+		{
+			if (child->fingerprint == 0)
+				return 0;
+
+			mix(child->fingerprint);
+		}
+		else if (dynamic_cast<const StructType*>(type.get()) == nullptr &&
+		         dynamic_cast<const SpanType*>(type.get()) == nullptr &&
+		         dynamic_cast<const DynType*>(type.get()) == nullptr)
+		{
+			// The default ComplexType comparison also accepts aliases across type families.
+			return 0;
+		}
+	}
+
+	return hash;
 }
 
 snex::jit::ComplexType::Ptr TemplatedComplexType::createTemplatedInstance(const TemplateParameter::List& suppliedTemplateParameters, juce::Result& r)

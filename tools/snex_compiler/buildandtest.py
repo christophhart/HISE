@@ -1,4 +1,4 @@
-"""Build the Debug snex_compiler and optionally process one example."""
+"""Build Debug for development or build Release for a local compilation benchmark."""
 
 import argparse
 import os
@@ -41,19 +41,23 @@ def find_msbuild():
 
 
 def debug_build():
+    return compiler_build('Debug')
+
+
+def compiler_build(configuration):
     if sys.platform == "win32":
         project = BUILDS / "VisualStudio2026" / "snex_compiler.sln"
-        executable = project.parent / "x64" / "Debug" / "ConsoleApp" / "snex_compiler.exe"
+        executable = project.parent / "x64" / configuration / "ConsoleApp" / "snex_compiler.exe"
         command = [find_msbuild(), str(project), "/m", "/nologo", "/v:minimal",
-                   "/p:Configuration=Debug", "/p:Platform=x64"]
+                   f"/p:Configuration={configuration}", "/p:Platform=x64"]
     elif sys.platform == "darwin":
         project = BUILDS / "MacOSX" / "snex_compiler.xcodeproj"
-        executable = project.parent / "build" / "Debug" / "snex_compiler"
+        executable = project.parent / "build" / configuration / "snex_compiler"
         xcodebuild = shutil.which("xcodebuild")
         if not xcodebuild:
             raise RuntimeError("xcodebuild not found. Select an Xcode installation with xcode-select.")
         command = [xcodebuild, *xcode_job_args(), "-project", str(project), "-target", "snex_compiler - ConsoleApp",
-                   "-configuration", "Debug", "-quiet", f"CONFIGURATION_BUILD_DIR={executable.parent}", "build"]
+                   "-configuration", configuration, "-quiet", f"CONFIGURATION_BUILD_DIR={executable.parent}", "build"]
     else:
         raise RuntimeError("Supported platforms are Windows and macOS.")
 
@@ -133,6 +137,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", "--build", action="store_true", help="Build Debug only (default)")
     mode.add_argument("--test", metavar="EXAMPLE", help="Build and process one example, e.g. --test:Timeline")
+    mode.add_argument("--benchmark", choices=("baseline", "depth", "networks"),
+                      help="Build Release and benchmark cold compiles without deploying to Zed")
     parser.add_argument("--backend", choices=("debug", "jit"))
     parser.add_argument("--optimizations", choices=("O0", "O1", "O2", "O3"))
     parser.add_argument("--block-size", metavar="SIZE", help="Positive sample count or fruity-loops")
@@ -151,13 +157,17 @@ def main():
 
     try:
         example = find_example(args.test) if args.test is not None else None
-        command, executable = debug_build()
+        configuration = "Release" if args.benchmark else "Debug"
+        command, executable = compiler_build(configuration)
         status = run(command, args.dry_run)
         if status != 0:
             return status
         if not args.dry_run and not executable.is_file():
-            raise RuntimeError(f"Debug executable missing after build: {executable}")
-        print(f"Debug executable: {executable}", flush=True)
+            raise RuntimeError(f"{configuration} executable missing after build: {executable}")
+        print(f"{configuration} executable: {executable}", flush=True)
+        if args.benchmark:
+            return run([sys.executable, str(COMPILER / "benchmark_compile.py"), str(executable),
+                        "--suite", args.benchmark], args.dry_run)
         try:
             deploy_zed(executable, args.dry_run)
         except OSError as error:

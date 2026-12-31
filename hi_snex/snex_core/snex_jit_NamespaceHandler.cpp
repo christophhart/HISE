@@ -173,10 +173,18 @@ snex::jit::ComplexType::Ptr NamespaceHandler::registerComplexTypeOrReturnExistin
 	// before an alias it shadows (eg. ChannelData), without modifying the aliased type.
 	auto record = dynamic_cast<StructType*>(ptr.get());
 	int insertAt = -1;
+	int comparisons = 0;
 	for (auto c : complexTypes)
 	{
-		if (c->matchesOtherType(*ptr))
+		if (*c == *ptr)
+		{
+			const bool same = c == ptr.get();
+			hise::UriErrorLogger::SimpleProfiler::count(same ? "samePointer" : "equivalentType");
+			hise::UriErrorLogger::SimpleProfiler::count("distinctTypeChecks", comparisons + (same ? 0 : 1));
 			return c;
+		}
+
+		++comparisons;
 
 		if (record != nullptr && insertAt < 0 && c->hasAlias() && c->getAlias() == record->id)
 			insertAt = complexTypes.indexOf(c);
@@ -185,6 +193,8 @@ snex::jit::ComplexType::Ptr NamespaceHandler::registerComplexTypeOrReturnExistin
 	if (currentNamespace == nullptr)
 		pushNamespace(Identifier());
 
+	hise::UriErrorLogger::SimpleProfiler::count("distinctTypeChecks", comparisons);
+	hise::UriErrorLogger::SimpleProfiler::count("newType");
 	ptr->registerExternalAtNamespaceHandler(this, {});
 	
 	complexTypes.insert(insertAt, ptr);
@@ -197,7 +207,8 @@ snex::jit::ComplexType::Ptr NamespaceHandler::getComplexType(NamespacedIdentifie
 
 	hise::UriErrorLogger::SimpleProfiler lookup("complex type lookup");
 	// Keep the original first-match order for explicit types shadowing aliases.
-	const bool plain = !id.toString().containsChar('<');
+	const auto name = id.toString();
+	const bool plain = !name.containsChar('<') && !name.startsWith("template ");
 	for (auto c : complexTypes)
 	{
 		if (plain ? c->matchesPlainId(id) : c->matchesId(id))
@@ -688,12 +699,18 @@ bool NamespaceHandler::isTemplateClass(TemplateInstance& classId) const
 {
 	resolve(classId.id, true);
 
-	for (auto& t : templateClassIds)
+	int checks = 0;
+	for (const auto& t : templateClassIds)
 	{
+		++checks;
 		if (t.id == classId)
+		{
+			hise::UriErrorLogger::SimpleProfiler::count("templateClassChecks", checks);
 			return true;
+		}
 	}
 
+	hise::UriErrorLogger::SimpleProfiler::count("templateClassChecks", checks);
 	return false;
 }
 
@@ -802,6 +819,7 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 
 	if (auto alias = getTemplateAlias(id.id))
 	{
+		hise::UriErrorLogger::SimpleProfiler::count("aliasRequests");
 		auto target = alias->instantiate(*this, tp, r);
 
 		if (r.wasOk() && !target.isComplexType())
@@ -829,10 +847,13 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 		}
 	}
 
-	for (auto c : templateClassIds)
+	int checks = 0;
+	for (const auto& c : templateClassIds)
 	{
+		++checks;
 		if (c.id == id)
 		{
+			profile.count("factoryLookupChecks", checks);
 			TemplateObject::ConstructData d(id);
 			d.handler = this;
 			d.tp = tp;
@@ -841,18 +862,28 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 			ComplexType::Ptr ptr;
 
 			if (createTemplatedComplexType)
+			{
+				profile.count("dependentTypes");
 				ptr = new TemplatedComplexType(c, d);
+			}
 			else
-				ptr = c.makeClassType(d);
+			{
+				// Recursive registration can invalidate the array entry during the callback.
+				auto makeClassType = c.makeClassType;
+				hise::UriErrorLogger::SimpleProfiler factory("template class factory");
+				ptr = makeClassType(d);
+			}
 
 			if (!r.wasOk())
 				return ptr;
 
 			r = Result::ok();
 
-			ptr = registerComplexTypeOrReturnExisting(ptr);
+			auto registered = registerComplexTypeOrReturnExisting(ptr);
+			if (!createTemplatedComplexType && registered != ptr)
+				profile.count("replacedFactoryResults");
 
-			if (auto typed = dynamic_cast<ComplexTypeWithTemplateParameters*>(ptr.get()))
+			if (auto typed = dynamic_cast<ComplexTypeWithTemplateParameters*>(registered.get()))
 			{
 				jassert(TemplateParameter::ListOps::isParameter(typed->getTemplateInstanceParameters()));
 			}
@@ -860,12 +891,12 @@ snex::jit::ComplexType::Ptr NamespaceHandler::createTemplateInstantiation(const 
 			{
 				jassertfalse;
 			}
-				
 
-			return ptr;
+			return registered;
 		}
 	}
 
+	profile.count("factoryLookupChecks", checks);
 	r = Result::fail("Can't find template class");
 
 	return nullptr;

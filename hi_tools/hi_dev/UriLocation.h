@@ -689,6 +689,7 @@ struct UriErrorLogger: public UriLocation::Owner,
 			String name;
 			double duration = 0.0, childTime = 0.0;
 			int calls = 0;
+			std::map<String, int64> counters;
 			std::vector<Entry> children;
 		};
 
@@ -708,6 +709,13 @@ struct UriErrorLogger: public UriLocation::Owner,
 
 		~SimpleProfiler() { flush(); }
 		void flush();
+
+		/** Accumulate work units on the active profile path without timing each iteration. */
+		static void count(const char* name, int amount = 1)
+		{
+			if (activeReport != nullptr && activeReport->current != &activeReport->root)
+				activeReport->current->counters[name] += amount;
+		}
 
 	private:
 		void start(const char* name);
