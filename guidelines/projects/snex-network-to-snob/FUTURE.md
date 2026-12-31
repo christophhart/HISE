@@ -33,6 +33,8 @@
 
 ## M2 - D: Verify effective wrapped callbacks and properties
 
+- Open execution defect: `wrap::init<X, In>` compiles but `obj.getWrappedObject().value` returns 90 instead of 180 on both Debug interpreter and JIT. Adapt `tools/snex_playground/all/wrap/wrap_init1.h` with `#include <wrap>`, `SNEX_NODE` instead of `DECLARE_NODE`, and `test` instead of `main`. Run `snex_compiler run --input:Init.snex --function:test --args:12 --backend:debug` and repeat with `--backend:jit`. Control: replace the global wrapper with `X obj;` and use `In init(obj); return obj.value;` in `test` (180 on both). Add a regression for both paths and investigate initializer construction in `hi_snex/snex_library/snex_jit_WrapperTypeLibrary.cpp`. No evidence that `@internal` caused this; independent of C7.
+
 - Reproduce remaining gaps in `ScriptnodeCallbacks` in `hi_snex/snex_library/snex_ExternalObjects.cpp`, `hi_snex/snex_public/snex_jit_FunctionData.*` and `hi_snex/snex_cpp_builder/snex_jit_SnexCppConverter.cpp`.
 - Check `ScriptnodeCallbacks::createCodeTransformer()` against inherited native and generated methods on the resolved type. Cover mono, stereo and dynamic block/frame callbacks, prepare, reset, events, modulation, slots, parameter templates and static properties.
 
