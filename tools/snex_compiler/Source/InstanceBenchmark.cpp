@@ -49,7 +49,9 @@ int run(const String& modeName, const String& path)
 
 	if (modeName == "check")
 		return checkEcho(bytes) ? 0 : 1;
-	const bool shared = modeName == "explicit";
+	const bool explicitMode = modeName == "explicit";
+	const bool automatic = modeName == "automatic";
+	const bool shared = explicitMode || automatic;
 	if (!shared && modeName != "independent")
 		return 1;
 
@@ -61,12 +63,22 @@ int run(const String& modeName, const String& path)
 	for (int i = 0; i < count; ++i)
 	{
 		instances[i] = std::make_unique<snob::Runtime>();
+		auto& rt = *instances[i];
+		const bool instantiate = explicitMode && i != 0;
+		if (!automatic && !instantiate)
+			rt.setProgramReuseEnabled(false);
+
 		auto start = Clock::now();
-		auto result = shared && i != 0 ? instances[0]->instantiate(*instances[i]) : instances[i]->load(bytes, 2);
+		auto result = instantiate ? instances[0]->instantiate(rt) : rt.load(bytes, 2);
 		loads[i] = elapsedMs(start); // Runtime::load has already destroyed its local Compiler.
 		if (result.failed())
 		{
 			std::cerr << result.getErrorMessage() << std::endl;
+			return 1;
+		}
+		if (!instantiate && rt.didReuseProgram() != (automatic && i != 0))
+		{
+			std::cerr << "Unexpected program reuse in " << modeName << " at index " << i << std::endl;
 			return 1;
 		}
 		memory[i + 1] = sampleMemory();

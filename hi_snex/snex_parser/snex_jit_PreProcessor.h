@@ -105,7 +105,8 @@ struct Preprocessor
 		StringArray libraries;
 
 		/** Resolve only numeric runtime definitions. Without dependencies this is a direct copy. */
-		Result specialize(const var& values, String& source, StringArray& activeLibraries) const;
+		Result specialize(const var& values, String& source, StringArray& activeLibraries,
+		                  StringArray* effectiveDefinitions = nullptr) const;
 	};
 
 	Result prepareForSnob(const ExternalPreprocessorDefinition::List& definitions, PreparedSource& output);

@@ -48,11 +48,14 @@ to inspect both commands without building or benchmarking. See [measurements](co
 `--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
 
 `instances` exports InstanceEcho once, removes the source and checks two simultaneous runtimes against
-independent delay histories in both destruction orders. It runs five fresh processes per mode, each
-holding 16 independent loads or one load and 15 explicit siblings. It checks code and object identity.
+independent delay histories in both destruction orders for explicit siblings and automatic hits.
+It runs six fresh processes per mode in all six orderings of independent loads (reuse disabled), explicit
+instantiation and automatic reuse. Each process holds 16 live objects and checks code and root identity.
 The report includes load and destruction times (ms), RSS, peak and MIR code storage (bytes), block and
 frame processing (ns per stereo frame) and parameter calls (ns). See the [M0 baseline](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md)
-and [M5 comparison and Windows replay](../../guidelines/projects/snex-mir-instance-pointers/M5-verification.md).
+and [M5 Windows replay](../../guidelines/projects/snex-mir-instance-pointers/M5-verification.md).
+The [M6 results](../../guidelines/projects/snex-mir-instance-pointers/M6-verification.md) distinguish
+fully validated automatic hits from explicit construction without parsing an artifact.
 
 ## Optional HISE project context
 

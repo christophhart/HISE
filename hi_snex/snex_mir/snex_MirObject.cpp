@@ -104,6 +104,11 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	Result instantiate(Ptr& destination) const override
 	{
+		return instantiateProgram(program, destination);
+	}
+
+	static Result instantiateProgram(const std::shared_ptr<const CompiledProgram>& program, Ptr& destination)
+	{
 		if (!program->eligible)
 			return Result::fail("MIR program requires exclusive execution");
 

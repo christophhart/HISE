@@ -39,6 +39,23 @@ using namespace hise;
 
 extern "C" void snex_mir_code_bytes(MIR_context_t ctx, size_t* used, size_t* reserved);
 
+Runtime::Program Runtime::shareableProgram(const jit::JitObject& object)
+{
+	if (auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection()))
+		if (collection->program->eligible)
+			return collection->program;
+	return {};
+}
+
+Result Runtime::instantiateProgram(const Program& program, jit::JitObject& object)
+{
+	jit::FunctionCollectionBase::Ptr next;
+	auto result = mir::MirFunctionCollection::instantiateProgram(program, next);
+	if (result.wasOk())
+		object = jit::JitObject(next.get());
+	return result;
+}
+
 Runtime::ProgramMemory Runtime::measureProgram(const jit::JitObject& object)
 {
 	ProgramMemory result;

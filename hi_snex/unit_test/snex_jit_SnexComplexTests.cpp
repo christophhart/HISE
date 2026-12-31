@@ -5527,7 +5527,7 @@ void SnexComplexTests::testSessionChannelSwitch()
 	if (session->getLastResult().failed())
 		return;
 
-	auto compileCount = Compiler::compileCount;
+	const int compileCount = Compiler::compileCount.load();
 	scriptnode::SnexCallableObjectNode node;
 	node.setObject(session);
 	PrepareSpecs ps;
@@ -5549,7 +5549,7 @@ void SnexComplexTests::testSessionChannelSwitch()
 	session->setUseInterpreter(false);
 	node.processFrame(stereo);
 	expectWithinAbsoluteError(stereo[0], 5.0f, 0.0001f);
-	expectEquals(Compiler::compileCount, compileCount);
+	expectEquals(Compiler::compileCount.load(), compileCount);
 
 }
 

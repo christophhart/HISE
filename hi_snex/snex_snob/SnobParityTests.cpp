@@ -206,6 +206,8 @@ public:
 				};
 				result = second.load(artifact, 2, secondCallables);
 				expect(result.wasOk(), result.getErrorMessage());
+				expect(!first.didReuseProgram() && !second.didReuseProgram());
+				expect(first.findFunction("test").function != second.findFunction("test").function);
 				callables.clear();
 				secondCallables.clear();
 				if (result.wasOk())

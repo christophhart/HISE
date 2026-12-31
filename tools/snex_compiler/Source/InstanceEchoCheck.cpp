@@ -93,13 +93,16 @@ struct EchoStream
 
 bool checkEcho(const MemoryBlock& bytes)
 {
+	for (bool automatic : { false, true })
 	for (bool dropFirst : { false, true })
 	{
 		auto first = std::make_unique<snob::Runtime>();
 		auto second = std::make_unique<snob::Runtime>();
 		auto result = first->load(bytes, 2);
 		if (result.wasOk())
-			result = first->instantiate(*second);
+			result = automatic ? second->load(bytes, 2) : first->instantiate(*second);
+		if (result.wasOk() && (first->didReuseProgram() || second->didReuseProgram() != automatic))
+			return false;
 		if (result.failed())
 		{
 			std::cerr << result.getErrorMessage() << std::endl;

@@ -1,5 +1,6 @@
-"""Compare independent SNOB loads with explicit instances of one live program."""
+"""Compare independent SNOB loads, explicit instantiation and automatic program reuse."""
 import hashlib
+from itertools import permutations
 from pathlib import Path
 import shutil
 from statistics import median
@@ -20,20 +21,26 @@ def main(executable):
         source.unlink()
         command = [executable, '--benchmark-instances']
         subprocess.run([*command, 'check', artifact], cwd=folder, check=True, timeout=60)
-        medians = {}
-        for mode in ('independent', 'explicit'):
-            rows = []
-            for trial in range(5):
+        modes = ('independent', 'explicit', 'automatic')
+        rows = {mode: [] for mode in modes}
+        for trial, order in enumerate(permutations(modes), 1):
+            for mode in order:
                 output = subprocess.check_output([*command, mode, artifact], cwd=folder, text=True, timeout=60)
                 header, data = output.strip().splitlines()
-                if not trial:
-                    print(mode, header)
-                print(data, flush=True)
-                rows.append([float(value) for value in data.split()])
-            medians[mode] = dict(zip(header.split(), map(median, zip(*rows))))
-            print('median:', *(f'{v:.10g}' for v in medians[mode].values()))
-        ratio = medians['independent']['repeated_ms'] / medians['explicit']['repeated_ms']
-        print(f'Repeated load / explicit instantiation: {ratio:.2f}x')
+                if trial == 1 and mode == modes[0]:
+                    print('trial mode', header)
+                print(trial, mode, data, flush=True)
+                rows[mode].append([float(value) for value in data.split()])
+
+        medians = {}
+        for mode in modes:
+            medians[mode] = dict(zip(header.split(), map(median, zip(*rows[mode]))))
+            print('median:', mode, *(f'{v:.10g}' for v in medians[mode].values()))
+        independent, explicit, hit = (medians[mode]['repeated_ms'] for mode in modes)
+        print('Cold medians (ms):', *(f"{mode}={medians[mode]['cold_ms']:.6g}" for mode in modes))
+        print(f'Repeated load / explicit instantiation: {independent / explicit:.2f}x')
+        print(f'Repeated load / automatic hit: {independent / hit:.2f}x')
+        print(f'Automatic hit / explicit instantiation: {hit / explicit:.2f}x')
 
 
 if __name__ == '__main__':

@@ -74,7 +74,7 @@ binds the new root and runs constructors. It never copies a live object or its p
 Failure unwinds only completed steps of the new collection and leaves the destination unchanged.
 Each collection retains the program through teardown, so either can outlive the compiler or its peer.
 Connect external resources separately for each placement. This API is distinct from sequential
-`InitialState` replay and does not create an interpreter or automatically cache SNOB loads.
+`InitialState` replay and does not create an interpreter.
 
 For an already loaded SNOB, `first.instantiate(second)` on `snob::Runtime` constructs the same
 specialization and rebuilds the destination's bound export table. This is not a request to load new
@@ -92,6 +92,27 @@ Before clearing host callbacks, stop processing and disconnect targets. `clearRu
 SNOB callable invalidates wrappers and clears the live runtime before releasing callback registrations.
 `Runtime::clear()` invalidates all borrowed entries just like destruction.
 
+### Automatic reuse on SNOB load
+
+[Runtime::load](../../hi_snex/snex_snob/SnobRuntime.cpp) checks for an eligible live program by default.
+The module-local registry holds only weak references. A matching load or an explicit sibling keeps the
+program alive, not the original processor. Once all owners are gone, the next load compiles again.
+Interactive source compilation does not participate. `setProgramReuseEnabled(false)` bypasses lookup
+and publication for future loads. `didReuseProgram()` reports an automatic hit on the current state.
+
+Every load reads and checks the artifact, specializes it, verifies channel and callback requirements,
+and checks the resulting public interface against the incoming metadata. The key compares the full
+prepared payload, specialized source, referenced effective definitions, active libraries, optimizations,
+parameter enums and channel capacity. The current module fixes the target, compiler and stable native
+imports. Neither the filename nor a hash is sufficient. Providers, project dependencies, host callback
+declarations (including stripped ones), compiler dumps and sequential replay capture bypass lookup.
+Trust decisions remain with the host and must precede every load, including potential hits.
+
+Matching cold loads serialize publication for their key. A hit skips compilation, constructs new roots
+and binds its own exports. Failed validation or construction does not replace a running instance.
+Acquire, replace and destroy on a non-audio thread. Processing does not touch the registry. A runtime
+must not be reloaded or destroyed while its callbacks run; separate runtimes may process concurrently.
+
 ### Root ownership and failure cases
 
 [RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets
@@ -100,7 +121,7 @@ copied to its final aligned block. Empty roots reserve distinct addresses. Paddi
 initializer is not the object's logical size. Generated accesses use `_instance_ + offset`; member offsets
 are relative to their receiver. Constructors bind internal links only after storage is in place.
 [MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp), debugger inspection,
-native initialization and generated functions use the same bytes. This does not automatically reuse code.
+native initialization and generated functions use the same bytes within one instance.
 [Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
 size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
 `isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.

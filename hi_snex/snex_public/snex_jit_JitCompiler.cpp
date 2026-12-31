@@ -38,7 +38,7 @@ using namespace juce;
 
 
 
-int Compiler::compileCount = 0;
+std::atomic<int> Compiler::compileCount { 0 };
 
  void Compiler::reset()
  {

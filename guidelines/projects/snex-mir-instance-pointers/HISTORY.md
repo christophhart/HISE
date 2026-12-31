@@ -103,3 +103,18 @@
 - Windows first loads differed by 5.01% and 6.70% between identical paths. Rotate benchmark modes at M6. A Windows M0 Release comparison is still needed for a historical timing claim.
 
 <!-- end implementation reflection -->
+
+
+## M6 - Reuse only eligible live programs
+
+### Implementation reflection
+
+#### Discoveries
+
+- Automatic hits cost 0.934 ms vs 0.0163 ms explicit construction on InstanceEcho. Validation and per-load setup remain in the automatic path. Balanced mode orders gave a cold spread below 0.4% on Apple Silicon only.
+
+#### Follow-ups
+
+- The Windows M5 mode spread does not establish a regression. If historical parity is required, compare Windows M0 and M6 Release on the same host; the saved M0 Debug executable is unsuitable.
+
+<!-- end implementation reflection -->

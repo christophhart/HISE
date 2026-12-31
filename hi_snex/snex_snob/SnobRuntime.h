@@ -34,6 +34,7 @@
 
 namespace snex
 {
+namespace mir { struct CompiledProgram; }
 namespace snob
 {
 using namespace juce;
@@ -108,6 +109,11 @@ public:
 	    The callable descriptors are still required to identify debug calls.
 	*/
 	void setEnableDebugCalls(bool shouldEnable) { enableDebugCalls = shouldEnable; }
+
+	/** Opt out of automatic acquisition and publication on subsequent loads. */
+	void setProgramReuseEnabled(bool enabled) { reuseEnabled = enabled; }
+	/** True only if the current state came from an automatic live-program hit. */
+	bool didReuseProgram() const;
 	void setRuntimeDefinitions(const var& values) { runtimeDefinitions = values; }
 	void setProjectNodes(std::shared_ptr<ProjectNodeProvider> provider) { projectNodes = std::move(provider); }
 	void setDumpTargets(String* ast, String* mir) { astDump = ast; mirDump = mir; }
@@ -168,10 +174,14 @@ public:
 private:
 	struct Helpers;
 	static ProgramMemory measureProgram(const jit::JitObject& object);
+	using Program = std::shared_ptr<const mir::CompiledProgram>;
+	static Program shareableProgram(const jit::JitObject& object);
+	static Result instantiateProgram(const Program& program, jit::JitObject& object);
 
 	struct State;
 	std::unique_ptr<State> state;
 	bool enableDebugCalls = true;
+	bool reuseEnabled = true;
 	var runtimeDefinitions;
 	std::shared_ptr<ProjectNodeProvider> projectNodes;
 	jit::FunctionCollectionBase::InitialState* initialState = nullptr;
