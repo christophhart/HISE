@@ -6545,6 +6545,109 @@ void SnexComplexTests::testUniformSpanMirData()
 		}
 	}
 
+	/** Setup: Two explicit MIR siblings with separate parameters, tables, voice handlers and native ramps.
+	 *  Scenario: Start two render threads together and visit the two voices in opposite orders.
+	 *  Expected: Every sample follows its own table, per-voice history and sample-by-sample ramp.
+	 */
+	if (shouldRunTest("Concurrent MIR instance siblings"))
+	{
+		GlobalScope scope;
+		Compiler compiler(scope);
+		compiler.setUseInterpreter(false);
+		Types::SnexObjectDatabase::registerObjects(compiler, 2, {});
+		auto source = compiler.compileJitObject(R"(
+			double gain = 0.0;
+			block table;
+			PolyData<int, 2> counts;
+			sdouble ramp;
+			void prepare(PrepareSpecs ps) { counts.prepare(ps); }
+			void setParameter0(double value) { gain = value; }
+			void setExternalData(ExternalData& ed, int index) { ed.referBlockTo(table, index); }
+			void start(double target)
+			{
+				ramp.prepare(1000.0, 1024.0);
+				ramp.set(target);
+			}
+			void seed(int value) { counts.get() = value; }
+			double render(int input)
+			{
+				auto& count = counts.get();
+				count += input;
+				return gain * (double)table[0] + (double)count + ramp.advance();
+			}
+		)");
+		expect((bool)source, compiler.getCompileResult().getErrorMessage());
+		if (source)
+		{
+			PolyHandler handlers[2] { { true }, { true } };
+			span<float, 2> values[2] = { { 3.0f, 0.0f }, { 7.0f, 0.0f } };
+			jit::JitObject siblings[2];
+			auto status = source.instantiate(siblings[0]);
+			if (status.wasOk()) status = source.instantiate(siblings[1]);
+			expect(status.wasOk(), status.getErrorMessage());
+			if (status.wasOk())
+			{
+				auto first = siblings[0]["render"];
+				auto second = siblings[1]["render"];
+				const bool independent = first.function && first.function == second.function &&
+					first.object && second.object && first.object != second.object;
+				expect(independent, "Shared render code requires distinct instance receivers");
+				if (independent)
+				{
+					constexpr int numSamples = 1024;
+					double output[2][numSamples] = {};
+					for (int i = 0; i < 2; ++i)
+					{
+						auto& object = siblings[i];
+						PrepareSpecs ps { 1000.0, numSamples, 1 };
+						ps.voiceIndex = &handlers[i];
+						object["prepare"].callVoid(&ps);
+						ExternalData ed(values[i], ExternalData::DataType::Table);
+						object["setExternalData"].callVoid(&ed, 0);
+						object["setParameter0"].callVoid(i == 0 ? 2.0 : 5.0);
+						object["start"].callVoid(i == 0 ? 1.0 : 2.0);
+						for (int voice = 0; voice < 2; ++voice)
+						{
+							PolyHandler::ScopedVoiceSetter select(handlers[i], voice);
+							object["seed"].callVoid(100 * voice);
+						}
+					}
+
+					WaitableEvent ready[2];
+					auto render = [&](int i)
+					{
+						auto& fn = i == 0 ? first : second;
+						ready[i].signal();
+						ready[1 - i].wait();
+						for (int n = 0; n < numSamples; ++n)
+						{
+							PolyHandler::ScopedVoiceSetter select(handlers[i], (n + i) % 2);
+							output[i][n] = fn.call<double>(i + 1);
+						}
+					};
+					std::thread a(render, 0), b(render, 1);
+					a.join();
+					b.join();
+
+					for (int i = 0; i < 2; ++i)
+					{
+						// Integer inputs and a power-of-two ramp make every result exactly representable.
+						int n = 0;
+						for (; n < numSamples; ++n)
+						{
+							const int voice = (n + i) % 2;
+							const int count = 100 * voice + (n / 2 + 1) * (i + 1);
+							const double expected = (i == 0 ? 6.0 : 35.0) + count + n * (i + 1.0) / numSamples;
+							if (output[i][n] != expected)
+								break;
+						}
+						expectEquals(n, numSamples, "Matching samples for sibling " + String(i));
+					}
+				}
+			}
+		}
+	}
+
 	/** Setup: A direct parameter root starts unbound beside two possible targets.
 	 *  Scenario: Call before connecting, then connect and redirect the same pointer member.
 	 *  Expected: Null is harmless and each subsequent call updates only the current target.

@@ -59,6 +59,9 @@ int Compiler::compileCount = 0;
  snex::jit::FunctionClass::Map Compiler::getFunctionMap()
  {
 	 auto m = memory.getMap();
+	 // Scope registrations may be host supplied. Built-in and typed native registrations
+	 // below provide module-lifetime code, but a bound receiver still prevents sharing.
+	 const auto nativeStart = m.size();
 
 	 if (auto ifc = getInbuiltFunctionClass())
 		 m.addArray(ifc->getMap());
@@ -70,6 +73,11 @@ int Compiler::compileCount = 0;
 			 m.addArray(fc->getMap());
 	 }
 
+	 for (int i = nativeStart; i < m.size(); ++i)
+	 {
+		 auto& entry = m.getReference(i);
+		 entry.stableImport = entry.object == nullptr && entry.function != nullptr;
+	 }
 	 return m;
  }
 

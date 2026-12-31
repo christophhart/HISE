@@ -76,3 +76,14 @@
 - Playground backend overrides selected the interpreter in explicit sibling tests. Selecting MIR explicitly kept the tests on the intended backend without enabling interpreter instantiation.
 
 <!-- end implementation reflection -->
+
+
+## M4 - Exclude active host receivers
+
+### Implementation reflection
+
+#### Discoveries
+
+- The registration list includes callbacks removed by NoDebugCalls. Eligibility must use the surviving import and emitted pointer, not registration alone. SNOB callable clear previously removed only the callback list, retaining the loaded runtime.
+
+<!-- end implementation reflection -->

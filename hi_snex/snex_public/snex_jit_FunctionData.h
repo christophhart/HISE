@@ -99,6 +99,8 @@ struct StaticFunctionPointer
 	void* object = nullptr;
 	void* function;
 	bool isDebugCall = false;
+	// Only set for native registrations whose code lifetime is independent of the compiler.
+	bool stableImport = false;
 };
 
 

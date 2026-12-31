@@ -524,6 +524,8 @@ public:
 		jit::JitObject raw(rawCompiler.compileMirCode(
 		    String("raw: module\ntest_ii: func i64, i64:x\nret x\nendfunc\nexport test_ii\nendmodule\n")));
 		expect(rawCompiler.getLastError().wasOk(), rawCompiler.getLastError().getErrorMessage());
+		jit::JitObject rejected;
+		expect(raw.instantiate(rejected).failed() && !rejected, "Raw MIR has no certified lifetime");
 		MemoryBlock artifact;
 		jit::Compiler auditCompiler(scope);
 		auto result = Exporter::write(auditCompiler, raw, {}, {}, {}, 2, artifact);
@@ -579,6 +581,9 @@ public:
 
 		if (object && otherObject && recompiled)
 		{
+			jit::JitObject rejected;
+			for (const auto* bound : { &object, &otherObject, &recompiled })
+				expect(bound->instantiate(rejected).failed() && !rejected, "Bound host must stay exclusive");
 			expectEquals(object["test"].call<int>(3), 8);
 			expectEquals(otherObject["test"].call<int>(3), 20);
 			expectEquals(recompiled["test"].call<int>(3), 8);

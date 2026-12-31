@@ -87,6 +87,10 @@ public:
 	*/
 	~Runtime();
 
+	/** Invalidate borrowed entries and destroy live roots before releasing receiver classes.
+	    The caller must stop processing and disconnect runtime targets first. */
+	void clear();
+
 	/** Controls whether debug runtime callables execute when the next artifact is loaded.
 	    Disabling them removes their calls and argument evaluation before MIR generation.
 	    The callable descriptors are still required to identify debug calls.

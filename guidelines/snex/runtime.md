@@ -76,6 +76,17 @@ Each collection retains the program through teardown, so either can outlive the 
 Connect external resources separately for each placement. This API is distinct from sequential
 `InitialState` replay and does not create an interpreter or automatically cache SNOB loads.
 
+Eligibility is fixed at publication. Raw or multi-module MIR, uncertain initial bytes, non-null pointer
+immediates, unclassified imports, project providers and host-bound placement factories stay exclusive.
+Native builtins and receiver-free typed native entries can qualify. The linker checks imports that
+actually survived lowering: registering a debug callback is not a dependency if stripping removes both
+its import and receiver. Active host callbacks are never rebound to a different host. Per-instance
+runtime cables are different: native placement and registration recreate their bindings independently.
+
+Before clearing host callbacks, stop processing and disconnect targets. `clearRuntimeCallables()` on a
+SNOB callable invalidates wrappers and clears the live runtime before releasing callback registrations.
+`Runtime::clear()` invalidates all borrowed entries just like destruction.
+
 ### Root ownership and failure cases
 
 [RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets

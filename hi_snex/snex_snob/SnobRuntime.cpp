@@ -152,6 +152,11 @@ Result Runtime::validate(const MemoryBlock& artifact, int channelCapacity,
 	return result;
 }
 
+void Runtime::clear()
+{
+	state.reset();
+}
+
 Result Runtime::load(const MemoryBlock& artifact, int channelCapacity)
 {
 	return load(artifact, channelCapacity, {});

@@ -89,6 +89,7 @@ struct CompiledProgram
 	scriptnode::StaticNodeProperties nodePropertiesFromAst;
 	bool hasTypedProvenance = false;
 	bool eligible = false;
+	bool stableImports = true;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CompiledProgram);
 };
@@ -564,9 +565,6 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		program->globalData = b.getGlobalData();
 		program->hasTypedProvenance = previousModulesTyped;
 		program->layout = b.getRootLayout();
-		for (const auto& entry : input.externalObjects)
-			if (entry.second != nullptr)
-				program->layout.shareable = false;
         
         return ok;
 	}
@@ -586,7 +584,7 @@ Result MirCompiler::initialise(const Array<jit::FunctionCollectionBase::NativeRo
 		return step.boundPlacement;
 	});
 	if (result.wasOk() && program->hasTypedProvenance && program->modules.size() == 1 &&
-	    program->layout.shareable && !bound && !memory.projectNodes)
+	    program->layout.shareable && program->stableImports && !bound && !memory.projectNodes)
 	{
 		program->schedule = schedule;
 		program->eligible = true;
@@ -667,7 +665,24 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 			imports.insert(heapImports.begin(), heapImports.end());
 			imports.emplace("PolyHandler_getVoiceIndexStatic_ip", (void*)PolyHandler::getVoiceIndexStatic);
 			imports.emplace("PolyHandler_getSizeStatic_ip", (void*)PolyHandler::getSizeStatic);
-			for (const auto& function : currentFunctions) imports.emplace(function.label, function.function);
+			// Check actual imports rather than registered names. A stripped debug callback
+			// leaves no receiver or import. Match the resolver's first-registration rule.
+			std::set<String> pending;
+			for (auto item = DLIST_HEAD(MIR_item_t, m->items); item; item = DLIST_NEXT(MIR_item_t, item))
+			{
+				if (item->item_type != MIR_import_item)
+					continue;
+				const String name(MIR_item_name(ctx, item));
+				if (imports.count(name) == 0)
+					pending.insert(name);
+			}
+			for (const auto& function : currentFunctions)
+			{
+				if (imports.emplace(function.label, function.function).second && function.stableImport &&
+				    function.object == nullptr && function.function != nullptr)
+					pending.erase(function.label);
+			}
+			program->stableImports &= pending.empty();
 			ScopedMirImportResolver resolver(imports);
 			MIR_link(ctx, MIR_set_gen_interface, ScopedMirImportResolver::resolve);
 			linking.flush();

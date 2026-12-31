@@ -138,6 +138,16 @@ CallableObject::CallableObject(const CreateData& cd_, std::unique_ptr<SnexSessio
 }
 #endif
 
+void CallableObject::clearRuntimeCallables()
+{
+	// Invalidate wrappers before dropping the code. Teardown can still call the old host.
+	bumpCompileCounter();
+	functionMap.clear();
+	scriptnodeFunctions.clear();
+	instance.clear();
+	SnexCallableObjectBase::clearRuntimeCallables();
+}
+
 void CallableObject::finaliseRuntimeCallables()
 {
 	if (!lastCompileResult.wasOk())

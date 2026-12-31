@@ -168,6 +168,25 @@ public:
 			}
 			if (artifact.getSize() != 0)
 			{
+				// Clearing a loaded script object must invalidate dispatch before the host is released.
+				SnexCallableObjectBase::Ptr loaded = new CallableObject(SnexCallableObjectBase::CreateData(), artifact);
+				SnexCallableObjectBase::CallWrapper wrapper;
+				wrapper.setObject(loaded);
+				std::weak_ptr<int> receiver;
+				{
+					auto lifetime = std::make_shared<int>(17);
+					receiver = lifetime;
+					auto binding = callback;
+					binding.callback.callback = [lifetime](const var::NativeFunctionArgs&) -> var { return *lifetime; };
+					expect(loaded->addRuntimeCallable(binding));
+				}
+				loaded->finaliseRuntimeCallables();
+				int index = -1, args = 0;
+				expect(wrapper.getIndexAndNumArgsForSnexFunction("test", index, args));
+				expect(!receiver.expired() && !wrapper.checkIfStale(index));
+				loaded->clearRuntimeCallables();
+				expect(receiver.expired() && wrapper.checkIfStale(index) && wrapper.getFunctionIds().isEmpty());
+
 				Runtime first, second;
 				expect(first.load(artifact, 2).failed());
 				auto mismatched = callables;
@@ -197,6 +216,9 @@ public:
 					if (f1 != nullptr && f2 != nullptr)
 					{
 						expectEquals(f1.call<int>(3), 13);
+						expectEquals(f2.call<int>(3), 23);
+						first.clear();
+						expect(!first.findFunction("test") && first.getMetadata() == nullptr);
 						expectEquals(f2.call<int>(3), 23);
 					}
 				}
@@ -359,6 +381,11 @@ public:
 				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
 				if (compiler.getCompileResult().wasOk())
 				{
+					jit::JitObject sibling;
+					auto fresh = object.instantiate(sibling);
+					expect(fresh.wasOk() == stripAtCompileTime, "Only eliminated debug receivers may share");
+					if (sibling)
+						expectEquals(sibling["test"].call<int>(7), 0);
 					auto result = Exporter::write(compiler, object, source,
 					                                         scope.getOptimizationPassList(), {}, 2, artifact, callables);
 					expect(result.wasOk(), result.getErrorMessage());
