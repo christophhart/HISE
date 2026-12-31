@@ -91,6 +91,18 @@ public:
 	    The caller must stop processing and disconnect runtime targets first. */
 	void clear();
 
+	/** Construct fresh state with this exact specialization, without parsing or compiling again.
+	    Off the audio thread only. On failure the destination is unchanged. */
+	Result instantiate(Runtime& destination) const;
+
+	struct ProgramMemory
+	{
+		size_t codeUsed = 0, codeReserved = 0, rootBytes = 0;
+	};
+
+	/** Executable storage (including alignment) and logical root image, not total heap usage. */
+	ProgramMemory getProgramMemory() const;
+
 	/** Controls whether debug runtime callables execute when the next artifact is loaded.
 	    Disabling them removes their calls and argument evaluation before MIR generation.
 	    The callable descriptors are still required to identify debug calls.
@@ -155,6 +167,7 @@ public:
 
 private:
 	struct Helpers;
+	static ProgramMemory measureProgram(const jit::JitObject& object);
 
 	struct State;
 	std::unique_ptr<State> state;

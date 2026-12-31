@@ -37,6 +37,20 @@ namespace snob
 using namespace juce;
 using namespace hise;
 
+extern "C" void snex_mir_code_bytes(MIR_context_t ctx, size_t* used, size_t* reserved);
+
+Runtime::ProgramMemory Runtime::measureProgram(const jit::JitObject& object)
+{
+	ProgramMemory result;
+	if (auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection()))
+	{
+		const auto& program = *collection->program;
+		snex_mir_code_bytes(program.ctx, &result.codeUsed, &result.codeReserved);
+		result.rootBytes = program.layout.initialBytes.getSize();
+	}
+	return result;
+}
+
 Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
                                std::map<String, BoundFunction>* bindings)
 {

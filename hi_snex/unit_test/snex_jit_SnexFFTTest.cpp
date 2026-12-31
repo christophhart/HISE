@@ -985,6 +985,20 @@ void SnexFFTTest::testSnobFFTLifetime()
 	expect(initial != prepared);
 	expectEquals(check.call<int>(), prepared);
 
+	// A sibling constructs its own FFT players after the original compiler is gone.
+	snex::snob::Runtime sibling;
+	result = runtime.instantiate(sibling);
+	expect(result.wasOk(), result.getErrorMessage());
+	if (result.failed())
+		return;
+	auto other = sibling.findFunction("check");
+	expect(other && other.function == check.function && other.object != check.object);
+	if (!other)
+		return;
+	expectEquals(other.call<int>(), initial);
+	sibling.findFunction("init").call<void>(&specs);
+	expectEquals(other.call<int>(), prepared);
+
 	snex::snob::Artifact::Metadata metadata;
 	juce::MemoryBlock payload, bad;
 	expect(snex::snob::Artifact::read(bytes, metadata, payload).wasOk());
@@ -1000,6 +1014,7 @@ void SnexFFTTest::testSnobFFTLifetime()
 	expectEquals(check.call<int>(), prepared);
 	result = runtime.load(bytes, 1);
 	expect(result.wasOk(), result.getErrorMessage());
+	expectEquals(other.call<int>(), prepared);
 	if (auto fresh = runtime.findFunction("check"))
 		expectEquals(fresh.call<int>(), initial);
 	else

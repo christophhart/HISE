@@ -157,6 +157,32 @@ void Runtime::clear()
 	state.reset();
 }
 
+Runtime::ProgramMemory Runtime::getProgramMemory() const
+{
+	return state != nullptr ? measureProgram(state->object) : ProgramMemory{};
+}
+
+Result Runtime::instantiate(Runtime& destination) const
+{
+	if (!state || this == &destination)
+		return Result::fail("Expected a loaded source and a distinct destination");
+
+	auto next = std::make_unique<State>();
+	if (auto r = state->object.instantiate(next->object); r.failed())
+		return r;
+
+	// Never copy a producer's live callback list, scope, or resolved addresses.
+	next->metadata = state->metadata;
+	next->metadata.preprocessors = state->metadata.preprocessors.clone();
+	Artifact::Metadata actual;
+	if (auto r = describeSource(next->object, actual, &next->functions); r.failed())
+		return r;
+	if (auto r = Helpers::checkInterface(next->metadata, actual); r.failed())
+		return r;
+	destination.state = std::move(next);
+	return Result::ok();
+}
+
 Result Runtime::load(const MemoryBlock& artifact, int channelCapacity)
 {
 	return load(artifact, channelCapacity, {});

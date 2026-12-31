@@ -39,10 +39,18 @@ Memory sampleMemory()
 	return {};
 }
 
-int run(const String& path)
+#include "InstanceEchoCheck.cpp"
+
+int run(const String& modeName, const String& path)
 {
 	MemoryBlock bytes;
 	if (!File::getCurrentWorkingDirectory().getChildFile(path).loadFileAsData(bytes))
+		return 1;
+
+	if (modeName == "check")
+		return checkEcho(bytes) ? 0 : 1;
+	const bool shared = modeName == "explicit";
+	if (!shared && modeName != "independent")
 		return 1;
 
 	constexpr int count = 16;
@@ -54,7 +62,7 @@ int run(const String& path)
 	{
 		instances[i] = std::make_unique<snob::Runtime>();
 		auto start = Clock::now();
-		auto result = instances[i]->load(bytes, 2);
+		auto result = shared && i != 0 ? instances[0]->instantiate(*instances[i]) : instances[i]->load(bytes, 2);
 		loads[i] = elapsedMs(start); // Runtime::load has already destroyed its local Compiler.
 		if (result.failed())
 		{
@@ -62,6 +70,20 @@ int run(const String& path)
 			return 1;
 		}
 		memory[i + 1] = sampleMemory();
+	}
+
+	const auto footprint = instances[0]->getProgramMemory();
+	if (!footprint.codeUsed || footprint.codeReserved < footprint.codeUsed || !footprint.rootBytes)
+		return 1;
+	const auto first = instances[0]->findFunction("process");
+	for (int i = 1; i < count; ++i)
+	{
+		auto entry = instances[i]->findFunction("process");
+		if (!entry || entry.object == first.object || (entry.function == first.function) != shared)
+		{
+			std::cerr << "Unexpected code or root identity" << std::endl;
+			return 1;
+		}
 	}
 
 	auto start = Clock::now();
@@ -128,6 +150,14 @@ int run(const String& path)
 		}
 	}
 
+	auto parameter = rt.findFunction("setParameter0", "void(double)");
+	if (!parameter)
+		return 1;
+	start = Clock::now();
+	for (int i = 0; i < iterations * size; ++i)
+		parameter.call<void>((i & 1) ? 0.25 : 0.75);
+	const auto parameterNs = elapsedMs(start) * 1.0e6 / (iterations * size);
+
 	start = Clock::now();
 	instances[0].reset();
 	auto dropLast = elapsedMs(start);
@@ -139,12 +169,13 @@ int run(const String& path)
 		return 1;
 
 	std::cout << "cold_ms repeated_ms drop15_ms drop1_ms rss0 rss1 rss16 peak16 survivor1 final0 peak "
-	          << "block_ns frame_ns\n";
+	          << "block_ns frame_ns code_used code_reserved root_bytes parameter_ns\n";
 	std::sort(loads + 1, loads + count);
 	std::cout << loads[0] << ' ' << loads[count / 2] << ' ' << dropMany << ' ' << dropLast << ' '
 	          << memory[0].resident << ' ' << memory[1].resident << ' ' << memory[count].resident << ' '
 	          << memory[count].peak << ' ' << survivor.resident << ' ' << empty.resident << ' ' << empty.peak
-	          << ' ' << times[0] << ' ' << times[1] << std::endl;
+	          << ' ' << times[0] << ' ' << times[1] << ' ' << footprint.codeUsed << ' ' << footprint.codeReserved
+	          << ' ' << footprint.rootBytes << ' ' << parameterNs << std::endl;
 	return 0;
 }
 }

@@ -47,11 +47,12 @@ serially. The script skips Zed deployment. Compilation suites print a temporary 
 to inspect both commands without building or benchmarking. See [measurements](compile_baseline.md).
 `--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
 
-`instances` exports InstanceEcho once and measures five fresh processes, each loading the same
-in-memory SNOB into 16 independent runtimes. On M2 Pro the M0 medians were 15.55 ms cold and
-13.35 ms repeated, including local compiler teardown. These are recompiles, not shared instances.
-The report includes file sizes, RSS and peak bytes, runtime destruction and direct DSP timings
-(ns per stereo frame). See [M0 results and limitations](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md).
+`instances` exports InstanceEcho once, removes the source and checks two simultaneous runtimes against
+independent delay histories in both destruction orders. It runs five fresh processes per mode, each
+holding 16 independent loads or one load and 15 explicit siblings. It checks code and object identity.
+The report includes load and destruction times (ms), RSS, peak and MIR code storage (bytes), block and
+frame processing (ns per stereo frame) and parameter calls (ns). See the [M0 baseline](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md)
+and [M5 comparison and Windows replay](../../guidelines/projects/snex-mir-instance-pointers/M5-verification.md).
 
 ## Optional HISE project context
 

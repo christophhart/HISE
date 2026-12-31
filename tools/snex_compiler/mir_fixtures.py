@@ -135,7 +135,7 @@ def inspect(folder, name):
     return json.loads(cli(folder, 'validate', '--input:' + name, '--agent'))
 
 
-def replay(root, retain=False):
+def replay(root, retain=False, windows_m0=False):
     if inventory(root) != json.loads((root / 'sha256.json').read_text()):
         raise ValueError('Fixture inventory changed')
     for source in CASES:
@@ -156,6 +156,14 @@ def replay(root, retain=False):
                 print(artifact, actual)
             else:
                 actual = render(work, artifact, 'snob.wav', 'snob')
+                if windows_m0 and source == 'DriveVolume.snex':
+                    # Confirm the exact independent Windows M0 result, not a per-sample tolerance.
+                    digest = hashlib.sha256(actual).hexdigest()
+                    if digest != '2319b575126c1903b1cefd01a583e2ce2e706ea688da6d88bb16902a8eeae85f':
+                        raise ValueError(f'{artifact}: Windows M0 PCM mismatch: {digest}')
+                    print(artifact, 'Windows M0 PCM SHA-256:', digest,
+                          'archive match:', actual == pcm(folder / 'snob.wav'))
+                    continue
                 if actual != pcm(folder / 'jit.wav'):
                     raise ValueError(f'{artifact}: JIT PCM mismatch')
                 if retain:
@@ -172,7 +180,11 @@ if __name__ == '__main__':
     parser.add_argument('action', choices=['capture', 'replay'])
     parser.add_argument('root', type=Path)
     parser.add_argument('--compiler', type=Path)
+    parser.add_argument('--windows-m0', action='store_true',
+                        help='Replay against the independent Windows M0 PCM hash for DriveVolume only')
     args = parser.parse_args()
+    if args.windows_m0 and args.action != 'replay':
+        parser.error('--windows-m0 is only valid for replay')
     if args.compiler is None:
         from buildandtest import debug_build
         args.compiler = debug_build()[1]
@@ -180,4 +192,4 @@ if __name__ == '__main__':
     root = args.root.resolve()
     if args.action == 'capture':
         capture(root)
-    replay(root, retain=args.action == 'capture')
+    replay(root, retain=args.action == 'capture', windows_m0=args.windows_m0)

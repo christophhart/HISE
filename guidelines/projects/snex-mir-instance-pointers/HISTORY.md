@@ -87,3 +87,18 @@
 - The registration list includes callbacks removed by NoDebugCalls. Eligibility must use the surviving import and emitted pointer, not registration alone. SNOB callable clear previously removed only the callback list, retaining the loaded runtime.
 
 <!-- end implementation reflection -->
+
+
+## M5 - Measure before reuse
+
+### Implementation reflection
+
+#### Discoveries
+
+- InstanceEcho retained 12.73 MB RSS at 16 siblings vs 33.21 MB at 16 independent loads. MIR code holders used 2816 bytes and reserved 16384 per program. The measured 827.63x ratio omits artifact validation on the explicit path; M6 needs separate hit timing.
+
+#### Follow-ups
+
+- Use --windows-m0 to require the exact known Windows DriveVolume hash while retaining strict default Apple archive replay. The Apple render was rejected by the Windows-only mode as expected.
+
+<!-- end implementation reflection -->

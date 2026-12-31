@@ -165,7 +165,8 @@ public:
 
 		for (int iteration = 0; iteration < 3; ++iteration)
 		{
-			result = firstOwnedRuntime.load(ownedArtifact, 2);
+			result = iteration == 0 ? firstOwnedRuntime.load(ownedArtifact, 2)
+			                        : secondOwnedRuntime.instantiate(firstOwnedRuntime);
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				return;
@@ -175,6 +176,8 @@ public:
 			if (firstOwnedFunction == nullptr)
 				return;
 			expect(firstOwnedFunction.object != secondOwnedFunction.object);
+			if (iteration != 0)
+				expect(firstOwnedFunction.function == secondOwnedFunction.function);
 			expectEquals(firstOwnedFunction.call<int>(3), 3);
 			expectEquals(firstOwnedFunction.call<int>(2), 5);
 			MemoryBlock damagedArtifact(ownedArtifact);

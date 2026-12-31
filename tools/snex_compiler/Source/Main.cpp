@@ -80,8 +80,8 @@ int main(int argc, char* argv[])
 		tokens.add(String::fromUTF8(argv[i]));
 
 #if !JUCE_DEBUG && (JUCE_MAC || JUCE_WINDOWS)
-	if (tokens.size() == 2 && tokens[0] == "--benchmark-instances")
-		return shutdownMessageLoop(snex::instanceBenchmark::run(tokens[1]));
+	if (tokens.size() == 3 && tokens[0] == "--benchmark-instances")
+		return shutdownMessageLoop(snex::instanceBenchmark::run(tokens[1], tokens[2]));
 #endif
 
 	if (tokens.contains("--lsp"))

@@ -76,6 +76,11 @@ Each collection retains the program through teardown, so either can outlive the 
 Connect external resources separately for each placement. This API is distinct from sequential
 `InitialState` replay and does not create an interpreter or automatically cache SNOB loads.
 
+For an already loaded SNOB, `first.instantiate(second)` on `snob::Runtime` constructs the same
+specialization and rebuilds the destination's bound export table. This is not a request to load new
+artifact bytes or change runtime definitions. `getProgramMemory()` reports the program's used and
+reserved MIR code bytes and the root image size, not native object heaps or total resident memory.
+
 Eligibility is fixed at publication. Raw or multi-module MIR, uncertain initial bytes, non-null pointer
 immediates, unclassified imports, project providers and host-bound placement factories stay exclusive.
 Native builtins and receiver-free typed native entries can qualify. The linker checks imports that
