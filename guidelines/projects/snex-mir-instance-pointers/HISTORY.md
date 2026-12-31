@@ -61,3 +61,18 @@
 - The layout distinguished A::n, B::n and A_n, but constructor scheduling and initial-state capture still used leaf IDs. Preserved qualified IDs and tested a namespaced constructor in JIT and SNOB.
 
 <!-- end implementation reflection -->
+
+
+## M3 - Separate immutable programs from live collections and prove isolation
+
+### Implementation reflection
+
+#### Discoveries
+
+- Shared connection code and distinct roots supported two placements on one cable, with independent synchronous delivery and survival after the original session was released.
+
+#### Friction
+
+- Playground backend overrides selected the interpreter in explicit sibling tests. Selecting MIR explicitly kept the tests on the intended backend without enabling interpreter instantiation.
+
+<!-- end implementation reflection -->

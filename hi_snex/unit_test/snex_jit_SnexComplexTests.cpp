@@ -1525,6 +1525,83 @@ void SnexComplexTests::testRuntimeTargetDispatch()
 			other->setUseInterpreter(false);
 			verify(session, other, "MIR");
 
+			/** Setup: The generated MIR network and a fresh placement of its linked program.
+			 *  Scenario: Register both on one cable, detach the original and release its session.
+			 *  Expected: Registration delivers locally and the sibling remains independently callable.
+			 */
+			if (generated)
+			{
+				struct Placement : SnexCallableObjectBase
+				{
+					Placement(const CreateData& data) : SnexCallableObjectBase(data) {}
+					void registerCallbacks() override {}
+					Result initialiseScriptnodeFunctions() override
+					{
+						return object.initialiseScriptnodeFunctions(scriptnodeFunctions);
+					}
+					jit::JitObject object;
+				};
+
+				ReferenceCountedObjectPtr<Placement> sibling = new Placement(cd);
+				auto status = session->getObject().instantiate(sibling->object);
+				if (status.wasOk()) status = sibling->initialiseScriptnodeFunctions();
+				expect(status.wasOk(), status.getErrorMessage());
+				if (status.failed()) continue;
+
+				Source cable;
+				cable.hash = String("VolumeCable").hashCode();
+				auto c = cable.createConnection();
+				c.connectFunction = Source::add;
+				c.disconnectFunction = Source::remove;
+				c.sendBackFunction = (void*)Source::send;
+				scriptnode::SnexCallableObjectNode a, b;
+				a.setObject(session);
+				b.setObject(sibling.get());
+				using Slot = scriptnode::SnexCallableObjectNode::CallbackSlot;
+				auto first = a.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				auto next = b.getScriptnodeCallback(Slot::connectToRuntimeTarget);
+				expect(first.second && first.second == next.second, "Shared MIR connection code");
+				expect(first.first && next.first && first.first != next.first, "Distinct MIR receivers");
+				auto check = [&](scriptnode::SnexCallableObjectNode& node, float value)
+				{
+					span<float, 2> data = { 1.0f, 1.0f };
+					node.processFrame(data);
+					expectWithinAbsoluteError(data[0], std::tanh(value), 0.00001f);
+				};
+				a.connectToRuntimeTarget(true, c);
+				b.connectToRuntimeTarget(true, c);
+				expectEquals(cable.targets.size(), 2);
+				if (cable.targets.size() != 2)
+				{
+					a.connectToRuntimeTarget(false, c);
+					b.connectToRuntimeTarget(false, c);
+					continue;
+				}
+				auto remaining = cable.targets[1];
+				check(a, 0.25f);
+				check(b, 0.5f);
+				cable.targets[0]->onValue(0.75);
+				check(a, 0.75f);
+				check(b, 0.5f);
+				a.connectToRuntimeTarget(false, c);
+				const bool detached = cable.targets.size() == 1 && cable.targets[0] == remaining;
+				expect(detached, "Disconnect only the original placement");
+				if (!detached)
+				{
+					b.connectToRuntimeTarget(false, c);
+					continue;
+				}
+				Source::send(&cable, 0.625);
+				check(a, 0.75f);
+				check(b, 0.625f);
+				a.setObject(nullptr);
+				session = nullptr;
+				Source::send(&cable, 0.875);
+				check(b, 0.875f);
+				b.connectToRuntimeTarget(false, c);
+				expect(cable.targets.isEmpty(), "Sibling disconnect after original teardown");
+			}
+
 			/** Setup: One opaque placement backed by a live dual-backend session.
 			 *  Scenario: Detach before switching and replay the cable after each switch.
 			 *  Expected: Only the selected backend receives values, including on return to MIR.
@@ -6397,6 +6474,75 @@ void SnexComplexTests::testUniformSpanMirData()
 		expectEquals(*countA, 7);
 		expectEquals(other.call<double>(1), 34.5);
 		expectEquals(a["advance"].call<double>(0), 14.5);
+	}
+
+	/** Setup: One inherited chain with a constructor-wired plain parameter per MIR placement.
+	 *  Scenario: Interleave setters and frames, then release either placement and the compiler.
+	 *  Expected: Each setter follows its own target, including after the peer is destroyed.
+	 */
+	for (bool inlineCalls : { false, true })
+	{
+		if (!shouldRunTest(inlineCalls ? "Inlined MIR parameter siblings" : "MIR parameter siblings"))
+			continue;
+
+		for (bool destroyOriginal : { true, false })
+		{
+			jit::JitObject a, b;
+			auto check = [&](jit::JitObject& object, float expected)
+			{
+				SnexCallableObjectBase::FunctionCollection functions;
+				auto result = object.initialiseScriptnodeFunctions(functions);
+				expect(result.wasOk(), result.getErrorMessage());
+				using Node = scriptnode::SnexCallableObjectNode;
+				auto frame = functions.functions[(int)Node::CallbackSlot::processFrame2];
+				expect(frame.first && frame.second);
+				if (!frame.first || !frame.second) return;
+				span<float, 2> data = { 0.0f, 0.0f };
+				Node::prototypes::call1_obj<Node::CallbackSlot::processFrame2>(frame.first, frame.second, data);
+				expectEquals(data[0], expected);
+				expectEquals(data[1], expected);
+			};
+			{
+				GlobalScope scope;
+				scope.clearOptimizations();
+				if (inlineCalls) scope.addOptimization(OptimizationIds::Inlining);
+				scope.registerCodeTransformer(ScriptnodeCallbacks::createCodeTransformer("Network", 1, 2));
+				scope.registerCodeTransformer(ScriptnodeCallbacks::createParameterTransformer("Network", 1, 1));
+				Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+				a = compiler.compileJitObject(R"(
+#include <math>
+#include <parameter>
+#include <container>
+					template <int NV> struct Network:
+						public container::chain<parameter::plain<math::add<NV>, 0>, math::add<NV>>
+					{
+						Network() { getParameter<0>().connect<0>(get<0>()); }
+					};
+				)");
+				expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+				if (!a) continue;
+				a["setParameter0"].callVoid(3.0);
+				auto status = a.instantiate(b);
+				expect(status.wasOk(), status.getErrorMessage());
+				if (status.failed()) continue;
+				b["setParameter0"].callVoid(5.0);
+				auto previous = b.getFunctionCollection();
+				expect(jit::JitObject().instantiate(b).failed());
+				expect(b.getFunctionCollection() == previous, "Failed instantiation preserves the destination");
+				if (b.getFunctionCollection() != previous) continue;
+				check(a, 3.0f);
+				check(b, 5.0f);
+				a["setParameter0"].callVoid(12.0);
+				check(b, 5.0f);
+				check(a, 12.0f);
+			}
+			(destroyOriginal ? a : b) = jit::JitObject();
+			auto& survivor = destroyOriginal ? b : a;
+			check(survivor, destroyOriginal ? 5.0f : 12.0f);
+			survivor["setParameter0"].callVoid(7.0);
+			check(survivor, 7.0f);
+		}
 	}
 
 	/** Setup: A direct parameter root starts unbound beside two possible targets.

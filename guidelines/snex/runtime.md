@@ -56,6 +56,26 @@ if (auto entry = runtime.findFunction("test", "int(int)"))
 The caller must match the public signature. A successful reload or runtime destruction invalidates
 previous bindings. Do not retain the code address alone, including for parameter and cable delivery.
 
+### Explicit MIR instances
+
+Copying `jit::JitObject` keeps the same state. To construct independent state from an eligible typed
+MIR object, use [instantiate](../../hi_snex/snex_core/snex_jit_JitCompiledFunctionClass.h) off the audio
+thread. Check the result before binding callbacks:
+
+```cpp
+jit::JitObject second;
+if (auto result = first.instantiate(second); result.failed())
+	return result;
+```
+
+[CompiledProgram](../../hi_snex/snex_mir/snex_MirObject.cpp) owns the linked code, unbound functions,
+layout, initial bytes and ordered placement schedule. A fresh collection restores the initial bytes,
+binds the new root and runs constructors. It never copies a live object or its parameter targets.
+Failure unwinds only completed steps of the new collection and leaves the destination unchanged.
+Each collection retains the program through teardown, so either can outlive the compiler or its peer.
+Connect external resources separately for each placement. This API is distinct from sequential
+`InitialState` replay and does not create an interpreter or automatically cache SNOB loads.
+
 ### Root ownership and failure cases
 
 [RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets

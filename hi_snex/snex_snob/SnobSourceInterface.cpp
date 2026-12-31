@@ -41,21 +41,22 @@ Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata&
                                std::map<String, BoundFunction>* bindings)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
-	if (collection == nullptr || !collection->hasTypedProvenance)
+	if (collection == nullptr || !collection->program->hasTypedProvenance)
 		return Result::fail("SNOB requires audited compiler provenance");
 
-	metadata.nodeProperties = collection->nodePropertiesFromAst;
+	const auto& program = *collection->program;
+	metadata.nodeProperties = program.nodePropertiesFromAst;
 	// Use the typed root index, never internal helpers or member functions with a hidden receiver.
 	// Match each overload to the actual emitted registers before publishing a callable ABI.
-	for (auto module : collection->modules)
+	for (auto module : program.modules)
 	{
 		for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr; item = DLIST_NEXT(MIR_item_t, item))
 		{
 			if (item->item_type != MIR_func_item)
 				continue;
-			const String name(MIR_item_name(collection->ctx, item));
-			auto found = collection->rootFunctions.find(name);
-			if (found == collection->rootFunctions.end())
+			const String name(MIR_item_name(program.ctx, item));
+			auto found = program.rootFunctions.find(name);
+			if (found == program.rootFunctions.end())
 				continue;
 			const auto& function = found->second;
 			if (!function.id.isInGlobalNamespace())

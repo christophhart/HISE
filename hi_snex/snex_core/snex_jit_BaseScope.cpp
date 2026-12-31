@@ -377,6 +377,7 @@ static Result scheduleRootLifetime(Array<FunctionCollectionBase::NativeRoot>& ro
 		step.id = id;
 		step.offset = offset;
 		step.size = st.getRequiredByteSize();
+		step.boundPlacement = st.hasBoundPlacement();
 		step.construct = std::move(placement);
 		step.destruct = reinterpret_cast<Hook>(dtor.function);
 		roots.add(std::move(step));

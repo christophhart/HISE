@@ -159,6 +159,9 @@ String State::immediateOperand(const VariableStorage& value)
 {
 	if (value.getType() == Types::ID::Pointer)
 	{
+		// A non-null address emitted into code cannot be rebound through instance storage.
+		if (value.getDataPointer() != nullptr)
+			rootLayout.shareable = false;
 		return String(reinterpret_cast<int64>(value.getDataPointer()));
 	}
 	return Types::Helpers::getCppValueString(value);

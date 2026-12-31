@@ -71,13 +71,54 @@ struct MirHelpers
 	}
 };
 
+/** Mutable only while held by MirCompiler. No instance pointer or live native object belongs here. */
+struct CompiledProgram
+{
+	CompiledProgram();
+	~CompiledProgram() { MIR_finish(ctx); }
+
+	MIR_context* ctx;
+	Array<MIR_module*> modules;
+	Array<NamespacedIdentifier> allFunctions;
+	std::map<String, FunctionData> functions;
+	std::map<String, void*> lifecycleFunctions;
+	std::map<String, LoweringFunction> rootFunctions;
+	Array<jit::FunctionCollectionBase::NativeRoot> schedule;
+	RootLayout layout;
+	ValueTree globalData;
+	scriptnode::StaticNodeProperties nodePropertiesFromAst;
+	bool hasTypedProvenance = false;
+	bool eligible = false;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CompiledProgram);
+};
+
 struct MirFunctionCollection : public jit::FunctionCollectionBase
 {
-	MirFunctionCollection();
+	explicit MirFunctionCollection(std::shared_ptr<const CompiledProgram> owner) : program(std::move(owner)) {}
+	~MirFunctionCollection() override { destroyNativeRoots(); }
 
-	~MirFunctionCollection();
+	std::shared_ptr<const CompiledProgram> program;
+	void* instance = nullptr;
 
-	bool hasTypedProvenance = false;
+	Result instantiate(Ptr& destination) const override
+	{
+		if (!program->eligible)
+			return Result::fail("MIR program requires exclusive execution");
+
+		auto* next = new MirFunctionCollection(program);
+		Ptr owner(next);
+		next->instance = next->initialiseStorage(program->layout);
+		for (const auto& entry : program->functions)
+		{
+			auto bound = next->functionMap.emplace(entry).first;
+			bound->second.object = next->instance;
+		}
+		auto result = next->initialiseNativeRoots(program->schedule);
+		if (result.wasOk())
+			destination = std::move(owner);
+		return result;
+	}
 
 	void initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
 	                                   CallbackSafety* safety = nullptr) override;
@@ -91,10 +132,10 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 		body.returnType = LoweringType(Types::ID::Void);
 		auto label = body.toMirLabel(NamespacedIdentifier::fromString(receiver));
 		FunctionData result;
-		if (auto it = lifecycleFunctions.find(label); it != lifecycleFunctions.end())
+		if (auto it = program->lifecycleFunctions.find(label); it != program->lifecycleFunctions.end())
 		{
-			result.function = it->second.function;
-			result.object = it->second.object;
+			result.function = it->second;
+			result.object = instance;
 		}
 		return result;
 	}
@@ -129,7 +170,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 		if (!dataItems.contains(name) || !dataSizes.contains(name))
 			return {};
 
-		for (auto data : globalData)
+		for (auto data : program->globalData)
 		{
 			if (data["ObjectId"].toString() == name)
 			{
@@ -156,7 +197,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	Array<NamespacedIdentifier> getFunctionIds() const override
 	{
 		Array<NamespacedIdentifier> ids;
-		for (const auto& id : allFunctions)
+		for (const auto& id : program->allFunctions)
 			if (!SnexCallableObjectBase::FunctionCollection::isCableFunction(id.toString())) ids.add(id);
 		return ids;
 	}
@@ -182,7 +223,7 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	ValueTree getDataLayout(int dataIndex) const override
 	{
-		auto c = globalData.getChild(dataIndex);
+		auto c = program->globalData.getChild(dataIndex);
 
 		if (c.isValid())
 		{
@@ -196,16 +237,10 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 	void fillRecursive(ValueTree& copy, const String& dataId, size_t offset) const;
 
-	Array<NamespacedIdentifier> allFunctions;
-
 	Array<Symbol> dataIds;
-
-	MIR_context* ctx;
-	Array<MIR_module*> modules;
 
 	// Keep previously published addresses stable if the compiler appends another module.
 	OwnedArray<MemoryBlock> instanceBlocks;
-	bool shareableLayout = true;
 
 	void* initialiseStorage(const RootLayout& layout)
 	{
@@ -222,7 +257,6 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 
 		if (layout.initialBytes.getSize() != 0)
 			std::memcpy(base, layout.initialBytes.getData(), layout.initialBytes.getSize());
-		shareableLayout = shareableLayout && layout.shareable;
 		for (const auto& pair : layout.entries)
 		{
 			const auto& entry = pair.second;
@@ -239,17 +273,11 @@ struct MirFunctionCollection : public jit::FunctionCollectionBase
 	HashMap<String, size_t> dataSizes;
 
 	std::map<String, FunctionData> functionMap;
-	std::map<String, FunctionData> lifecycleFunctions;
-	std::map<String, LoweringFunction> rootFunctions;
-
-	ValueTree globalData;
-
-	scriptnode::StaticNodeProperties nodePropertiesFromAst;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MirFunctionCollection);
 };
 
-MirFunctionCollection::MirFunctionCollection()
+CompiledProgram::CompiledProgram()
 {
 	ctx = MIR_init();
 #if JUCE_WINDOWS // don't want to bother...
@@ -257,16 +285,11 @@ MirFunctionCollection::MirFunctionCollection()
 #endif
 }
 
-MirFunctionCollection::~MirFunctionCollection()
-{
-	destroyNativeRoots();
-	MIR_finish(ctx);
-}
 
 void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase::FunctionCollection& fc,
                                                          CallbackSafety* safety)
 {
-	fc.nodeProperties = nodePropertiesFromAst;
+	fc.nodeProperties = program->nodePropertiesFromAst;
 
 	using CB = SnexCallableObjectBase::FunctionCollection::CallbackSlot;
 
@@ -286,7 +309,7 @@ void MirFunctionCollection::initialiseScriptnodeFunctions(SnexCallableObjectBase
 		auto pIndex = ScriptnodeCallbacks::getParameterCallbackIndex(f.first);
 		auto c = mirlabel2fc(f.first, f.second.args.size());
 		String unsafePath;
-		for (const auto& entry : rootFunctions)
+		for (const auto& entry : program->rootFunctions)
 			if (entry.first.upToLastOccurrenceOf("_", false, false) == f.first)
 			{
 				const auto method = entry.second.id.getIdentifier().toString();
@@ -356,7 +379,7 @@ snex::jit::FunctionData MirFunctionCollection::getFunction(const NamespacedIdent
 
 	const LoweringFunction* match = nullptr;
 	String label;
-	for (const auto& entry : rootFunctions)
+	for (const auto& entry : program->rootFunctions)
 		if (TypeConverters::NamespacedIdentifier2MangledMirVar(entry.second.id) == functionName)
 		{
 			if (match != nullptr)
@@ -452,8 +475,7 @@ ValueTree MirFunctionCollection::fillLayoutWithData(const String& dataId, const 
 
 
 MirCompiler::MirCompiler(jit::GlobalScope& m):
-	r(Result::fail("nothing compiled")),
-	memory(m)
+	memory(m), program(std::make_shared<CompiledProgram>()), r(Result::fail("nothing compiled"))
 {
 }
 
@@ -511,15 +533,18 @@ scriptnode::StaticNodeProperties MirCompiler::parseNodeProperties(const ValueTre
 
 snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& ast)
 {
+	if (!program)
+	{
+		r = Result::fail("MIR program already published");
+		return nullptr;
+	}
 	if (currentFunctionClass == nullptr)
 	{
-		auto n = new MirFunctionCollection();
-		n->nodePropertiesFromAst = parseNodeProperties(ast);
-		currentFunctionClass = n;
+		currentFunctionClass = new MirFunctionCollection(program);
+		program->nodePropertiesFromAst = parseNodeProperties(ast);
 	}
-	
-	const bool previousModulesTyped = getFunctionClass()->modules.isEmpty()
-		|| getFunctionClass()->hasTypedProvenance;
+
+	const bool previousModulesTyped = program->modules.isEmpty() || program->hasTypedProvenance;
 	UriErrorLogger::SimpleProfiler lowering("MIR lowering");
 	auto input = CompilerLoweringAdapter::createInput(ast, dataLayout, currentFunctions);
 	MirBuilder b(input);
@@ -532,15 +557,43 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const ValueTree& 
 		lowering.flush();
 		auto ok = compileModule(code, &b.getRootLayout());
         
+		if (ok == nullptr)
+			return nullptr;
 		for (const auto& entry : b.getRootFunctionIndex().getRootFunctions())
-			getFunctionClass()->rootFunctions.emplace(entry);
-        getFunctionClass()->globalData = b.getGlobalData();
-		getFunctionClass()->hasTypedProvenance = previousModulesTyped;
+			program->rootFunctions.emplace(entry);
+		program->globalData = b.getGlobalData();
+		program->hasTypedProvenance = previousModulesTyped;
+		program->layout = b.getRootLayout();
+		for (const auto& entry : input.externalObjects)
+			if (entry.second != nullptr)
+				program->layout.shareable = false;
         
         return ok;
 	}
 
 	return nullptr;
+}
+
+Result MirCompiler::initialise(const Array<jit::FunctionCollectionBase::NativeRoot>& schedule,
+                               jit::FunctionCollectionBase::InitialState* initial)
+{
+	if (!program || !getFunctionClass())
+		return Result::fail("Missing unpublished MIR program");
+
+	auto result = getFunctionClass()->initialiseNativeRoots(schedule, initial);
+	const bool bound = std::any_of(schedule.begin(), schedule.end(), [](const auto& step)
+	{
+		return step.boundPlacement;
+	});
+	if (result.wasOk() && program->hasTypedProvenance && program->modules.size() == 1 &&
+	    program->layout.shareable && !bound && !memory.projectNodes)
+	{
+		program->schedule = schedule;
+		program->eligible = true;
+	}
+	// Only const references from collections remain after publication.
+	program.reset();
+	return result;
 }
 
 snex::mir::MirFunctionCollection* MirCompiler::getFunctionClass()
@@ -570,11 +623,16 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileMirCode(const String& cod
 
 snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code, const RootLayout* layout)
 {
+	if (!program)
+	{
+		r = Result::fail("MIR program already published");
+		return nullptr;
+	}
 	if (currentFunctionClass == nullptr)
-		currentFunctionClass = new MirFunctionCollection();
+		currentFunctionClass = new MirFunctionCollection(program);
 
 	// Raw MIR text has no typed provenance. Only the AST entry point can certify its lowering.
-	getFunctionClass()->hasTypedProvenance = false;
+	program->hasTypedProvenance = false;
 	assembly = code;
 
 	r = Result::ok();
@@ -583,9 +641,10 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 	{
         File fs;
         
-		auto ctx = getFunctionClass()->ctx;
+		auto ctx = program->ctx;
 		const bool generated = layout != nullptr;
 		auto instance = generated ? getFunctionClass()->initialiseStorage(*layout) : nullptr;
+		getFunctionClass()->instance = instance;
 
 		{
 			UriErrorLogger::SimpleProfiler scan("MIR scanning");
@@ -595,7 +654,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 		if (auto m = DLIST_TAIL(MIR_module_t, *MIR_get_module_list(ctx)))
 		{
 			UriErrorLogger::SimpleProfiler linking("MIR loading and linking");
-			getFunctionClass()->modules.add(m);
+			program->modules.add(m);
 			MIR_load_module(ctx, m);
 			MIR_gen_init(ctx);
 			MIR_gen_set_optimize_level(ctx, 3);
@@ -641,7 +700,7 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 						if (s.isNotEmpty())
 						{
 							NamespacedIdentifier id(s);
-							getFunctionClass()->allFunctions.add(id);
+							program->allFunctions.add(id);
 						}
 
 						auto main_func = f;
@@ -690,8 +749,10 @@ snex::jit::FunctionCollectionBase* MirCompiler::compileModule(const String& code
 						// Construction and teardown take the root followed by the adjusted receiver.
 						if (generated && x->nres == 0 && x->nargs == 2 && x->vars->varr[1].type == MIR_T_I64 &&
 						    String(x->vars->varr[1].name) == "_this_")
-							getFunctionClass()->lifecycleFunctions.emplace(String(x->name), fd);
+							program->lifecycleFunctions.emplace(String(x->name), fd.function);
 						getFunctionClass()->functionMap.emplace(s, fd);
+						fd.object = nullptr;
+						program->functions.emplace(s, std::move(fd));
 					}
                 }
             }

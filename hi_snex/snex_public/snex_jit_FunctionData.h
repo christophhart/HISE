@@ -583,6 +583,7 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 		void (*destruct)(void*) = nullptr;
 		String receiver;
 		NamespacedIdentifier constructorId, destructorId;
+		bool boundPlacement = false;
 	};
 
 	/** Optional initial storage for sequential, offline instances of one linked program.
@@ -602,6 +603,9 @@ struct FunctionCollectionBase : public ReferenceCountedObject
 	};
 
 	Result initialiseNativeRoots(const Array<NativeRoot>& roots, InitialState* initial = nullptr);
+
+	/** Only a published, self-contained program may construct another independent collection. */
+	virtual Result instantiate(Ptr&) const { return Result::fail("Backend does not support instantiation"); }
 
 	virtual FunctionData getFunction(const NamespacedIdentifier& functionId) = 0;
 
