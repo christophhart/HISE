@@ -242,6 +242,9 @@ will break compatibility with older projects / presets because the tempo indexes
 #if HISE_INCLUDE_MCP_CORE
 #include "mcp/Mcp.h"
 #endif
+#if HISE_INCLUDE_EMBEDDED_AGENT
+#include "ai/Agent.h"
+#endif
 #include "hi_tools/Tables.h"
 
 #include "hi_tools/ValueTreeHelpers.h"

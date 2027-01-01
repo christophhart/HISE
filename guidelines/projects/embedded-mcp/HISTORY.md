@@ -106,3 +106,36 @@
 - The existing macro is HISE_GET_PREPROCESSOR, not HISE_CHECK_PREPROCESSOR. Its backend fallback uses the compiled value, which would incorrectly treat always-on backend MCP support as an exported project's opt-in.
 
 <!-- end implementation reflection -->
+
+
+## M1a - Prove a bounded single-prompt embedded agent in the playground
+
+### Implementation reflection
+
+#### Discoveries
+
+- Local MCP preflight uses the normal schema validator and captures a registry revision. Approval rechecks it inside the execution gate; even a failed intervening write invalidates the proposal because callbacks may partially mutate.
+- With low reasoning, glimmer15-vision treated an unspecified increase as ambiguous and made no edit. An explicit target succeeded. A completed prompt alone does not establish that a write occurred.
+
+#### Follow-ups
+
+- No ~/.hise/mcp_playground.json was present. A mock Chat Completions endpoint verified the JUCE path, not real model selection. Capture a live local or OpenRouter prompt transcript once configured. Windows is unverified.
+- Defer prompt tuning until real plugin controls, authored descriptions and custom tools are available.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off after live NInfer verification. The explicit 45% reverb prompt changed only ReverbMix in two inference rounds and three tool calls. Transcript in tools/mcp_playground/README.md.
+
+- Guard agent code with `HISE_INCLUDE_EMBEDDED_AGENT`. Verify the agent works with the MCP core and
+  no HTTP listener, and the standalone MCP server remains usable without the agent.
+- Add `--prompt` to the playground. Accept one prompt, allow bounded internal inference and tool rounds,
+  return one result and discard the history. Report ambiguity without asking follow-up questions.
+- `do_inference` calls a configurable OpenAI-compatible endpoint using JUCE networking and a runtime
+  API key. Keep credentials out of source, logs and recorded fixtures. Never require live inference in CI.
+- `mcp_tool` uses the in-process MCP protocol handler for discovery and calls, not direct registry access.
+  Restrict the agent to its own disposable dummy instrument. No external tools, IPC or real plugin edits.
+- Replay model responses for "make the reverb louder": discover controls, inspect the current mix,
+  apply a validated edit and verify the resulting value. Confirm unrelated controls remain unchanged.
+  Record a live end-to-end transcript with inference and tool counts when an endpoint is available.
+- Test malformed responses, disallowed tools, cancellation, timeout and exhausted inference, tool and
+  write budgets. Verify failed edits are not reported as successes and a new prompt starts with no history.

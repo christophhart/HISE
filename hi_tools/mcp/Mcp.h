@@ -24,6 +24,28 @@ private:
 	std::function<bool()> isCancelled;
 };
 
+enum class Confirmation { Default, Never, Always };
+
+/** Trusted registration metadata, never set by an RPC caller. Unknown effects count as writes. */
+struct Policy
+{
+	bool readOnly = false;
+	Confirmation confirmation = Confirmation::Default;
+
+	bool needsConfirmation() const
+	{
+		return confirmation == Confirmation::Always || (!readOnly && confirmation == Confirmation::Default);
+	}
+};
+
+/** Local preflight and execution receipt. A nonzero revision pins a previously validated call. */
+struct CallControl
+{
+	bool validateOnly = false;
+	juce::uint64 revision = 0;
+	bool dispatched = false;
+};
+
 /** One per target. Populate before serving; the catalog is immutable while in use. */
 class Registry
 {
@@ -32,10 +54,12 @@ public:
 	~Registry();
 	using Callback = std::function<juce::Result(const Context&, const juce::var&, juce::var&)>;
 	juce::Result add(const juce::String& name, const juce::String& description, const juce::var& inputSchema,
-	                 const juce::var& outputSchema, Callback callback);
+	                 const juce::var& outputSchema, Callback callback, Policy policy = {});
+	Policy policyFor(const juce::String& name) const;
 	juce::var list() const;
 	bool contains(const juce::String& name) const;
-	juce::var call(const juce::String& name, const juce::var& arguments, const Context& context);
+	juce::var call(const juce::String& name, const juce::var& arguments, const Context& context,
+	               CallControl* control = nullptr);
 
 private:
 	struct Impl;
@@ -56,7 +80,8 @@ public:
 	};
 
 	using CheckEnvelope = std::function<bool(const juce::var&, bool modern)>;
-	Reply handleRequest(const juce::String& json, CheckEnvelope check = {}, std::function<bool()> cancelled = {});
+	Reply handleRequest(const juce::String& json, CheckEnvelope check = {}, std::function<bool()> cancelled = {},
+	                    CallControl* control = nullptr);
 	void shutdown();
 
 private:

@@ -29,6 +29,73 @@ Xcode exports. Regenerate before using such projects directly in the IDE.
   on each corresponding step. Save logs with the checkout and JUCE revisions, OS, architecture and IDE.
   The no-argument checks have a 60-second timeout. Server checks have a separate outer timeout.
 
+## Embedded agent (M1a)
+
+The default Debug check runs a deterministic replay suite and `check_agent.py` against an ephemeral
+loopback Chat Completions fixture. It uses a temporary provider file, not your personal configuration.
+See `Builds/logs/Debug-agent.log`. To check the compile guards independently, build with `--features agent`
+(no MCP HTTP transport) or `--features server` (no inference or replay). Default: `--features both`.
+The wrapper checks the feature banner, including with `--no-build`.
+
+For live inference create `~/.hise/mcp_playground.json` in your home directory, restrict access to your
+user and keep it outside source control. Replace the model IDs with tool-capable models you have available.
+The key is optional for local inference; an empty key omits the Authorization header. Hosted inference
+sends the prompt, catalog and tool results to the selected provider and can incur charges.
+HTTP works by default on loopback. For a trusted remote HTTP server set `"allowInsecureHttp": true`
+on that provider and leave the key empty. Use HTTPS for remote bearer keys. Optional
+`"reasoning_effort": "low"` is forwarded to the provider; omit it for models without reasoning controls.
+
+```json
+{
+  "default": "local",
+  "providers": {
+    "local": { "baseUrl": "http://127.0.0.1:1234/v1", "model": "local-model-id" },
+    "openrouter": {
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "model": "provider/model-id",
+      "apiKey": "REPLACE_LOCALLY"
+    }
+  }
+}
+```
+
+From `tools/mcp_playground` after a Debug build:
+
+```sh
+Builds/MacOSX/build/Debug/mcp_playground --prompt "Make the reverb louder"
+Builds/MacOSX/build/Debug/mcp_playground --provider openrouter --prompt "Load a dark preset" --summarize
+```
+
+Each command creates a fresh disposable synth. No MCP listener or running plugin is needed. The model
+can inspect the controls and presets, submit one batch via `set_values` or propose `load_preset`.
+Only `y` or `yes` approves the displayed preset operation. Enter or EOF rejects it. Approval expires
+in 60 seconds; another write on the registry invalidates it. The wait holds no execution lock.
+The model cannot edit again after a write callback starts, even if it fails. By default the verified
+result ends the prompt. `--summarize` permits one final tool-free inference within the remaining budget;
+if unavailable or invalid the original result stands. Limits: five inference requests, ten proposed tool
+calls and 30 seconds of active time. The CLI reports counts and a tool transcript. No history is saved.
+
+### Live M1a smoke check
+
+From the repository root, opt in with `python3 tools/mcp_playground/buildandtest.py --live-prompt
+"Set the reverb mix to 45% and leave all other controls unchanged."` (one line). The wrapper writes
+`Builds/logs/Debug-live.log` and uses the default provider. No live calls run without this flag.
+
+Observed with `glimmer15-vision`, low reasoning (abridged):
+
+```text
+Inference: 1
+Call: list_controls {"search": "Reverb"}
+Call: get_values {}
+Inference: 2
+Call: set_values {"values": {"ReverbMix": 0.45}}
+Completed: inferences=2 calls=3
+set_values: {"values": {"ReverbMix": 0.45, "FilterCutoff": 0.75, "Volume": 0.5}}
+```
+
+The less specific "Make the reverb louder" produced two reads and no write: the model considered
+an unspecified amount ambiguous. A completed prompt is not by itself evidence of a successful edit.
+
 ## Interactive listener
 
 From `tools/mcp_playground`, after a Debug build:

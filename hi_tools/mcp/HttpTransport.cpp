@@ -1,4 +1,5 @@
 #include <thread>
+#include "WireText.h"
 
 namespace hise
 {
@@ -75,28 +76,9 @@ struct HttpTransport::Impl
 		return req.get_header_value_count("Mcp-Name") == 1 && name == message["params"][key].toString().toStdString();
 	}
 
-	static bool validUtf8(const std::string& bytes)
-	{
-		if (bytes.find('\0') != std::string::npos || !CharPointer_UTF8::isValidString(bytes.data(), (int)bytes.size()))
-			return false;
-
-		// JUCE checks continuation bytes but also accepts overlong sequences and surrogate code points.
-		for (CharPointer_UTF8 cursor(bytes.c_str()); !cursor.isEmpty();)
-		{
-			const auto start = cursor.getAddress();
-			const auto scalar = cursor.getAndAdvance();
-			if ((scalar >= 0xd800 && scalar <= 0xdfff) || scalar > 0x10ffff
-			    || (size_t)(cursor.getAddress() - start) != CharPointer_UTF8::getBytesRequiredFor(scalar))
-				return false;
-		}
-		return true;
-	}
-
 	void post(const Request& req, Response& res)
 	{
-		const auto& bytes = req.body;
-		// Invalid encoding follows the same JSON-RPC parse-error path as malformed syntax.
-		const auto text = validUtf8(bytes) ? String::fromUTF8(bytes.data(), (int)bytes.size()) : String();
+		const auto text = decodeWireText(req.body);
 		auto check = [&](const var& message, bool modern) { return matchesHeaders(req, message, modern); };
 		const auto reply = endpoint.handleRequest(text, check, req.is_connection_closed);
 		if (reply.body.isVoid())

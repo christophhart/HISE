@@ -9,7 +9,8 @@ company. Exported plugins require neither a separate executable nor the HISE IDE
 ## Start here
 
 Work on `feature/mcp` from `develop`. The standalone playground verifies the extracted validator on
-macOS. Windows verification is pending. M1 server work has not started. See [handoff](HISTORY.md),
+macOS. Windows verification is pending. M1 is accepted. M1a and M2 can proceed independently.
+See [handoff](HISTORY.md),
 [standing contracts](SPEC.md), [acceptance checks](FUTURE.md) and the [original proposal](PROPOSAL.md).
 The original instruction to create the branch on a second machine is superseded by this handoff.
 
@@ -21,6 +22,10 @@ The original instruction to create the branch on a second machine is superseded 
   Status: accepted
   Requires: #M0
   Interview: [Standalone playground](PROPOSAL.md#m1-standalone-mcp-playground) - fixed tools and JSON POST first.
+- [x] M1a - Prove a bounded single-prompt embedded agent in the playground
+  Status: accepted
+  Requires: #M1
+  Interview: [Embedded agent scope](FUTURE.md#m1a---prove-a-bounded-single-prompt-embedded-agent-in-the-playground) - one prompt, bounded internal tool rounds, one result.
 - [ ] M2 - Discover mounts and route session calls over local IPC
   Requires: #M1
   Interview: pending

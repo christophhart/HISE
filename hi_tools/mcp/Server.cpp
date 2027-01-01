@@ -39,8 +39,11 @@ static var rpcObject(std::initializer_list<std::pair<Identifier, var>> fields)
 	return result;
 }
 
-Server::Reply Server::handleRequest(const String& json, CheckEnvelope check, std::function<bool()> cancelled)
+Server::Reply Server::handleRequest(const String& json, CheckEnvelope check, std::function<bool()> cancelled,
+                                    CallControl* control)
 {
+	if (control != nullptr)
+		control->dispatched = false;
 	Context context(stopping, timeout, std::move(cancelled));
 	var request, id;
 	bool modern = false;
@@ -121,7 +124,7 @@ Server::Reply Server::handleRequest(const String& json, CheckEnvelope check, std
 		if (!params["name"].isString() || !tools.contains(name))
 			return error(-32602, "Unknown tool: " + name);
 		const var arguments = params.hasProperty("arguments") ? params["arguments"] : rpcObject({});
-		result = tools.call(name, arguments, context);
+		result = tools.call(name, arguments, context, control);
 	}
 	else
 		return error(-32601, "Method not found");

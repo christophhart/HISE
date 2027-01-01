@@ -15,6 +15,7 @@ struct Registry::Impl
 	{
 		String name;
 		Callback callback;
+		Policy policy;
 		ValidatedJSON input { nullptr }, output { nullptr };
 		var descriptor { new DynamicObject() };
 		bool hasOutput = false;
@@ -50,6 +51,8 @@ struct Registry::Impl
 		return nullptr;
 	}
 
+	// Only access under Execution. Even a failed write may have changed the target.
+	uint64 revision = 1;
 	std::mutex gate;
 	std::condition_variable released;
 	std::thread::id owner;
@@ -127,7 +130,7 @@ struct Registry::Impl
 		return schema.getResult();
 	}
 
-	static var invoke(Tool& tool, const var& arguments, const Context& context)
+	var invoke(Tool& tool, const var& arguments, const Context& context, CallControl* control)
 	{
 		if (auto error = ValidatedJSON::Schema::checkJSON(arguments, "arguments"); !error.wasOk())
 			return result("Invalid arguments: " + error.getErrorMessage(), true);
@@ -138,6 +141,21 @@ struct Registry::Impl
 
 		if (context.shouldStop())
 			return stopped();
+
+		if (control != nullptr)
+		{
+			if (control->revision != 0 && control->revision != revision)
+				return result("Target changed since confirmation was requested", true);
+
+			if (control->validateOnly)
+			{
+				control->revision = revision;
+				return result("Validated", false, var(new DynamicObject()));
+			}
+			control->dispatched = true;
+		}
+		if (!tool.policy.readOnly)
+			++revision;
 
 		var output;
 		const auto status = tool.callback(context, input, output);
@@ -168,7 +186,7 @@ Registry::Registry() : impl(std::make_unique<Impl>()) {}
 Registry::~Registry() = default;
 
 Result Registry::add(const String& name, const String& description, const var& inputSchema,
-                     const var& outputSchema, Callback callback)
+                     const var& outputSchema, Callback callback, Policy policy)
 {
 	if (name.isEmpty() || name.length() > 128
 		|| !name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"))
@@ -180,6 +198,7 @@ Result Registry::add(const String& name, const String& description, const var& i
 	auto tool = std::make_unique<Impl::Tool>();
 	tool->name = name;
 	tool->callback = std::move(callback);
+	tool->policy = policy;
 	tool->descriptor.getDynamicObject()->setProperty("name", name);
 	tool->descriptor.getDynamicObject()->setProperty("description", description);
 	if (auto r = tool->define("inputSchema", inputSchema, tool->input); r.failed())
@@ -212,7 +231,14 @@ bool Registry::contains(const String& name) const
 	return impl->find(name) != nullptr;
 }
 
-var Registry::call(const String& name, const var& arguments, const Context& context)
+Policy Registry::policyFor(const String& name) const
+{
+	if (auto* tool = impl->find(name))
+		return tool->policy;
+	return {};
+}
+
+var Registry::call(const String& name, const var& arguments, const Context& context, CallControl* control)
 {
 	// The protocol handler uses contains() to report unknown names as JSON-RPC errors.
 	auto* tool = impl->find(name);
@@ -229,7 +255,7 @@ var Registry::call(const String& name, const var& arguments, const Context& cont
 
 	try
 	{
-		return Impl::invoke(*tool, arguments, context);
+		return impl->invoke(*tool, arguments, context, control);
 	}
 	catch (const ValidatedJSON::Error& error)
 	{

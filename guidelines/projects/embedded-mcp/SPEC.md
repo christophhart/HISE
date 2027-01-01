@@ -87,3 +87,15 @@ See [implementation references](PROPOSAL.md#implementation-references) for sourc
 - Project: Limit the embedded agent to one user prompt and one final result. Allow bounded internal inference and tool-call rounds instead of requiring a single inference request. Multi-turn user interaction belongs to external agents.
 
 - Project: Use two internal agent operations: do_inference calls the inference endpoint over HTTP, preferably with JUCE networking, and mcp_tool invokes the plugin's local MCP protocol handler.
+
+- M1a: Use an abstract InferenceClient with a production OpenAI-compatible implementation and a replay implementation compiled only for unit tests. Prefer inheritance over injected callbacks. Run the agent synchronously on the caller's thread with cancellation and optional progress listeners. Exercise the real MCP handler in tests.
+
+- M1a: Expose MCP descriptors as native model functions automatically, prefer structured results and route calls through MCP. Give embedded and external agents identical tool access and target-side permissions, including custom HiseScript tools and overrides. Exclude instance discovery and bind embedded calls internally to the local instance. No separate visibility registry.
+
+- M1a: Allow bounded read-only reasoning with multiple reads per inference, then at most one mutating operation per prompt. Gather information before submitting one batch of changes. No iterative refinement or retries after dispatching a write. Allow configurable deterministic completion or a final summarization inference with tools disabled.
+
+- M1a: Configure confirmation per tool rather than globally, with developer-defined UX and overridable defaults. Default to confirmation for preset loads, preset saves and custom mutations, but not reads, control highlighting or value changes. Mandatory authorization and consent still apply. Freeze the proposed operation without holding a worker or execution lock, revalidate on approval and execute only the approved operation. Rejection ends the request.
+
+- M1a: Use a playground-only provider configuration in ~/.hise/mcp_playground.json outside the repository instead of environment-only configuration. Support named providers, a default provider and CLI selection. Pass configuration to the inference client, omit authorization for empty keys and require no credentials or configuration for replay tests. Defer exported plugin provider and credential management to scripting API design.
+
+- M1a: Use local inference or OpenRouter with an inexpensive tool-calling model for live development through OpenAI-compatible Chat Completions. This replaces the initial plan to use a personal OpenAI account for hosted testing. Exclude subscription OAuth, Pi-Bolt credential reuse and Responses API integration from M1a.

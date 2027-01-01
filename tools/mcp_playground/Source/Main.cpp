@@ -4,6 +4,9 @@
 #if HISE_INCLUDE_MCP_SERVER
 #include "PlaygroundTools.h"
 #endif
+#if HISE_INCLUDE_EMBEDDED_AGENT
+#include "AgentPlayground.cpp"
+#endif
 
 namespace
 {
@@ -61,6 +64,13 @@ int main(int argc, char** argv)
 	std::cout << "mcp_playground: " << juce::SystemStats::getOperatingSystemName() << ", "
 	          << juce::SystemStats::getJUCEVersion() << ", HI_RUN_UNIT_TESTS=" << HI_RUN_UNIT_TESTS << std::endl;
 
+	std::cout << "Features: server=" << HISE_INCLUDE_MCP_SERVER
+	          << " agent=" << HISE_INCLUDE_EMBEDDED_AGENT << std::endl;
+#if HISE_INCLUDE_EMBEDDED_AGENT
+	if (argc > 1 && juce::String(argv[1]) != "--serve")
+		return runAgentPlayground(argc, argv);
+#endif
+
 #if HISE_INCLUDE_MCP_SERVER
 	hise::mcp::Server server;
 	if (auto r = registerPlaygroundTools(server.tools); r.failed())
@@ -112,7 +122,8 @@ int main(int argc, char** argv)
 		return 1;
 #endif
 #else
- #error Enable HISE_INCLUDE_MCP_SERVER in the playground project
+	if (argc > 1)
+		return 1;
 #endif
 
 	const bool validatorOk = checkSuite("JSON Validator tests");
@@ -131,7 +142,10 @@ int main(int argc, char** argv)
 	}
 #endif
 
-	const bool ok = validatorOk && schemaOk;
+	bool ok = validatorOk && schemaOk;
+#if HISE_INCLUDE_EMBEDDED_AGENT
+	ok = checkSuite("Embedded Agent tests") && ok;
+#endif
 	std::cout << (ok ? "PASS" : "FAIL") << std::endl;
 	return ok ? 0 : 1;
 }

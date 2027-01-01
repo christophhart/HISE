@@ -75,6 +75,14 @@
 #include "mcp/Server.cpp"
 #endif
 
+#if HISE_INCLUDE_EMBEDDED_AGENT
+#include "ai/Agent.cpp"
+#include "ai/OpenAIClient.cpp"
+#if HI_RUN_UNIT_TESTS
+#include "ai/AgentTests.cpp"
+#endif
+#endif
+
 #if HI_RUN_UNIT_TESTS
 #include "hi_tools/ValidatedSchemaTests.cpp"
 #include "hi_tools/FuzzySearcherTests.cpp"
