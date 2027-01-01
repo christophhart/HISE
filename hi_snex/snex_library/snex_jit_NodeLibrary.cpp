@@ -68,6 +68,9 @@ struct LibraryNodeBase
 				target = &parameter;
 			}
 
+			for (const auto& parameter : info->harnessParameters)
+				if (parameter.index == index) target = &parameter;
+
 			if (target == nullptr) return Result::fail("Invalid parameter index " + String(index));
 			auto id = st->id.getChildId("set" + target->name);
 			auto call = new Operations::FunctionCall(d->location, nullptr, { id, TypeInfo(Types::ID::Void) }, {});
@@ -217,7 +220,7 @@ private:
 	{
 		if (!nodeInfo->parameters.empty()) addIndexedSetter(st, nodeInfo);
 
-		for (const auto& parameter : nodeInfo->parameters)
+		auto addSetter = [&](const NativeNodeInfo::Parameter& parameter)
 		{
 			FunctionData f;
 			f.id = st->id.getChildId("set" + parameter.name);
@@ -227,7 +230,9 @@ private:
 				{ { "value", "New parameter value in the node's native range" } });
 			st->addJitCompiledMemberFunction(f);
 			st->injectMemberFunctionPointer(f, parameter.function);
-		}
+		};
+		for (const auto& parameter : nodeInfo->parameters) addSetter(parameter);
+		for (const auto& parameter : nodeInfo->harnessParameters) addSetter(parameter);
 	}
 
 	void addConstructorAndDestructor()
@@ -747,6 +752,154 @@ juce::Result RoutingNodeLibrary::registerTypes()
 		for (auto id : { CB::ProcessFunction, CB::ProcessFrameFunction })
 			forward(CB::getPrototype(&c, id, channels), false, true);
 	cable.flush();
+	return Result::ok();
+}
+
+namespace control_bridge
+{
+using Converter = scriptnode::conversion_logic::dynamic;
+using Range = scriptnode::control::multilogic::minmax2norm;
+using Fader = scriptnode::faders::linear;
+
+template <typename T> static StructType* create(const NamespacedIdentifier& id)
+{
+	auto st = new StructType(id);
+	st->setInternalProperty("UseMirLabels", true);
+	for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
+	{
+		FunctionData f;
+		f.id = id.getChildId(FunctionClass::getSpecialSymbol(id, symbol));
+		f.returnType = TypeInfo(Types::ID::Void);
+		auto construct = +[](void* p) { new (p) T(); };
+		auto destroy = +[](void* p) { static_cast<T*>(p)->~T(); };
+		LibraryNodeBase::install(st, f, symbol == FunctionClass::Constructor ? (void*)construct : (void*)destroy);
+	}
+	st->setSizeFromObjectSize(sizeof(T));
+	return st;
+}
+
+static void prepare(void* p, PrepareSpecs* ps)
+{
+	static_cast<Converter*>(p)->prepare(*ps);
+}
+
+static double convert(void* p, int mode, double input)
+{
+	auto& converter = *static_cast<Converter*>(p);
+	converter.currentMode = static_cast<Converter::Mode>(mode);
+	return converter.getValue(input);
+}
+
+static double scale(void* p, int inverse, double input, double minimum, double maximum,
+                    double skew, double step, double polarity)
+{
+	auto apply = [=](auto& logic)
+	{
+		logic.template setParameter<0>(input);
+		logic.template setParameter<1>(minimum);
+		logic.template setParameter<2>(maximum);
+		logic.template setParameter<3>(skew);
+		logic.template setParameter<4>(step);
+		logic.template setParameter<5>(polarity);
+		return logic.getValue();
+	};
+
+	// minmax uses the base implementation; minmax2norm hides both the setters and getValue().
+	auto& range = *static_cast<Range*>(p);
+	return inverse ? apply(range) : apply(static_cast<scriptnode::control::multilogic::range_parameters&>(range));
+}
+
+struct Pma
+{
+	// Construct once with the SNEX object: pma_unscaled registers node properties in its constructor.
+	scriptnode::control::multilogic::pma normalised;
+	scriptnode::control::multilogic::pma_unscaled unscaled;
+
+	static double apply(void* p, int raw, double input, double multiply, double add)
+	{
+		auto& state = *static_cast<Pma*>(p);
+		auto evaluate = [=](auto& logic)
+		{
+			logic.template setParameter<0>(input);
+			logic.template setParameter<1>(multiply);
+			logic.template setParameter<2>(add);
+			return logic.getValue();
+		};
+		return raw ? evaluate(state.unscaled) : evaluate(state.normalised);
+	}
+};
+
+static double gain(void* p, int index, int count, double input)
+{
+	if (!isPositiveAndBelow(index, count)) return 0.0;
+	auto& fader = *static_cast<Fader*>(p);
+	// Match the output slots dispatched by control::xfader::setValue().
+	switch (index)
+	{
+	case 0: return fader.getFadeValue<0>(count, input);
+	case 1: return fader.getFadeValue<1>(count, input);
+	case 2: return fader.getFadeValue<2>(count, input);
+	case 3: return fader.getFadeValue<3>(count, input);
+	case 4: return fader.getFadeValue<4>(count, input);
+	case 5: return fader.getFadeValue<5>(count, input);
+	case 6: return fader.getFadeValue<6>(count, input);
+	case 7: return fader.getFadeValue<7>(count, input);
+	case 8: return fader.getFadeValue<8>(count, input);
+	default: return 0.0;
+	}
+}
+} // namespace control_bridge
+
+juce::Result ControlNodeLibrary::registerTypes()
+{
+	namespace bridge = control_bridge;
+	auto ns = getLibraryNamespace();
+	auto converter = bridge::create<bridge::Converter>(ns.getChildId("converter_logic"));
+	auto prepare = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::PrepareFunction, numChannels);
+	LibraryNodeBase::install(converter, prepare, (void*)bridge::prepare);
+	FunctionData convert;
+	convert.id = NamespacedIdentifier("convert");
+	convert.returnType = TypeInfo(Types::ID::Double);
+	convert.addArgs("mode", TypeInfo(Types::ID::Integer));
+	convert.addArgs("input", TypeInfo(Types::ID::Double));
+	LibraryNodeBase::install(converter, convert, (void*)bridge::convert);
+	c.registerExternalComplexType(converter);
+
+	auto range = bridge::create<bridge::Range>(ns.getChildId("range_logic"));
+	FunctionData scale;
+	scale.id = NamespacedIdentifier("convert");
+	scale.returnType = TypeInfo(Types::ID::Double);
+	scale.addArgs("inverse", TypeInfo(Types::ID::Integer));
+	for (auto name : { "input", "min", "max", "skew", "step", "polarity" })
+		scale.addArgs(name, TypeInfo(Types::ID::Double));
+	LibraryNodeBase::install(range, scale, (void*)bridge::scale);
+	c.registerExternalComplexType(range);
+
+	auto pma = bridge::create<bridge::Pma>(ns.getChildId("pma_logic"));
+	FunctionData apply;
+	apply.id = NamespacedIdentifier("apply");
+	apply.returnType = TypeInfo(Types::ID::Double);
+	apply.addArgs("raw", TypeInfo(Types::ID::Integer));
+	for (auto name : { "input", "multiply", "add" })
+		apply.addArgs(name, TypeInfo(Types::ID::Double));
+	LibraryNodeBase::install(pma, apply, (void*)bridge::Pma::apply);
+	c.registerExternalComplexType(pma);
+
+	auto fader = bridge::create<bridge::Fader>(ns.getChildId("xfader_logic"));
+	FunctionData gain;
+	gain.id = NamespacedIdentifier("gain");
+	gain.returnType = TypeInfo(Types::ID::Double);
+	gain.addArgs("index", TypeInfo(Types::ID::Integer));
+	gain.addArgs("count", TypeInfo(Types::ID::Integer));
+	gain.addArgs("input", TypeInfo(Types::ID::Double));
+	LibraryNodeBase::install(fader, gain, (void*)bridge::gain);
+	c.registerExternalComplexType(fader);
+	return Result::ok();
+}
+
+juce::Result AnalyseNodeLibrary::registerTypes()
+{
+	SN_REGISTER_MONO_LIBRARY_NODE(analyse::cable_probe);
 	return Result::ok();
 }
 

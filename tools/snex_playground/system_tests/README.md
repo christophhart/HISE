@@ -1,7 +1,8 @@
 # Native-reference compiler system tests
 
 Run from the repository root with the usual playground launcher. These tests require the standalone
-playground with SNOB enabled. They do not use the CLI, DSL libraries or generated networks.
+playground with SNOB and graph preprocessing enabled. The library family uses in-memory project
+sources. The separate CLI deployment tests use temporary projects and fresh processes.
 
 ```text
 python tools/snex_playground/buildandtest.py --no-cdb --test:snex_system_tests
@@ -17,8 +18,8 @@ python tools/snex_playground/buildandtest.py --no-cdb --test:snex_system_tests -
 | Selection | Current cases | Contract |
 |---|---:|---|
 | Default or `smoke` | 9 | Seven scalar triggers plus outer chains and nested wrappers on reloaded SNOB O3 |
-| `standard` | 264 | 184 curated cases and 16 pairwise compositions on five backend configurations |
-| `exhaustive` | 1036 | All 268 curated cases and 96 generated sources on eight configurations |
+| `standard` | 289 | 209 curated cases and 16 pairwise compositions on five backend configurations |
+| `exhaustive` | 1076 | All 308 curated cases and 96 generated sources on eight configurations |
 | `stress` | 96 | Only the 12 deeper compositions on eight configurations, separate from exhaustive |
 
 A family, `family/fixture` or `family/fixture/config` searches the entire matrix, not just smoke.
@@ -48,6 +49,18 @@ The final baseline also covers nested spans, `dyn` rebinding, wrapped indices, c
 semantics, sibling instances, conditional mutation, loop exits and filter parameter changes. Replay
 `--solo:dsp/stereo-ring/interpreter` for dependent local construction and `--solo:control/branch-state/mir-o3`
 for the nested self-assignment regression. Both have independent expected sequences.
+
+Run `--solo:libraries` for five cases on eight configurations. `version-isolation` links a pin and
+latest with matching private names. `template-specialization` exercises two specializations and a
+repeated placement. `instance-reuse` instantiates a second MIR object from the first and interleaves
+stateful calls and resets, distinct from the `shared` interpreter/MIR configuration. `wrapped-composition`
+replays the local nested-wrapper oracle with an imported node. `graph-equivalence` checks imported
+and local DSL trees, drives native mul/add nodes with the lowered parameters, and compares samples
+with handwritten SNEX and a formula. This is not a general graph-to-SNEX exporter or live HISE render.
+
+For deployment, run `python -B -m unittest test_project_nodes.ProjectNodes.test_library_voices` from
+`tools/snex_compiler` after a Debug compiler build. It checks project discovery, removes library and
+consumer sources, then processes the published mono and poly artifacts in separate CLI processes.
 
 Use smoke during normal development, standard for compiler changes and exhaustive before major
 integrations. Grow the baseline in response to defects and new language interactions, not to meet a

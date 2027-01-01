@@ -15,6 +15,10 @@ struct NetworkWriter : public PassBase
 	{
 		if (!sourceMap || !p || p->literalRange.isEmpty()) return;
 		const int start = p->literalRange.getStart();
+
+		if (start >= input->source.length())
+			return;
+
 		auto location = input->locationAt(start);
 		const auto literal = input->source.substring(start, p->literalRange.getEnd());
 		// Never edit expanded macros, symbolic choices, or comments within a signed literal.
@@ -284,7 +288,7 @@ private:
 				}
 				node.addChild(switches, -1, nullptr);
 			}
-			else
+			else if (!e.outputs.front().empty()) // A detached terminal observation leaves no production cable.
 			{
 				ValueTree targets(PropertyIds::ModulationTargets);
 				writeTargets(targets, e.outputs.front());

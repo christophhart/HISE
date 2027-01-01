@@ -46,6 +46,14 @@ struct Diagnostics
 		UriLocation baseLocation;
 		int numChannels = 2;
 		bool singleNetwork = false;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		SourceLibraries::Provider::Ptr sourceLibraries;
+#endif
+		// Diagnostics are mapped on output. Tree offsets must still index code.
+		std::vector<hise::UriLocation> sourceLines;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		String libraryOwner; // Selected .snexlib release for this editor document only.
+#endif
 	};
 
 	struct Report: public ReferenceCountedObject
@@ -87,6 +95,11 @@ struct Diagnostics
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		using Graph = scriptnode::dsl::Compiler;
 		std::vector<Graph::Model> graphs;
+		StringArray libraryOwners; // Ambiguous direct opens must not silently pick a release.
+		bool hasLibraryIncludes = false;
+		std::vector<Range<int>> testRanges;
+		/** Authored run and probe help, in original document coordinates. */
+		std::pair<Range<int>, String> testHelpAt(int offset) const;
 		ValueTree network;
 		Graph::Definitions interfaces, embeddedNodes;
 		std::map<String, StringArray> parameterEnums;

@@ -15,9 +15,11 @@
 - After `snex#R`, reassess the catalogue and exporter against [M4.1 research](../snex-network-to-snob/reference/m4-1-research.md). Reuse A and C2, not a second registry. This targeted consumer does not require the C5 bulk migration.
 - Supply qualified property resolution for `container.chain`, `wrap.fix`, `core.gain`, `math.tanh`, `core.peak`, `control.xfader` and `math.table`. Fill missing facts, including Table slot declaration and target-specific argument order. Distinguish graph declarations from executable bindings. M4.1 owns SNEX execution, generation of new connections and deployment proof.
 - Review the query boundary before implementation. Preserve existing DLL behavior; discuss any unguarded exporter change first. No wholesale legacy registry or third-party DLL replacement here.
+- **L5.2 cleanup owned here:** [snex-dsl-libraries L5.2](../snex-dsl-libraries/SPEC.md#l52-dsl-cable-test-decisions) may proceed before C4.1. In `snex_jit_ValueTreeBuilder.cpp`, replace its temporary `isJitControl` factory whitelist, adjacent JIT eligibility and parameter/mode checks, and cable scaling decisions based on path strings or `CustomNodeProperties` with qualified catalogue queries. Include `container.offline`, `analyse.cable_probe`, arithmetic, expressions, converters, ranges, scaling adapters and linear xfader. Keep actual code emission in the generator. Record executable binding and supported mode capabilities separately from graph visibility and `canAutoPlace()`; reject unknown or unbound cases.
 
 ### Acceptance
 
+- Replay L5.2 cable fixtures before and after migration. Verify identical wiring and values for raw and scaled connections, probe taps and indexed fan-out, and continued rejection of unsupported bindings. Do not retain a parallel factory whitelist.
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
 ## C6 - Project node catalogue and shared language metadata

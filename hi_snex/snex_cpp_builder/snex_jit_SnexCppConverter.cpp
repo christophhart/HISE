@@ -184,6 +184,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 		if (s.code.contains("#parameters") || s.code.contains("#graph"))
 		{
+			s.sourceLines = cd.sourceLines;
 			Preprocessor scan(s.code);
 			scan.setCurrentFileName(cd.getUri());
 			scan.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
@@ -226,6 +227,7 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	auto callableClasses = gs.addRuntimeCallables(runtimeCallables);
 	Compiler c(gs);
 	c.setContext(cd.context, snexExclusive);
+	c.setLinkedNamespaces(cd.linkedNamespaces);
 	c.setUriErrorLogger(this, getBaseLocation());
 	c.setUseInterpreter(false);
 
@@ -243,7 +245,13 @@ std::pair<UriError, MemoryBlock> SnexCppConverter::createSnob()
 	}
 
 	c.getNamespaceHandler().parameterEnums = std::move(enums);
-	auto obj = c.compilePreprocessedCode(specialized);
+	UriLocationBuilder::Ptr locations;
+	if (!cd.sourceLines.empty())
+	{
+		locations = new UriLocationBuilder(specialized, specialized);
+		locations->sourceLines = cd.sourceLines;
+	}
+	auto obj = c.compilePreprocessedCode(specialized, locations);
 
 	if (!c.getCompileResult().wasOk())
 	{

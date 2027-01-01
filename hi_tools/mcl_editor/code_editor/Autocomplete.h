@@ -125,6 +125,8 @@ public:
 		String tokenContent;
 	
 		UriLocation location;
+		/** Optional owning document when the same declaration is included by multiple sources. */
+		String declarationContext;
 
 		/** The base colour for displaying the entry. */
 		Colour c = Colours::white;

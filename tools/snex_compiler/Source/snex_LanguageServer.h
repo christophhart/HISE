@@ -42,6 +42,10 @@ private:
 	ProtocolTransport transport;
 	State state = State::initial;
 	LspDocument::CompletionSession completionSession;
+	bool inProject(const std::string& uri) const;
+	void refreshLibraries();
+	juce::File projectRoot;
+	jit::SourceLibraries::Provider::Ptr libraries;
 	std::map<std::string, std::unique_ptr<LspDocument>> documents;
 	std::mutex queueLock;
 	std::condition_variable changed;

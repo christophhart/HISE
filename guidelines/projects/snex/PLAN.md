@@ -93,5 +93,5 @@ This is an ongoing integration responsibility, not a new milestone or a transfer
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
-- [ ] Libraries - Verify project-local DSL and SNEX library reuse
-  Proxy: true
+- [ ] Libraries - Verify project-local DSL and SNEX library reuse and publish examples
+  Interview: pending

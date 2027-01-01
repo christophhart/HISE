@@ -317,7 +317,8 @@ private:
     Only the fixed, two-channel default database is cached, never macros or contextual symbols. */
 void addCompletionProviders(TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
                             std::function<String()> getSource, TokenCollection::List* builtinCache = nullptr,
-                            const jit::Diagnostics::Report* snapshot = nullptr);
+                            const jit::Diagnostics::Report* snapshot = nullptr,
+                            std::function<jit::Diagnostics::Report::Ptr()> getReport = {});
 
 #if !HISE_NO_GUI_TOOLS
 struct SnexLanguageManager : public mcl::LanguageManager,
@@ -415,10 +416,29 @@ struct SnexLanguageManager : public mcl::LanguageManager,
 		}
 	}
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	// A document-local snapshot, separate from console logs and compilation diagnostics.
+	std::unique_ptr<hise::UriErrorLogger> probeLog;
+#endif
+
 	bool getInplaceDebugValues(InplaceDebugValue::List& values) const override
 	{
 		values.addArray(debugValues);
-		return !debugValues.isEmpty();
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (probeLog)
+		{
+			for (const auto& entry : probeLog->getErrorList(hise::UriError::Log))
+			{
+				const auto& e = entry.first;
+				if (e.uri != baseLocation.uri || e.line < 1 || e.line > doc.getNumLines()) continue;
+				auto value = new InplaceDebugValue();
+				value->value = e.errorMessage;
+				value->location = CodeDocument::Position(doc, e.line - 1, doc.getLine(e.line - 1).length());
+				values.add(value);
+			}
+		}
+#endif
+		return !values.isEmpty();
 	}
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR

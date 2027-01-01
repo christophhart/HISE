@@ -44,6 +44,382 @@ struct GraphFoundationTests : public FilterableUnitTest
 
 	void runTest() override
 	{
+		if (shouldRunTest("Cable probes"))
+		{
+			/** Setup: Named sweeps and a source-mapped, disposable cable network.
+			 *  Scenario: Compile probes in test and production contexts, then try invalid sweeps.
+			 *  Expected: Independent probe records, no production changes and located errors.
+			 */
+			using Graph = scriptnode::dsl::Compiler;
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			Graph::Input input;
+			input.graphId = "ProbeGraph";
+			input.compileCableTests = true;
+			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
+			               "using Inverter = { 1.0 - input };\n"
+			               "/** Check gain. */\n"
+			               "run normal[sampleRate:44100] => Inverter => ? => {1.0, 0.5, 0.0} ~0.01?;";
+			auto result = Graph::compile(input, catalogue);
+			for (const auto& issue : result.errors) expect(false, issue.errorMessage);
+			expectEquals((int)result.cableTests.size(), 1);
+			if (!result.cableTests.empty())
+			{
+				const auto& test = result.cableTests.front();
+				expectEquals(test.sampleRate, 44100.0);
+				expectEquals(test.description, String("Check gain."));
+				expectEquals((int)test.probes.size(), 2);
+				if (test.probes.size() == 2)
+				{
+					expect(test.probes.front().expected.empty());
+					expectEquals((int)test.probes.back().expected.size(), 3);
+					expectEquals(test.probes.back().tolerance, 0.01);
+					expectEquals(test.probes.back().location.charIndex, input.source.lastIndexOfChar('?'));
+				}
+				expect(test.network.toXmlString().contains("analyse.cable_probe"));
+			}
+			input.source = "const sweep normal {0.0, 0.5, 1.0};\n"
+			               "const sweep inv {1.0, 0.5, 0.0};\n"
+			               "/** Linear crossfade. */\nusing Fade = control.xfader[Mode:Linear];\n"
+			               "run normal => Fade => (/** Dry. */ inv? | /** Wet. */ normal?);\n"
+			               "run 0.5 => { 1.0 - input } => 0.5? => { $gain -> $db } => -6.02 ~0.01?;\n"
+			               "run 500 <=> { 30 .. 18000 $hz -> $ms } => 2?;";
+			auto binding = Graph::bind(input, {}, catalogue, true);
+			auto library = Graph::expand(input, catalogue, std::move(binding), {}, false);
+			for (const auto& issue : library.errors) expect(false, issue.errorMessage);
+			expectEquals((int)library.cableTests.size(), 3);
+			if (library.cableTests.size() == 3)
+			{
+				const auto& fade = library.cableTests.front();
+				expectEquals(fade.description, String("Linear crossfade."));
+				expectEquals((int)fade.probes.size(), 2);
+				if (fade.probes.size() == 2)
+				{
+					expectEquals(fade.probes[0].label, String("Dry."));
+					expectEquals(fade.probes[1].label, String("Wet."));
+					expectEquals(fade.probes[1].tolerance, 0.001);
+				}
+				expectEquals((int)library.cableTests[1].probes.size(), 2);
+				expect(library.cableTests[1].network.toXmlString().contains("control.converter"));
+			}
+			for (auto source : { "run {} => ?;", "run {1, 2} => {1}?;", "run 1 => 1 ~-1?;" })
+			{
+				input.source = source;
+				expect(!Graph::compile(input, catalogue).errors.isEmpty());
+			}
+			input.compileCableTests = false;
+			input.source = "export { Graph:math.mul[@m]; Parameters:{ Mix => { *= 0.5 } => ? => @m; }; };";
+			auto stripped = Graph::compile(input, catalogue);
+			input.enableCableProbes = true;
+			auto debug = Graph::compile(input, catalogue);
+			for (const auto& issue : debug.errors) expect(false, issue.errorMessage);
+			expectEquals((int)debug.probes.size(), 1);
+			input.enableCableProbes = false;
+			input.source = input.source.replace("? => ", "");
+			auto plain = Graph::compile(input, catalogue);
+			expect(plain.network.isValid() && plain.network.isEquivalentTo(stripped.network));
+		}
+
+		if (shouldRunTest("Library expansion"))
+			testLibraryExpansion(*this);
+
+		if (shouldRunTest("Library composition"))
+			testLibraryComposition(*this);
+
+		if (shouldRunTest("Library name binding"))
+			testLibraryBinding(*this);
+
+		if (shouldRunTest("Library block extraction"))
+			testLibraryBlocks(*this);
+
+		if (shouldRunTest("Source library provider"))
+		{
+			/** Setup: Two diagnostic requests with the same library ID and no project on disk.
+			 *  Scenario: Copy a request, then replace the original provider with another project's files.
+			 *  Expected: Copies share one snapshot, other projects and standalone requests are isolated.
+			 */
+			Diagnostics::Source source;
+			expect(source.sourceLibraries == nullptr);
+			source.sourceLibraries = new SourceLibraries::Provider("P", { { "tone.snexlib", "first" } });
+			auto nested = source;
+			auto first = source.sourceLibraries->getOrCreate();
+			source.sourceLibraries = new SourceLibraries::Provider("Q", { { "tone.snexlib", "second" } });
+			auto second = source.sourceLibraries->getOrCreate();
+			expect(first != nullptr && second != nullptr && first != second);
+			expect(nested.sourceLibraries->getOrCreate() == first);
+			nested.sourceLibraries = nullptr;
+			source.sourceLibraries = nullptr;
+
+			// The retained snapshots must outlive both provider states.
+			if (first && second)
+			{
+				expectEquals(first->getReferenceCount(), 1);
+				expectEquals(second->getReferenceCount(), 1);
+				SourceLibraries::Dependencies deps;
+				auto target = first->select(deps, {}, "tone");
+				expect(first->read(target) && *first->read(target) == "first");
+				expect(second->read(target) && *second->read(target) == "second");
+				expect(first->isStale(deps, *second));
+			}
+		}
+
+		if (shouldRunTest("Library F5 result classification"))
+		{
+			/** Setup: A standalone author entry with no consumer.
+			 *  Scenario: Validate, introduce a compilation error, fail assertions, then repair and retry.
+			 *  Expected: Only compilation errors request root failure. Assertions carry authored locations.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "tone.snexlib";
+			auto run = [&](const String& code)
+			{
+				source.code = code;
+				source.sourceLibraries = new SourceLibraries::Provider("Project", { { source.baseLocation.uri, code } });
+				return snex::jit::runLibraryTests(source);
+			};
+			auto valid = run("#lib\nusing Drive = math.tanh; export Drive;\n#endlib\n");
+			expect(valid.error.wasOk() && valid.summary.contains("0/0"), valid.error.errorMessage);
+			auto broken = run("int n = missing;\n#lib\n#endlib\n");
+			expect(broken.error.failed() && !broken.assertionFailed);
+			expectEquals(broken.error.uri, source.baseLocation.uri);
+			auto observation = run("#lib\nrun 0.0 => { 1.0 - input } => ?;\n#endlib\n");
+			expect(observation.error.wasOk() && !observation.assertionFailed && observation.summary.contains("0/0"));
+			expect(!observation.issues.isEmpty() && observation.issues.getFirst().errorMessage.contains("probe 1"));
+			auto cable = run("#lib\nrun 0.0 => { 1.0 - input } => 0.0?;\n#endlib\n");
+			expect(cable.error.failed() && cable.assertionFailed, cable.error.errorMessage);
+			expectEquals(cable.error.line, 2);
+#if SNEX_INTERPRETER_BACKEND
+			const String suite = "#test\nenum unit_tests {\n/** Counter check. */\nfirst };\n"
+			                     "void check() { Console.expect(0, unit_tests::first); }\n#endtest\n"
+			                     "#lib\n/** Check state. */\nrun check();\nrun 0.0 => { 1.0 - input } => 1.0?;\n#endlib\n";
+			auto failed = run(suite);
+			expect(failed.assertionFailed && failed.issues.size() == 1, failed.error.errorMessage);
+			expect(failed.error.errorMessage.contains("Check state.") && failed.error.errorMessage.contains("Counter check."));
+			expectEquals(failed.error.line, 5);
+			auto repaired = run(suite.replace("expect(0", "expect(1"));
+			expect(repaired.error.wasOk() && repaired.summary.contains("2/2"), repaired.error.errorMessage);
+#endif
+		}
+
+		if (shouldRunTest("Library test documentation"))
+		{
+			/** Setup: Method, directive, single transform and bare observation labels in an editor buffer.
+			 *  Scenario: Ask for help without compiling tests or constructing a network.
+			 *  Expected: Directive wins over method, transform wins over expression, probes are distinct.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "tone.snexlib";
+			source.code = "#test\n/** Method help. */\nvoid check() {}\nvoid plain() {}\n#endtest\n"
+			              "#lib\n/** Transform help. */\nusing Flip = { 1.0 - input };\n"
+			              "run check();\n/** Directive help. */\nrun check();\nrun plain();\n"
+			              "run 0.0 => Flip => ? => ?;\n#endlib\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", { { source.baseLocation.uri, source.code } });
+			auto report = Diagnostics::createReport(source);
+			auto help = [&](int pos) { return report->testHelpAt(pos).second; };
+			expectEquals(help(source.code.indexOf("run check")), String("Method help."));
+			expectEquals(help(source.code.lastIndexOf("run check") + 5), String("Directive help."));
+			expectEquals(help(source.code.indexOf("run plain")), String("plain()"));
+			expectEquals(help(source.code.indexOf("run 0")), String("Transform help."));
+			expectEquals(help(source.code.indexOfChar('?')), String("Transform help.: ? (probe 1)"));
+			expectEquals(help(source.code.lastIndexOfChar('?')), String("Transform help.: ? (probe 2)"));
+		}
+
+		if (shouldRunTest("Resolved dependencies survive failed parses"))
+		{
+			/** Setup: A real project with a graph import, a transitive release and a private include.
+			 *  Scenario: Break then repair the deepest dependency without changing the release or graph.
+			 *  Expected: Registration precedes parsing, never includes unrelated files and works on retry.
+			 */
+			TemporaryFile temp;
+			const auto root = temp.getFile();
+			const auto dir = root.getChildFile("DspNetworks/Libraries");
+			expect(dir.createDirectory().wasOk());
+			const auto entry = dir.getChildFile("analog.snexlib");
+			const auto child = dir.getChildFile("stage.1.0.0.snexlib");
+			const auto helper = dir.getChildFile("Helper.snex");
+			expect(entry.replaceWithText("#lib\nimport stage; export stage::Drive;\n#endlib\n"));
+			expect(child.replaceWithText("#include \"Helper.snex\"\n#lib\nusing Drive = math.tanh; export Drive;\n#endlib\n"));
+			expect(dir.getChildFile("unused.snexlib").replaceWithText("#lib\n#endlib\n"));
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			for (bool broken : { false, true, false })
+			{
+				expect(helper.replaceWithText(broken ? "#include \"Missing.snex\"\n" : "struct Helper { int n = 1; };\n"));
+				Array<File> watched;
+				SourceLibraries::Provider::Ptr provider = new SourceLibraries::Provider(root,
+					[&](const File& file) { watched.addIfNotAlreadyThere(file); });
+				provider->getOrCreate()->getPublicIds();
+				expect(watched.isEmpty());
+				scriptnode::dsl::Compiler::Input input;
+				input.graphId = "Consumer";
+				input.source = "import analog; export analog::Drive;";
+				auto result = SourceLibraries::processGraph(provider, input, catalogue, false);
+				expect(result.errors.isEmpty() != broken);
+				expect(watched.size() == 3 && watched.contains(entry) && watched.contains(child) && watched.contains(helper));
+			}
+			expect(root.deleteRecursively());
+		}
+
+		if (shouldRunTest("Private library editor context"))
+		{
+			/** Setup: Two releases share a nested implementation. A third has an inactive include.
+			 *  Scenario: Open directly, then navigate from a chosen release and edit the private buffer.
+			 *  Expected: Direct open has two choices. The selected owner and unsaved code stay request-local.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "pkg/private.snex";
+			source.code = "int edited = 1;";
+			const String entry = "#include \"nested.snex\"\n#lib\n#endlib\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", {
+				{ "pkg/pkg.1.0.0.snexlib", entry }, { "pkg/pkg.2.0.0.snexlib", entry },
+				{ "pkg/unused.snexlib", "#if 0\n#include \"private.snex\"\n#endif\n#lib\n#endlib\n" },
+				{ "pkg/nested.snex", "#include \"private.snex\"\n" }, { "pkg/private.snex", "int saved = 0;" }
+			});
+			auto direct = Diagnostics::createReport(source);
+			expectEquals(direct->libraryOwners.size(), 2);
+			expect(direct->source.libraryOwner.isEmpty());
+			source.libraryOwner = "pkg/pkg.1.0.0.snexlib";
+			auto selected = Diagnostics::createReport(source);
+			expectEquals(selected->source.libraryOwner, source.libraryOwner);
+			expect(selected->libraryOwners.isEmpty());
+			auto original = source.sourceLibraries->getOrCreate();
+			auto current = selected->source.sourceLibraries->getOrCreate();
+			auto file = original->libraryRoot(source.baseLocation.uri);
+			expect(current->read(file) && *current->read(file) == source.code);
+			expect(original->read(file) && *original->read(file) == "int saved = 0;");
+			expect(original->resolvePath("../private.snex").isEmpty());
+		}
+
+		if (shouldRunTest("Native library declaration origins"))
+		{
+			/** Setup: The selected release exports a native namespace with a private include.
+			 *  Scenario: Look up a namespace and a member after linking the handwritten consumer.
+			 *  Expected: The declaration tree still indexes the composed buffer, but both tokens map back.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "Consumer.snex";
+			source.code = "#include <types>\nutil::Value value;\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", {
+				{ "types.2.0.0.snexlib", "// release\nnamespace util {\n#include \"Value.snex\"\n}\n"
+				                            "#lib\nexport namespace util;\n#endlib\n" },
+				{ "Value.snex", "struct Value {\n int number = 1;\n};\n" }
+			});
+			auto result = SourceLibraries::prepareHandwritten(source.sourceLibraries, source.code,
+				source.baseLocation, {}, nullptr, false, &source.sourceLines);
+			expect(result.wasOk(), result.errorMessage);
+			Preprocessor pp(source.code);
+			String processed;
+			auto report = Diagnostics::prepare(source, pp, processed);
+			expect(report->rootScope != nullptr);
+			if (!report->rootScope) return;
+			int found = 0;
+			report->rootScope->forEach([&](const hise::UriLocationTree& item)
+			{
+				if (item.id == Identifier("util") || item.id == Identifier("number"))
+				{
+					auto location = item.getTokenLocation();
+					UriLocationBuilder::mapSourceLine(location, report->source.sourceLines);
+					expectEquals(location.uri, String(item.id == Identifier("util") ? "types.2.0.0.snexlib" : "Value.snex"));
+					expectEquals(location.line, 2);
+					++found;
+				}
+				return false;
+			});
+			expectEquals(found, 2);
+		}
+
+		if (shouldRunTest("Source library discovery"))
+		{
+			/** Setup: Two versions, a private sibling, nested includes and invalid unrelated packages.
+			 *  Scenario: Resolve opaque source text and replay lookups against edited snapshots.
+			 *  Expected: Exact scope and tuple selection, isolated failures and transitive invalidation.
+			 */
+			using View = SourceLibraries;
+			View::Files files {
+				{ "analog/analog.snexlib", "entry" }, { "analog/filters.1.0.0.snexlib", "private" },
+				{ "analog/v1/N1.snex", "wrapped" }, { "analog/N2.snex", "helper" },
+				{ "mod.1.9.9.snexlib", "old" }, { "mod.1.10.0.snexlib", "new" },
+				{ "delay.1.5.snexlib", "bad" }, { "delay.1.0.0.snexlib", "valid" },
+				{ "A.snexlib", "" }, { "a.snexlib", "" }, { "mix.snexlib", "" },
+				{ "mix.0.0.0.snexlib", "" }, { "dup.1.0.0.snexlib", "" }, { "dup/dup.01.0.0.snexlib", "" }
+			};
+			View view("P", files);
+			View::Dependencies deps, bare, pinned, missing, other;
+			auto entry = view.select(deps, {}, "analog");
+			expectEquals(entry.path, String("analog/analog.snexlib"));
+			expect(entry.version.isEmpty());
+			expect(view.select(other, {}, "Analog").error.isNotEmpty());
+			expect(view.select(other, {}, "filters").error.isNotEmpty());
+			expectEquals(view.select(deps, entry.path, "filters").version, String("1.0.0"));
+			auto node = view.include(deps, entry.path, "./v1/N1.snex");
+			auto helper = view.include(deps, node.path, "../N2.snex");
+			expect(view.read(helper) != nullptr && *view.read(helper) == "helper");
+			expect(view.include(other, entry.path, "../../N2.snex").error.isNotEmpty());
+			expect(view.include(other, entry.path, "n2.snex").error.isNotEmpty());
+			expectEquals(view.select(bare, {}, "mod").version, String("1.10.0"));
+			expectEquals(view.select(pinned, {}, "mod", "1.9.9").version, String("1.9.9"));
+			expect(view.select(other, {}, "mod", "1.9").error.contains("1.5.0"));
+			expect(view.select(other, {}, "mod", "1.9.9.").error.isNotEmpty());
+			expect(view.select(missing, {}, "mod", "2.0.0").error.isNotEmpty());
+			expect(view.select(other, {}, "delay").error.contains("filename"));
+			expect(view.select(other, {}, "mix", "0.0.0").error.contains("Mixed"));
+			expect(view.select(other, {}, "dup").error.contains("Duplicate"));
+			expect(view.select(other, {}, "a").error.contains("Case collision"));
+			expect(view.select(other, {}, "A").error.contains("Case collision"));
+			expect(!view.isStale(deps, View("P", files)));
+			expect(view.isStale(deps, View("Q", files)));
+			files["mod.2.0.0.snexlib"] = "added";
+			View added("P", files);
+			expect(view.isStale(bare, added) && view.isStale(missing, added));
+			expect(!view.isStale(pinned, added) && !view.isStale(deps, added));
+			files["analog/N2.snex"] = "edited";
+			files["mod.1.9.9.snexlib"] = "NEW";
+			View edited("P", files);
+			expect(view.isStale(deps, edited) && view.isStale(pinned, edited));
+			files["filters.2.0.0.snexlib"] = "public";
+			View shadow("P", files);
+			expect(shadow.select(other, entry.path, "filters", "2.0.0").error.isNotEmpty());
+
+			/** Setup: A temporary project with a single-file entry and a private implementation.
+			 *  Scenario: Relocate it, switch to directory layout and replace source in place.
+			 *  Expected: Stable import identity, no linked entries and fresh source text.
+			 */
+			TemporaryFile temp;
+			const auto root = temp.getFile();
+			const auto lib = root.getChildFile("P/DspNetworks/Libraries");
+			const auto moved = root.getChildFile("Q");
+			expect(lib.createDirectory().wasOk());
+			auto file = lib.getChildFile("analog.snexlib");
+			expect(file.replaceWithText("entry"));
+			View::Provider::Ptr provider = new View::Provider(moved);
+			auto inherited = provider;
+			expect(root.getChildFile("P").copyDirectoryTo(moved));
+			const auto& disk = *inherited->getOrCreate();
+			expect(provider->getOrCreate() == &disk);
+			View::Dependencies saved;
+			auto single = disk.select(saved, {}, "analog");
+			expectEquals(single.id, entry.id);
+			expectEquals(single.path, String("analog.snexlib"));
+			expect(disk.read(single) != nullptr && *disk.read(single) == "entry");
+			expect(moved.getChildFile("DspNetworks/Libraries/analog.snexlib").replaceWithText("other"));
+			expect(disk.isStale(saved, View(moved)));
+			expect(lib.getChildFile("analog").createDirectory().wasOk());
+			expect(file.moveFileTo(lib.getChildFile(entry.path)));
+#if JUCE_MAC || JUCE_LINUX
+			expect(lib.createSymbolicLink(lib.getChildFile("loop"), false));
+			auto link = lib.getChildFile("analog.1.0.0.snexlib");
+			expect(lib.getChildFile(entry.path).createSymbolicLink(link, false));
+#endif
+			View folder(root.getChildFile("P"));
+			expectEquals(folder.select(other, {}, "analog").path, entry.path);
+#if JUCE_MAC || JUCE_LINUX
+			expect(folder.getIssues().joinIntoString(" ").contains("Skipped symbolic link"));
+			expect(lib.getChildFile("loop").deleteFile());
+			expect(link.deleteFile());
+#endif
+			expect(root.deleteRecursively());
+		}
+
 #if !HISE_NO_GUI_TOOLS
 		if (shouldRunTest("Embedded graph completion"))
 		{
@@ -602,6 +978,99 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			expect(metadata.parameters.size() == 1 && metadata.parameters.front().getId() == "Level");
 			expectEquals(metadata.parameterUnits.joinIntoString(","), String("gain"));
 			expectEquals(metadata.parameterEnums["Trimmer"].joinIntoString(","), String("Level"));
+
+			/** Setup: A pinned node using its release's native namespace and an implicit parameter block.
+			 *  Scenario: Compile one graph-local factory and load it twice with different parameter values.
+			 *  Expected: Repeated placements share code but not parameter state or DSP objects.
+			 */
+			const auto impl = source.code.substring(source.code.indexOf("struct Helper"))
+				.replace("#parameters <Trimmer>", "#parameters");
+			SourceLibraries::Files files {
+				{ "trim.1.0.0.snexlib", "namespace controls { struct Gain { float level = 1.0f; }; }\n"
+				  "#include \"src/entry.snex\"\n#lib\nexport namespace controls; "
+				  "import Trimmer; export Trimmer as Level;\n#endlib\n" },
+				{ "trim.2.0.0.snexlib", "namespace controls { struct Changed {}; }\n"
+				  "#lib\nexport namespace controls;\n#endlib\n" },
+				{ "src/entry.snex", "#if 0\n#include \"absent.snex\"\n#endif\n#include \"Trimmer.snex\"\n" },
+				{ "src/Trimmer.snex", impl.replace("Helper gain;", "controls::Gain gain;") }
+			};
+			SourceLibraries::Provider::Ptr libraries = new SourceLibraries::Provider("Project", files);
+			Graph::Input imported;
+			imported.graphId = "Consumer";
+			imported.source = "import trim:1.0.0; export trim::Level[Level:0.25] -> trim::Level[Level:0.75];";
+			auto snapshotView = libraries->getOrCreate();
+			auto composition = snapshotView->bind(imported, catalogue);
+			expect(composition.dependencies.edges.size() == 3);
+			files["src/Trimmer.snex"] << "// replacement\n";
+			expect(snapshotView->isStale(composition.dependencies, SourceLibraries("Project", files)));
+			auto linked = SourceLibraries::processGraph(libraries, imported, catalogue, false);
+
+			for (const auto& issue : linked.errors)
+				expect(false, issue.errorMessage);
+
+			expect(linked.network.isValid() && linked.model.wrappedSources.size() == 1);
+			int references = 0;
+			for (const auto& use : linked.model.libraryUses)
+			{
+				if (!use.target || use.target->wrappedId.isEmpty()) continue;
+				++references;
+				expectEquals(use.target->location.uri, String("src/Trimmer.snex"));
+				expectEquals(impl.substring(use.target->declaration.getStart(), use.target->declaration.getEnd()),
+				             String("Trimmer"));
+			}
+			expectEquals(references, 2);
+
+			for (const auto& item : linked.model.wrappedSources)
+			{
+				auto data = cd.withInstanceId(item.first);
+				const auto& node = linked.model.imports.at(item.first);
+				auto origins = linked.model.wrappedSourceLines.find(item.first);
+				expect(origins != linked.model.wrappedSourceLines.end());
+				if (origins == linked.model.wrappedSourceLines.end()) return;
+				data.sourceLines = origins->second;
+
+				/** Setup: A renamed implementation from a nested include after a pinned namespace.
+				 *  Scenario: Introduce an unresolved name inside the process callback.
+				 *  Expected: The converter reports the original private file and line.
+				 */
+				const String statement = "float multiplier = gain.level;";
+				auto broken = item.second.replace(statement, "float multiplier = missing;");
+				auto failure = cppgen::SnexCppConverter::createGraphSnob(data, broken, node).first;
+				expect(failure.failed() && failure.uri == "src/Trimmer.snex", failure.toMessageWithLocation());
+				expectEquals(failure.line, impl.upToFirstOccurrenceOf(statement, false, false)
+				                               .retainCharacters("\n").length() + 1);
+				auto artifact = cppgen::SnexCppConverter::createGraphSnob(data, item.second, node);
+				expect(artifact.first.wasOk(), artifact.first.toMessageWithLocation());
+
+				if (!artifact.first.wasOk())
+					return;
+
+				data.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
+				SnexCallableObjectBase::Ptr instances[2];
+				scriptnode::SnexCallableObjectNode wrappers[2];
+
+				for (int i = 0; i < 2; ++i)
+				{
+					instances[i] = new snob::CallableObject(data, artifact.second);
+					instances[i]->finaliseRuntimeCallables();
+					wrappers[i].setObject(instances[i].get());
+					scriptnode::ParameterDataList list;
+					wrappers[i].createParameters(list);
+					expect(list.size() == 1);
+
+					if (list.size() != 1)
+						return;
+
+					list[0].callback.call(i == 0 ? 0.25 : 0.75);
+				}
+
+				for (int i = 0; i < 2; ++i)
+				{
+					span<float, 1> frame = { 1.0f };
+					wrappers[i].processFrame(frame);
+					expectWithinAbsoluteError(frame[0], i == 0 ? 0.25f : 0.75f, 0.0001f);
+				}
+			}
 			cd.context = SnexCallableObjectBase::CreateData::Context::ScriptnodeCallbacks;
 			SnexCallableObjectBase::Ptr object = new snob::CallableObject(cd, bytes);
 			object->finaliseRuntimeCallables();
@@ -657,6 +1126,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const UriError& event) override
 				{
 					++hits;
+					lastHit = event;
 					auto gain = owner->getExecutor()->evaluateOnBreakpoint({ "gain", event });
 					levels.add((float)gain["level"]);
 					owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
@@ -666,6 +1136,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				                                const UriBreakpoint::BreakpointEvaluator&) override {}
 				void toggleBackend(UriBreakpoint::Owner*, const String&) override {}
 				int hits = 0;
+				UriLocation lastHit;
 				Array<float> levels;
 			} runner;
 			session->setThreadRunner(&runner);
@@ -690,6 +1161,40 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			listener.wrapper.process(stereo);
 			expectEquals(runner.hits, 3);
 			session->setThreadRunner(nullptr);
+
+			/** Setup: The same callback linked from a library into a generated debug document.
+			 *  Scenario: Set an original-file breakpoint, then invoke a specialization.
+			 *  Expected: The virtual URI and generated character offset do not leak into the stop.
+			 */
+			CodeDocument generated;
+			generated.replaceAllContent(masked);
+			const int row = CodeDocument::Position(generated, bp.charIndex).getLineNumber();
+			cd.sourceLines.resize((size_t)generated.getNumLines());
+			auto& original = cd.sourceLines[(size_t)row];
+			original.uri = "Libraries/Trimmer.snex";
+			original.line = 42;
+			original.charIndex = 900;
+			auto linkedCode = std::make_unique<SnexSession::RawStringProvider>(masked, cd.getUri(),
+			                                                                  Identifier("Trimmer"));
+			SnexSession::Ptr placed = new SnexSession(cd, std::move(linkedCode));
+			placed->getGlobalScope().getPolyHandler()->setEnabled(false);
+			placed->setUseInterpreter(true);
+			const auto linkedResult = placed->compile(masked);
+			expect(linkedResult.wasOk(), linkedResult.getErrorMessage());
+			if (linkedResult.failed()) return;
+			placed->setThreadRunner(&runner);
+			bp.uri = original.uri;
+			bp.line = original.line;
+			bp.charIndex = original.charIndex;
+			auto mapped = placed->addUriBreakpoint(bp, sendNotificationSync);
+			expect(mapped.first == UriBreakpoint::Owner::AttachState::OK);
+			scriptnode::SnexCallableObjectNode placedNode;
+			placedNode.setObject(placed.get());
+			placedNode.process(stereo);
+			expectEquals(runner.hits, 4);
+			expectEquals(runner.lastHit.uri, original.uri);
+			expectEquals(runner.lastHit.line, original.line);
+			placed->setThreadRunner(nullptr);
 #endif
 		}
 #endif
@@ -1376,8 +1881,8 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 					if (plain) break;
 				}
 			}
-			expectEquals(records, 149);
-			expectEquals(imports, 69);
+			expectEquals(records, 150);
+			expectEquals(imports, 70);
 			for (auto id : { "control.ppq", "core.clock_ramp" })
 			{
 				auto source = catalogue.find(id);

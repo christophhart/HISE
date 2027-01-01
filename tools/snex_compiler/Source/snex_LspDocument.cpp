@@ -88,16 +88,22 @@ juce::Range<int> SourcePositions::tokenRange(const hise::UriLocation& location) 
 	return { start, end };
 }
 
-static Diagnostics::Source makeDocumentSource(const std::string& uri, const std::string& text, int channels)
+static Diagnostics::Source makeDocumentSource(const std::string& uri, const juce::String& text,
+	const jit::SourceLibraries::Provider::Ptr& libraries, const juce::String& libraryOwner)
 {
 	hise::UriLocation base;
 	base.processorId = "snex_compiler";
 	base.uri = juce::String::fromUTF8(uri.data(), static_cast<int>(uri.size()));
-	return { juce::String::fromUTF8(text.data(), static_cast<int>(text.size())), base, channels };
+	Diagnostics::Source source { text, base, 2 };
+	source.sourceLibraries = libraries;
+	if (libraries) source.libraryOwner = libraryOwner;
+	return source;
 }
 
-LspDocument::LspDocument(const std::string& uri_, int version_, const std::string& text, int channels) :
-	uri(uri_), version(version_), source(makeDocumentSource(uri, text, channels)), positions(source.code)
+LspDocument::LspDocument(const std::string& uri_, int version_, const juce::String& text,
+	const jit::SourceLibraries::Provider::Ptr& libraries, const juce::String& libraryOwner) :
+	uri(uri_), version(version_), source(makeDocumentSource(uri, text, libraries, libraryOwner)),
+	positions(source.code)
 {}
 
 Diagnostics::Report::Ptr LspDocument::analyse()
@@ -128,6 +134,16 @@ bool LspDocument::prepareDiagnostics()
 	if (report->rootScope == nullptr || source.code.trim().isEmpty())
 		return true;
 
+	// The standalone validator cannot see library overlays, resolved includes or graph bindings.
+	if (report->source.libraryOwner.isNotEmpty() || !report->libraryOwners.isEmpty() || report->hasLibraryIncludes)
+		return true;
+	for (const auto& model : report->graphs)
+	{
+		if (!model.wrappedSources.empty()) return true;
+		for (const auto& use : model.libraryUses)
+			if (use.target && !isCurrentFile(use.target->location)) return true;
+	}
+
 	// The strict frontend stops at the first error. Don't duplicate a more useful parser diagnostic.
 	for (const auto& issue : report->errors)
 		if (issue.errorType == hise::UriError::Error)
@@ -149,15 +165,56 @@ bool LspDocument::prepareDiagnostics()
 	return true;
 }
 
-LspDocument::Json LspDocument::lspRange(juce::Range<int> range) const
+nlohmann::json SourcePositions::lspRange(juce::Range<int> range) const
 {
 	auto position = [this](int index)
 	{
-		const auto [line, column] = positions.toPosition(index);
-		return Json { { "line", line }, { "character", column } };
+		const auto [line, column] = toPosition(index);
+		return nlohmann::json { { "line", line }, { "character", column } };
 	};
 
 	return { { "start", position(range.getStart()) }, { "end", position(range.getEnd()) } };
+}
+
+bool LspDocument::isCurrentFile(const hise::UriLocation& location) const
+{
+	if (location.uri.isEmpty() || location.uri == source.baseLocation.uri) return true;
+	if (auto provider = report->source.sourceLibraries)
+		if (auto libraries = provider->getOrCreate())
+		{
+			const auto path = libraries->resolvePath(location.uri);
+			return path.isNotEmpty() && path == libraries->resolvePath(source.baseLocation.uri);
+		}
+	return false;
+}
+
+LspDocument::Json LspDocument::libraryLocation(const hise::UriLocation& location, CompletionSession* session,
+                                              const juce::String& owner) const
+{
+	auto provider = report->source.sourceLibraries;
+	if (!provider || location.uri.isEmpty()) return nullptr;
+	auto libraries = provider->getOrCreate();
+	if (!libraries) return nullptr;
+	const auto path = libraries->resolvePath(location.uri);
+	if (!juce::File::isAbsolutePath(path)) return nullptr;
+	const auto* code = libraries->read(libraries->libraryRoot(path));
+	if (!code) return nullptr;
+
+	// A forwarded symbol need not have the same spelling as the declaration. Index the
+	// selected snapshot, not the consumer or a more recent version of the file on disk.
+	SourcePositions target(*code);
+	auto range = target.tokenRange(location);
+	if (range.isEmpty() || (location.charIndex >= 0 && range.getStart() != location.charIndex)) return nullptr;
+	// An unnamed entry's declaration is the directive itself.
+	if (code->substring(range.getStart(), range.getStart() + 4) == "#lib")
+		range.setLength(4);
+	if (session && path.endsWithIgnoreCase(".snex"))
+	{
+		session->definitionPath = path;
+		session->definitionOwner = owner.isEmpty() ? report->source.libraryOwner : owner;
+	}
+	return { { "uri", juce::URL(juce::File(path)).toString(false).toStdString() },
+	         { "range", target.lspRange(range) } };
 }
 
 LspDocument::Json LspDocument::diagnostics(bool clear) const
@@ -181,17 +238,39 @@ LspDocument::Json LspDocument::diagnostics(bool clear) const
 			case hise::UriError::Hint:    severity = 4; break;
 			default: continue;
 			}
-			const auto range = issue.highlightLength > 0
+			// publishDiagnostics is scoped to this URI. Only a real consumer frame can anchor
+			// a foreign error here; keep the original declaration in relatedInformation.
+			const hise::UriLocation* anchor = &issue;
+			if (!isCurrentFile(issue))
+			{
+				auto frame = std::find_if(issue.callstack.rbegin(), issue.callstack.rend(), [this](const auto& entry)
+				{
+					return entry.second.uri.isNotEmpty() && isCurrentFile(entry.second);
+				});
+				if (frame == issue.callstack.rend()) continue;
+				anchor = &frame->second;
+			}
+			const auto range = anchor == &issue && issue.highlightLength > 0
 				? juce::Range<int>::withStartAndLength(issue.charIndex, issue.highlightLength)
-				: positions.tokenRange(issue);
+				: positions.tokenRange(*anchor);
 			Json item = { { "range", lspRange(range) }, { "severity", severity }, { "source", "snex" },
 			              { "message", issue.errorMessage.toStdString() } };
 			juce::String key;
-			key << issue.charIndex << ":" << severity << ":" << issue.errorMessage;
+			key << issue.uri << ":" << issue.charIndex << ":" << severity << ":" << issue.errorMessage;
+			if (anchor != &issue)
+			{
+				auto origin = libraryLocation(issue);
+				if (!origin.is_null())
+					item["relatedInformation"].push_back({ { "location", origin }, { "message", item["message"] } });
+			}
 			for (auto it = issue.callstack.rbegin(); it != issue.callstack.rend(); ++it)
 			{
-				key << ":" << it->second.charIndex;
-				Json location = { { "uri", uri }, { "range", lspRange(positions.tokenRange(it->second)) } };
+				key << ":" << it->second.uri << ":" << it->second.charIndex;
+				if (anchor == &it->second) continue;
+				auto location = isCurrentFile(it->second)
+					? Json { { "uri", uri }, { "range", lspRange(positions.tokenRange(it->second)) } }
+					: libraryLocation(it->second);
+				if (location.is_null()) continue;
 				item["relatedInformation"].push_back({ { "location", location }, { "message", it->first.toStdString() } });
 			}
 			if (seen.addIfNotAlreadyThere(key)) items.push_back(std::move(item));

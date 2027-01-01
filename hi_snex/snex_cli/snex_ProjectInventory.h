@@ -3,8 +3,10 @@
 namespace snex::cli
 {
 /** One logical entry per project ID, including broken entries. No loaded programs or DSP objects. */
-struct ProjectInventory
+struct ProjectInventory : public juce::ReferenceCountedObject
 {
+	using Ptr = juce::ReferenceCountedObjectPtr<ProjectInventory>;
+
 	struct Node
 	{
 		juce::String id, error;
@@ -31,5 +33,7 @@ private:
 	juce::File root, cache;
 	juce::var records;
 	bool discarded = false;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ProjectInventory)
 };
 }

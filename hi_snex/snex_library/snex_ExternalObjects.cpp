@@ -67,7 +67,9 @@ static LibraryBuilderBase::List resolveSnexLibraries(Compiler& c, int numChannel
 
 	all.add(new MathNodeLibrary(c, numChannels));
 	all.add(new CoreNodeLibrary(c, numChannels));
+	all.add(new AnalyseNodeLibrary(c, numChannels));
 	all.add(new RoutingNodeLibrary(c, numChannels));
+	all.add(new ControlNodeLibrary(c, numChannels));
 	all.add(new FxNodeLibrary(c, numChannels));
 	all.add(new FilterNodeLibrary(c, numChannels));
 	all.add(new DynamicsNodeLibrary(c, numChannels));
@@ -182,7 +184,9 @@ Array<Identifier> SnexObjectDatabase::getAvailableLibraryList()
 
 	idList.add(Identifier("math")); //MathNodeLibrary(c, numChannels));
 	idList.add(Identifier("core")); //CoreNodeLibrary(c, numChannels));
+	idList.add(Identifier("analyse"));
 	idList.add(Identifier("routing"));
+	idList.add(Identifier("control"));
 	idList.add(Identifier("fx")); //FxNodeLibrary(c, numChannels));
 	idList.add(Identifier("filters"));
 	idList.add(Identifier("dynamics"));

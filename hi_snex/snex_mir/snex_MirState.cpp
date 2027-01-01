@@ -372,7 +372,9 @@ void DataManager::startClass(const NamespacedIdentifier& nid, Array<MemberInfo>&
 {
 	auto className = Identifier(TypeConverters::NamespacedIdentifier2MangledMirVar(nid));
 
-	currentClassTypes.add(nid.getIdentifier().toString());
+	// Namespace scopes are not class frames. Keep the outer qualification so template
+	// method prototypes and calls use the same object type, also without inlining.
+	currentClassTypes.add(currentClassTypes.isEmpty() ? nid.toString() : nid.getIdentifier().toString());
     classTypes.emplace(className, memberInfo);
 	numCurrentlyParsedClasses++;
 }

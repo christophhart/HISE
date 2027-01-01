@@ -55,7 +55,8 @@ enum class Probe { Tanh, SlicePeaks, OuterChain, NestedSlices };
  */
 template <int Channels>
 void check(SystemTests& suite, const String& name, int (*native)(ProcessData<Channels>&, PrepareSpecs&),
-           int stages = 1, Probe probe = Probe::Tanh)
+           int stages = 1, Probe probe = Probe::Tanh, const String& imported = {},
+           jit::SourceLibraries::Provider::Ptr provider = {})
 {
 	String includes = "#include <math>\n#include <wrap>\n";
 	const bool outer = probe == Probe::OuterChain;
@@ -65,9 +66,10 @@ void check(SystemTests& suite, const String& name, int (*native)(ProcessData<Cha
 	if (stages > 1)
 		includes << "#include <parameter>\n#include <container>\n";
 	SystemTests::Coverage coverage;
-	if (outer || nested)
+	coverage.provider = provider;
+	if ((outer || nested) && !provider)
 		coverage.smoke.add("snob-o3");
-	suite.runCases("wrappers/" + name, coverage, Channels, includes,
+	suite.runCases(provider ? name : "wrappers/" + name, coverage, Channels, includes,
 	               [&](const String& replay, auto first, auto second, int instances)
 	{
 		for (int length : { 5, 16, 19 })
@@ -156,7 +158,7 @@ void check(SystemTests& suite, const String& name, int (*native)(ProcessData<Cha
 				}
 			}
 		}
-	});
+	}, provider ? includes + imported : String());
 }
 
 void run(SystemTests& suite)

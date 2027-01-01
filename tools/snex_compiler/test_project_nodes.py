@@ -53,6 +53,19 @@ var Listeners = {onFinish: function(result) {
     def check_audio(self, file, *args):
         self.assertIn('1 tests passed', self.cli('process', '--input:' + str(file), *args))
 
+    def test_library_voices(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(exist_ok=True)
+        self.child.rename(libs / 'Child.snex')
+        (libs / 'nlib.snexlib').write_text('#include "Child.snex"\n#lib\nimport Child; export Child;\n#endlib\n')
+        self.parent.write_text('#include <nlib>\n' + self.parent.read_text().replace('project::', 'nlib::'))
+        self.check_audio(self.parent)
+        self.expect_peak(0.25)
+        self.check_audio(self.parent, '--poly')
+        self.publish(self.parent, '--poly')
+        self.check_audio(self.networks / 'Parent_poly.snob', '--js:' + str(self.script), '--poly')
+        self.assertFalse(self.child.with_suffix('.snob').exists())
+
     def test_instances(self):
         self.publish(self.child)
         self.check_audio(self.parent)

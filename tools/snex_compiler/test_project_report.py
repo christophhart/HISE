@@ -28,6 +28,24 @@ class ProjectReport(unittest.TestCase):
         self.assertIn(str(self.root), error)
         self.cli('project', 'list', fail=True)
 
+    def test_source_libraries(self):
+        libraries = self.root / 'DspNetworks/Libraries'
+        (libraries / 'analog').mkdir(parents=True)
+        (libraries / 'analog/analog.snexlib').write_text('opaque entry')
+        (libraries / 'analog/private.snexlib').write_text('private sibling')
+        (libraries / 'broken.1.snexlib').touch()
+        self.assertNotIn('sourceLibraries', self.report()['project'])
+        report = self.report('--verbose')
+        self.assertEqual(report['nodes'], [])
+        self.assertEqual(report['project']['sourceLibraries'], ['analog'])
+        self.assertIn('broken.1.snexlib', report['project']['sourceLibraryIssues'][0])
+        other = self.root / 'other'
+        other.mkdir()
+        (other / 'project_info.xml').touch()
+        switched = self.report('--verbose', '--cwd:' + str(other))
+        self.assertEqual(switched['project']['sourceLibraries'], [])
+        self.assertIn('Source libraries: analog', self.cli('project', '--verbose'))
+
     def test_filters_and_edges(self):
         self.publish(self.parent)
         full = self.report('--verbose')

@@ -24,9 +24,23 @@ hise::UriLocation UriLocationBuilder::createLocation(int preprocessedCharIndex) 
 
 	const auto& source = resolvePreprocessedCode ? preprocessedDoc : codeDoc;
 	juce::CodeDocument::Position position(source, preprocessedCharIndex);
-	juce::CodeDocument::Position original(codeDoc, position.getLineNumber(), position.getIndexInLine());
-	location.fillLocation(original);
+	location.fillLocation(juce::CodeDocument::Position(codeDoc, position.getLineNumber(), position.getIndexInLine()));
+	mapSourceLine(location, sourceLines);
 	return location;
+}
+
+void UriLocationBuilder::mapSourceLine(hise::UriLocation& location, const std::vector<hise::UriLocation>& lines)
+{
+	if (location.line > 0 && (size_t)location.line <= lines.size())
+	{
+		const auto& start = lines[(size_t)location.line - 1];
+		if (start.uri.isNotEmpty())
+		{
+			location.uri = start.uri;
+			location.line = start.line;
+			location.charIndex = start.charIndex + jmax(0, location.col - 1);
+		}
+	}
 }
 
 hise::UriLocation UriLocationBuilder::createLocationFromLineAndCol(int line, int col) const
@@ -39,9 +53,7 @@ hise::UriLocation UriLocationBuilder::createLocationFromLineAndCol(int line, int
 
 	const auto& source = resolvePreprocessedCode ? preprocessedDoc : codeDoc;
 	juce::CodeDocument::Position position(source, line - 1, col - 1);
-	juce::CodeDocument::Position original(codeDoc, position.getLineNumber(), position.getIndexInLine());
-	location.fillLocation(original);
-	return location;
+	return createLocation(position.getPosition());
 }
 
 void UriLocationBuilder::fillCloseLocationForRoot(UriLocationTree& rootTree)

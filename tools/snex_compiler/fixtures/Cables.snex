@@ -1,0 +1,7 @@
+#graph <Cables>
+const sweep normal {0.0, 0.5, 1.0};
+using Inverter = { 1.0 - input };
+/** Check both the linear and decibel values. */
+run normal => Inverter => {1.0, 0.5, 0.0}? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+run normal => Inverter => ?;
+#endgraph

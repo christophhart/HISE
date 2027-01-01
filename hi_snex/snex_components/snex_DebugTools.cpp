@@ -438,15 +438,27 @@ struct DiagnosticCompletionToken : public mcl::TokenCollection::Token
 	String codeToInsert;
 };
 
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "snex_HandwrittenCompletion.h"
+#endif
+
 struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 {
-	explicit DiagnosticTokenProvider(std::function<UriLocationTree::Ptr()> tree) : getTree(std::move(tree)) {}
+	DiagnosticTokenProvider(std::function<UriLocationTree::Ptr()> tree, const jit::Diagnostics::Report* snapshot,
+	                        std::function<jit::Diagnostics::Report::Ptr()> report) :
+		getTree(std::move(tree)), fixed(snapshot), getReport(std::move(report)) {}
 
 	void addTokens(mcl::TokenCollection::List&) override {}
 
 	ContextResult addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
 		const String& previousExpression) override
 	{
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		auto current = getReport ? getReport() : nullptr;
+		const auto* report = current ? current.get() : fixed;
+		if (report && handwritten.add(tokens, *report, location, previousExpression))
+			return ContextResult::Continue;
+#endif
 		for (const auto& symbol : Diagnostics::resolveDiagnosticSymbols(
 			getTree(), location, previousExpression))
 			tokens.add(new DiagnosticCompletionToken(symbol));
@@ -454,6 +466,11 @@ struct DiagnosticTokenProvider : public mcl::TokenCollection::Provider
 	}
 
 	std::function<UriLocationTree::Ptr()> getTree;
+	const jit::Diagnostics::Report* fixed;
+	std::function<jit::Diagnostics::Report::Ptr()> getReport;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	HandwrittenCompletion handwritten;
+#endif
 };
 
 void addBuiltinProviders(mcl::TokenCollection& collection)
@@ -474,9 +491,10 @@ struct CachedBuiltinProvider : public mcl::TokenCollection::Provider
 
 void debug::addCompletionProviders(mcl::TokenCollection& collection, std::function<UriLocationTree::Ptr()> getTree,
                                    std::function<String()> getSource, mcl::TokenCollection::List* builtinCache,
-                                   const jit::Diagnostics::Report* snapshot)
+                                   const jit::Diagnostics::Report* snapshot,
+                                   std::function<jit::Diagnostics::Report::Ptr()> getReport)
 {
-	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree)));
+	collection.addTokenProvider(new DiagnosticTokenProvider(std::move(getTree), snapshot, std::move(getReport)));
 	// Imported types belong to this source version, never to the session's built-in cache.
 	if (snapshot != nullptr)
 	{
@@ -572,7 +590,11 @@ void debug::SnexLanguageManager::addTokenProviders(mcl::TokenCollection* t)
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 	t->addTokenProvider(new GraphTokenProvider(*this));
 #endif
-	addCompletionProviders(*t, [this] { return diagnosticTree; }, [&source = doc] { return source.getAllContent(); });
+	addCompletionProviders(*t, [this] { return diagnosticTree; }, [&source = doc] { return source.getAllContent(); }
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	                       , nullptr, nullptr, [this] { return diagnosticReport; }
+#endif
+	                       );
 }
 #endif
 

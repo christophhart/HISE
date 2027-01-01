@@ -76,6 +76,8 @@ struct NativeNodeInfo
 	size_t size = 0;
 	size_t alignment = 0;
 	std::vector<Parameter> parameters;
+	// Indexed harness calls only. Never include these in public parameter metadata or completion.
+	std::vector<Parameter> harnessParameters;
 	std::map<String, void*> functions;
 };
 

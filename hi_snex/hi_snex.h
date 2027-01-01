@@ -363,6 +363,9 @@ namespace snex
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_PreProcessor.h"
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "snex_parser/snex_SourceLibraries.h"
+#endif
 #endif
 
 namespace snex {

@@ -204,6 +204,14 @@ Result SnexSessionExporter::generate(SnexSession& session, CppCodeCollection::It
 	    << "using namespace hise;\nusing namespace snex;\nusing namespace snex::Types;\nusing namespace scriptnode;\n\n";
 	StringArray bindings;
 	emitProxies(out, session, bindings);
+
+	if (session.getExportNamespaces().isNotEmpty())
+	{
+		auto provider = std::make_unique<SnexSession::RawStringProvider>(session.getExportNamespaces(), uri, name);
+		SnexCppConverter library(cd, std::move(provider));
+		out << library.createCode({}) << "\n";
+	}
+
 	SnexCppConverter converter(cd, std::make_unique<SnexSession::RawStringProvider>(session.getExportSource(), uri, name));
 	if (!wrapped)
 		out << "struct RawProgram\n{\n";

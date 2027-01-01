@@ -647,8 +647,28 @@ void PopupIncludeEditor::onBreakpointTooltip(mcl::TooltipWithArea::Data& d)
 
 
 
-bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& l)
+bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& l,
+                                        const String& libraryOwner)
 {
+	const bool library = File::isAbsolutePath(l.uri) &&
+	                     l.uri.replaceCharacter('\\', '/').contains("/DspNetworks/Libraries/");
+	auto navigate = [&](snex::ui::SnexSessionEditor* se)
+	{
+		// Connection IDs outside Scripts can be just the basename. Private siblings may share it.
+		if (library && se->getSourceFile() != File(l.uri)) return false;
+		auto target = l;
+		if (library) target.processorId = se->session->getUriProcessorId();
+		if (!se->getEditor().editor.gotoLocation(target)) return false;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (library)
+		{
+			// A plain browser open supplies a UI anchor, not a navigation context.
+			se->navigationProcessorId = l.hasPosition() || libraryOwner.isNotEmpty() ? l.getBaseProcessorId() : String();
+			se->setLibraryOwner(libraryOwner);
+		}
+#endif
+		return true;
+	};
 	if (scriptnode::DspNetwork::gotoUriLocation(owner, c, l))
 		return true;
 
@@ -686,12 +706,12 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 	if (!anchor && c && l.uri.isNotEmpty())
 	{
 		if (auto jp = dynamic_cast<JavascriptProcessor*>(owner))
-			if (jp->getSnexSession(l) != nullptr) anchor = c;
+			if (library || jp->getSnexSession(l) != nullptr) anchor = c;
 	}
 #endif
 	if (anchor != nullptr)
 	{
-		if (activeEditor && activeEditor->editor.gotoLocation(l))
+		if (!library && activeEditor && activeEditor->editor.gotoLocation(l))
 			return true;
 
 		auto brw = anchor->findParentComponentOfClass<ComponentWithBackendConnection>();
@@ -738,7 +758,7 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 					{
 						if (auto se = cep->getContent<snex::SnexSessionEditor>())
 						{
-							if (se->getEditor().editor.gotoLocation(l))
+							if (navigate(se))
 							{
 								codeTabs->setCurrentTabIndex(i);
 								return true;
@@ -785,11 +805,12 @@ bool PopupIncludeEditor::gotoUriLocation(UriLocation::Owner* owner, Component* c
 
 					if (index != -1)
 					{
+						if (library) ed->setScriptFile(l.uri);
 						ed->setContentWithUndo(p, index);
 
 						if (auto se = ed->getContent<snex::SnexSessionEditor>())
 						{
-							if (se->getEditor().editor.gotoLocation(l))
+							if (navigate(se))
 								return true;
 						}
 

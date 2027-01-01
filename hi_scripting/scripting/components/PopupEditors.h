@@ -201,7 +201,8 @@ public:
 
 	void onBreakpointTooltip(mcl::TooltipWithArea::Data& d);
 
-	static bool gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& location);
+	static bool gotoUriLocation(UriLocation::Owner* owner, Component* c, const UriLocation& location,
+	                            const String& libraryOwner = {});
 
 	void gotoChar(int character, int lineNumber = -1);
 

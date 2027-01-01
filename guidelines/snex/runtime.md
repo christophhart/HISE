@@ -159,10 +159,12 @@ exception unwinding through arbitrary MIR calls. See the
 ## Creation context and export
 
 - Raw functions and root scriptnode callbacks become members of a generated native adapter. This explains
-  restrictions on namespace definitions and implicit access to non-static root members from nested types or
+  restrictions on user-authored namespace definitions and implicit access to non-static root members from nested types or
   static functions. `#pragma snexclusive` opts a raw source out of those compatibility checks, not ordinary
   language diagnostics. The [native exporter](../../hi_snex/snex_cpp_builder/snex_jit_SnexSessionExporter.cpp)
   rejects marked sources. The v10 wrapping flag does not restore the full creation context or opt-out.
+- [Linked library namespaces](graph-dsl.md#native-snex-namespace-exports) are emitted before the raw
+  adapter, not inside it. Including them does not require `#pragma snexclusive` or disable other C++ checks.
 - Wrapped nodes keep processor state in `template <int NV> struct NodeName`. Voice specialization (`NV`)
   is independent of audio channel count. Match the resolved signature, not just the callback name. Block
   processing can use `ProcessData<1>`, `ProcessData<2>` or `ProcessDataDyn`; frame processing can use

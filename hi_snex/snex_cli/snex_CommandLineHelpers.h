@@ -250,6 +250,13 @@ struct ExportedMetadataProvider: public MetadataProviderBase
 };
 
 /** A simulator for runtime callables using the stock juce::JavascriptEngine. */
+struct AssertionResults
+{
+	void record(UriErrorLogger& logger, const String& description, const String& failure,
+	            const UriLocation& location);
+	int total = 0, failed = 0;
+};
+
 struct StockJavascriptRuntimeCallable : public ProcessorBase,
 										public MetadataProviderBase
 {
@@ -314,8 +321,7 @@ private:
 
 	bool polyphonic = false;
 
-	int failedTests = 0;
-	int testCounter = 0;
+	AssertionResults assertions;
 
 	const std::map<int, String> testNamesFromEnum;
 

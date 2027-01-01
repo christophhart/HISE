@@ -14,8 +14,10 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 	auto advance = [&]() { ++p; ++offset; };
 	auto word = [](juce_wchar c) { return CharacterFunctions::isLetterOrDigit(c) || c == '_'; };
 	String last, previous, third;
+	StringArray path;
+	bool importing = false;
 	std::vector<String> brackets;
-	bool active = false;
+	bool active = false, library = false;
 	result.word = { index, index };
 	while (offset <= index && !p.isEmpty())
 	{
@@ -30,8 +32,28 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 				advance();
 				while (word(*p)) advance();
 				const String directive(start, p);
-				const String expected = active ? (result.parameters ? "#endparameters" : "#endgraph") :
-				                        (directive.startsWith("#p") ? "#parameters" : "#graph");
+				if (directive == "#include" && !active)
+				{
+					while (*p == ' ' || *p == '\t') advance();
+					if (*p == '<')
+					{
+						advance();
+						const int id = offset;
+						while (word(*p)) advance();
+						if (index >= id && index <= offset)
+						{
+							result.kind = Cursor::Expression;
+							result.angleInclude = true;
+							result.word = { id, offset };
+							return result;
+						}
+					}
+				}
+				String expected;
+				if (active)
+					expected = library ? "#endlib" : result.parameters ? "#endparameters" : "#endgraph";
+				else
+					expected = directive.startsWith("#l") ? "#lib" : directive.startsWith("#p") ? "#parameters" : "#graph";
 				if (index <= offset && expected.startsWith(directive))
 				{
 					result.kind = Cursor::Directive;
@@ -40,16 +62,28 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 					return result;
 				}
 				if (directive == "#graph" || directive == "#endgraph" ||
+				    directive == "#lib" || directive == "#endlib" ||
 				    directive == "#parameters" || directive == "#endparameters")
 				{
+					result.library = library = directive == "#lib";
+					while (*p == ' ' || *p == '\t') advance();
+					if (*p == '<') advance();
+					const auto id = p;
+					while (word(*p)) advance();
+					result.blockId = String(id, p);
+					result.blockStart = offset;
+					path.clear();
+					importing = false;
+					result.version = {};
 					result.parameters = directive == "#parameters";
-					active = directive == "#graph" || result.parameters;
+					active = directive == "#graph" || library || result.parameters;
 					result.braceDepth = 0;
 					brackets.clear();
 					last = previous = third = {};
 				}
 			}
 			while (!p.isEmpty() && *p != '\n') advance();
+			if (c == '#' && active && result.blockStart >= begin) result.blockStart = offset;
 			if (index <= offset)
 			{
 				result.kind = active ? Cursor::Suppressed : Cursor::Outside;
@@ -92,6 +126,25 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 		else
 		{
 			if (offset == index) break;
+			if (c == ':' && (previous == "import" || last == "import") && p[1] != ':')
+			{
+				advance();
+				const int pin = offset;
+				int dots = 0;
+				while (CharacterFunctions::isDigit(*p) || (*p == '.' && ++dots <= 2)) advance();
+				result.version = source.substring(pin, offset);
+				if (index <= offset)
+				{
+					result.kind = Cursor::Expression;
+					result.importing = true;
+					result.pin = true;
+					result.owner = last == "import" ? String() : last;
+					result.word = { pin, offset };
+					return result;
+				}
+				continue;
+			}
+			if (c == ':' && p[1] == ':') advance();
 			if (c == '{' || c == '}' || c == ';') arrows = 0;
 			if (c == '-' && p[1] == '>')
 			{
@@ -109,6 +162,19 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 			}
 			if (c == ']' && !brackets.empty()) brackets.pop_back();
 			advance();
+		}
+		const String token(start, p);
+		if (token == "." || token == "::")
+		{
+			if (last == "import" && result.version.isNotEmpty()) path.add({});
+			else if (last.isNotEmpty() && word(last[0])) path.add(last);
+		}
+		else if (last != "." && last != "::") path.clear();
+		if (token == "import") importing = true;
+		else if (token == ";" || token == "as" || token == "{")
+		{
+			importing = false;
+			result.version = {};
 		}
 		third = previous;
 		previous = last;
@@ -135,10 +201,12 @@ Compiler::Cursor Compiler::cursorAt(const String& source, int index)
 		if (result.word.getStart() > 0 && source[result.word.getStart() - 1] == '.')
 			result.word.setStart(result.word.getStart() - 1);
 	}
-	else if (last == ".")
+	else if (last == "." || last == "::")
 	{
 		result.kind = third == "@" ? Cursor::Member : Cursor::Factory;
 		result.owner = previous;
+		result.qualifiers = path;
+		result.importPath = importing;
 	}
 	else if (!brackets.empty())
 	{

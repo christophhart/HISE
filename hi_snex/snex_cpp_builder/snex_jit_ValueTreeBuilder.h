@@ -614,6 +614,9 @@ struct ValueTreeBuilder: public Base
 		codeProvider = p;
 	}
 
+	/** Remove visual probes from a private export tree before validation or local cable rewriting. */
+	static void stripCableProbes(ValueTree network);
+
 	static Result cleanValueTreeIds(ValueTree& vToClean);
 
 	void addAudioFileProvider(hise::MultiChannelAudioBuffer::DataProvider* p)
@@ -878,6 +881,9 @@ private:
 	void emitRangeDefinition(const Identifier& rangeId, InvertableParameterRange r);
 
 	void parseContainerChildren(Node::Ptr container);
+	Node::Ptr parseJitControl(Node::Ptr node);
+	bool isUnscaledInput(const ValueTree& parameter) const;
+	bool hasRawOutput(const ValueTree& node) const;
 	void parseContainerParameters(Node::Ptr container);
 	Node::Ptr parseRootContainer(Node::Ptr container);
 

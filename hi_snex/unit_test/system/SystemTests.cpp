@@ -40,6 +40,8 @@ public:
 		bool shared = false;
 		bool flagPairs = false;
 		SourceTier tier = SourceTier::Standard;
+		bool instantiateMir = false;
+		jit::SourceLibraries::Provider::Ptr provider;
 	};
 
 	/** Setup: A native fixture and independent expected samples for one complete sequence.
@@ -48,7 +50,8 @@ public:
 	 */
 	template <typename T>
 	void check(const String& name, T (*native)(T), std::initializer_list<T> inputs,
-	           std::initializer_list<T> expected, const Coverage& coverage, double tolerance = 0.0)
+	           std::initializer_list<T> expected, const Coverage& coverage, double tolerance = 0.0,
+	           const String& source = {})
 	{
 		Array<T> reference;
 		if (inputs.size() == 0 || inputs.size() != expected.size())
@@ -84,7 +87,7 @@ public:
 					compare((i % 2 == 0 ? first : second).template call<T>(input));
 				++i;
 			}
-		});
+		}, source);
 	}
 
 	template <typename Execute>
@@ -131,7 +134,7 @@ public:
 				callback(diagnostic, first, second, instances);
 			};
 			const int before = jit::ComplexType::numInstances;
-			auto result = runConfiguration(config, source, channels, execute);
+			auto result = runConfiguration(config, source, channels, coverage, execute);
 			expectEquals(jit::ComplexType::numInstances, before, replay + " complex type lifetime");
 			if (result.failed())
 				expect(false, (generated ? "<<< " : "") + replay + " " + result.getErrorMessage() + listing);
@@ -165,7 +168,8 @@ private:
 	}
 
 	template <typename Execute>
-	static Result runConfiguration(const Configuration& config, const String& source, int channels, Execute execute)
+	static Result runConfiguration(const Configuration& config, String source, int channels,
+	                               const Coverage& coverage, Execute execute)
 	{
 		MemoryBlock artifact;
 		{
@@ -179,6 +183,17 @@ private:
 				scope.addOptimization(jit::OptimizationIds::LoopOptimisation);
 			jit::Compiler compiler(scope);
 			compiler.setUseInterpreter(config.backend == Backend::Interpreter);
+			if (coverage.provider)
+			{
+				UriLocation origin;
+				origin.uri = "Consumer.snex";
+				StringArray linked;
+				auto issue = jit::SourceLibraries::prepareHandwritten(coverage.provider, source, origin,
+				                                                       scope.getPreprocessorDefinitions(), &linked);
+				if (!issue.wasOk())
+					return Result::fail(issue.errorMessage);
+				compiler.setLinkedNamespaces(linked);
+			}
 			Types::LibraryBuilderBase::List libraries;
 			if (source.contains("#include"))
 				libraries = Types::SnexObjectDatabase::parseIncludes(compiler, channels, source, false);
@@ -196,6 +211,15 @@ private:
 			auto object = compiler.compileJitObject(source);
 			if (compiler.getCompileResult().failed())
 				return compiler.getCompileResult();
+			if (coverage.instantiateMir && config.backend == Backend::Mir)
+			{
+				jit::JitObject sibling;
+				auto result = object.instantiate(sibling);
+				if (result.failed())
+					return result;
+				execute(object["test"], sibling["test"], 2);
+				return Result::ok();
+			}
 			if (config.backend != Backend::Snob)
 			{
 				execute(object["test"], object["test"], 1);
@@ -232,6 +256,7 @@ private:
 #include "../../../tools/snex_playground/system_tests/control/Tests.cpp"
 #include "../../../tools/snex_playground/system_tests/wrappers/Tests.cpp"
 
+#include "../../../tools/snex_playground/system_tests/libraries/Tests.cpp"
 #include "../../../tools/snex_playground/system_tests/compositions/Tests.cpp"
 
 void SystemTests::runTest()
@@ -246,6 +271,8 @@ void SystemTests::runTest()
 	control::run(*this);
 	wrappers::run(*this);
 	const auto filter = getTestFilter().toLowerCase();
+	if (filter == "standard" || filter == "exhaustive" || filter.startsWith("libraries"))
+		libraries::run(*this);
 	if (filter == "standard" || filter == "exhaustive" || filter == "stress" || filter.startsWith("compositions"))
 		compositions::run(*this);
 }

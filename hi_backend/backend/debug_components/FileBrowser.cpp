@@ -1462,6 +1462,9 @@ JavascriptProcessor* FileBrowser::findProcessorThatIncludes(const File& f)
 {
 	auto includes = [&f](JavascriptProcessor* jp)
 	{
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (jp->watchesLibrary(f)) return true;
+#endif
 		for (int i = 0; i < jp->getNumWatchedFiles(); i++)
 		{
 			if (jp->getWatchedFile(i) == f)

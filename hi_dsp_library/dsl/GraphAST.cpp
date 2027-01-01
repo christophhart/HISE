@@ -25,6 +25,7 @@ struct GraphAST
 		String name, kind, factory;
 		int offset;
 		int placement = -1; // Bracketed @id property start, distinct from the name token.
+		int end = -1; // Authored end for qualified names, including whitespace between tokens.
 	};
 	std::vector<Name> names;
 
@@ -51,7 +52,7 @@ struct GraphAST
 	{
 		enum Kind { Value, Range, Operator, Formula, Convert, Anonymous };
 		Kind kind = Anonymous;
-		String content;
+		String content, scopePrefix;
 		int offset = 0;
 		StringArray formals;
 		var literal;
@@ -81,6 +82,14 @@ struct GraphAST
 	struct Stage;
 	using Outputs = std::vector<std::vector<Stage>>;
 
+	struct Probe
+	{
+		std::vector<double> expected; // Empty for observations.
+		double tolerance = 0.001;
+		int offset = 0; // Question mark, distinct from Stage::offset for assertions.
+		String label;
+	};
+
 	// The outer list preserves output slots, the inner list preserves ordered fan-out.
 	struct Stage
 	{
@@ -98,6 +107,7 @@ struct GraphAST
 		Outputs next;
 		std::vector<Expression> arguments;
 		std::shared_ptr<Transform> transform;
+		std::shared_ptr<Probe> probe;
 	};
 
 	struct Row
@@ -121,6 +131,18 @@ struct GraphAST
 		InvertableParameterRange range;
 		double defaultValue = 0, value = 0;
 	};
+
+	struct Test
+	{
+		Row input;
+		std::vector<double> values;
+		double sampleRate = 48000.0;
+		int offset = 0, end = 0;
+		String description, suiteName;
+	};
+	std::vector<Test> tests;
+	bool cableTestRoot = false;
+	std::map<String, std::vector<double>> sweeps;
 
 	struct Expression
 	{
@@ -181,6 +203,7 @@ struct GraphAST
 		Properties properties;
 		bool structured = false;
 		StringArray formals;
+		String originalName; // Imported declarations have an internal lookup key.
 	};
 
 	using PropertyBlocks = std::map<String, Properties>;

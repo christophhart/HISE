@@ -106,7 +106,7 @@ int CommandLineRunner::compare()
 	// Keep the runner (logger, poly handler and definitions) alive as long as its compiled session.
 	struct Backend
 	{
-		Backend(const File& directory, const ProjectContext& context) : runner(directory, &context) {}
+		Backend(const File& directory, ProjectContext::Ptr context) : runner(directory, context) {}
 		CommandLineRunner runner;
 		ScenarioBindings bindings;
 		Capture result;

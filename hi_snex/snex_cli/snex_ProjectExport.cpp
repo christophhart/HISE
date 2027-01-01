@@ -167,11 +167,13 @@ int CommandLineRunner::exportProject()
 		if (errorCode != 0)
 			return errorCode;
 
-		auto cd = makeCreateData(file.getFullPathName());
+		String resolved;
+		auto cd = makeCreateData(file.getFullPathName(), &resolved);
 		if (wrappedUris.contains(uri))
 			cd.context = SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
 		cd.url.second.uri = uri;
-		auto provider = std::make_unique<SnexSession::RawStringProvider>(source.second, uri, Identifier(cd.getInstanceId()));
+		const auto& linked = resolved.isEmpty() ? source.second : resolved;
+		auto provider = std::make_unique<SnexSession::RawStringProvider>(linked, uri, Identifier(cd.getInstanceId()));
 		SnexSession::Ptr session = new SnexSession(cd, std::move(provider));
 		if (getOption(Options::Optimizations) == "O0")
 			session->getGlobalScope().clearOptimizations();
@@ -191,12 +193,14 @@ int CommandLineRunner::exportProject()
 		    (wrapped || !session->forEachFunction([](const auto&) { return true; })))
 			throw UriError::fail(uri + ": No callable entry points. Use --wrap-node for template nodes.");
 		const auto suffix = String(sessions.size());
-		const auto src = project::blob(registry, "source" + suffix, source.second);
+		// Embedded JIT and interpreter runs cannot reopen the author's project libraries.
+		const auto src = project::blob(registry, "source" + suffix, linked);
 		const auto script = js.content.first ? project::blob(registry, "js" + suffix, js.content.second) : String("nullptr");
 		entries << "\t\t{ " << JSON::toString(var(uri), true) << ", " << JSON::toString(var(cd.getInstanceId()), true)
 		        << ", " << src << ", " << script << ", " << JSON::toString(var(definitions), true)
 		        << ", " << JSON::toString(var(getOption(Options::Optimizations)), true) << ", "
-		        << (wrapped ? "true" : "false") << ", " << cd.numChannels << " },\n";
+		        << (wrapped ? "true" : "false") << ", " << cd.numChannels << ", "
+		        << JSON::toString(var(cd.linkedNamespaces.joinIntoString(",")), true) << " },\n";
 		sessions.add(session.get());
 		providers.push_back(std::move(metadata));
 		inputs.add(uri);
@@ -217,7 +221,7 @@ int CommandLineRunner::exportProject()
 	const auto script = folder.getChildFile(settings.scriptName);
 	output->setProperty("inputs", inputs);
 	// In project mode the shared report reserves "project" for the active HISE project.
-	output->setProperty(project.active() ? "projectFile" : "project",
+	output->setProperty(project->active() ? "projectFile" : "project",
 	                    folder.getChildFile(settings.name + ".jucer").getFullPathName());
 	output->setProperty("buildScript", script.getFullPathName());
 	output->setProperty("buildConfig", settings.config);

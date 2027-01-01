@@ -52,6 +52,10 @@ DECLARE_HNODE_JIT_TOKEN(endif_, "#endif")
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 DECLARE_HNODE_JIT_TOKEN(parameters_, "#parameters")
 DECLARE_HNODE_JIT_TOKEN(endParameters_, "#endparameters")
+DECLARE_HNODE_JIT_TOKEN(test_, "#test")
+DECLARE_HNODE_JIT_TOKEN(endTest_, "#endtest")
+DECLARE_HNODE_JIT_TOKEN(lib_, "#lib")
+DECLARE_HNODE_JIT_TOKEN(endLib_, "#endlib")
 DECLARE_HNODE_JIT_TOKEN(graph_, "#graph")
 DECLARE_HNODE_JIT_TOKEN(endGraph_, "#endgraph")
 #endif 
@@ -84,10 +88,23 @@ struct Preprocessor
 	{
 		String name, source;
 		bool parameters = false;
+		bool library = false;
 		int header = 0;
 		Array<int> originalIndices;
 	};
 	std::vector<SourceBlock> blocksFound;
+	/** Enable only on the library under test, never on imported sources. */
+	bool compileLibrarySuites = false;
+	bool hasActiveTestBlock = false;
+	/** Mask test sections before copying source into another library's compilation. */
+	String sourceWithoutTests() const;
+	const std::vector<Range<int>>& getTestRanges() const { return testRanges; }
+	/** Inspect active SNEX outside DSL blocks before macro substitution, at original offsets. */
+	std::function<void(int, const String&)> librarySource;
+	/** Handle active project includes before builtin namespace validation. */
+	std::function<bool(int, const String&, bool)> libraryInclude;
+	/** Rewrite complete type tokens only, leaving comments, strings and graph bodies untouched. */
+	String linkLibraryTypes(const std::map<String, String>& types, bool qualified);
 	/** Complete DSL blocks including both directives, populated by getDeactivatedLines(). */
 	Array<Range<int>> dslBlockLines;
 	/** After process(), disable graph bodies with #if 0 while preserving offsets and #parameters. */
@@ -116,7 +133,7 @@ struct Preprocessor
 	Result obfuscateVariables(const NamespaceHandler& symbols, String& output);
 	juce::String getOriginalCode() const { return code; }
 
-	String processWithResult(ExternalPreprocessorDefinition::List& definitions);
+	String processWithResult(ExternalPreprocessorDefinition::List& definitions, bool allowLibraryBlocks = false);
 
 	SparseSet<int> getDeactivatedLines();
 
@@ -139,6 +156,9 @@ struct Preprocessor
 
 	void addDefinitionsFromScope(const ExternalPreprocessorDefinition::List& a);
 
+	/** Return inherited definitions without leaking document-local macros to imported libraries. */
+	ExternalPreprocessorDefinition::List getScopeDefinitions() const;
+
 	Result getResult() const { return r; }
 
 	void setCurrentFileName(String newFileName) { currentFileName = newFileName; }
@@ -151,7 +171,7 @@ struct Preprocessor
 
 private:
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	std::vector<Range<int>> graphRanges;
+	std::vector<Range<int>> graphRanges, testRanges;
 #endif
 
 	SnexCallableObjectBase::RuntimeCallableList availableRuntimeMethods;
@@ -165,7 +185,7 @@ private:
 
 	Result r;
 	
-	void addNewDefinitions(ExternalPreprocessorDefinition::List& a);
+	void addNewDefinitions(ExternalPreprocessorDefinition::List& a, bool external = false) const;
 
 	bool conditionMode = false;
 
@@ -260,7 +280,7 @@ private:
 	
 	using TextBlockList = OwnedArray<TextBlock>;
 
-	static juce::String toString(const TextBlockList& blocks);
+	juce::String toString(const TextBlockList& blocks) const;
 
 	TextBlockList parseTextBlocks();
 

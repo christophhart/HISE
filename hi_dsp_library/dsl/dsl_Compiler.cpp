@@ -5,6 +5,14 @@ namespace dsl
 
 hise::UriLocation Compiler::Input::locationAt(int offset) const
 {
+	auto segment = origins.upper_bound(offset);
+
+	if (segment != origins.begin())
+	{
+		--segment;
+		return segment->second->locationAt(offset - segment->first);
+	}
+
 	auto result = origin;
 	result.line = result.col = -1;
 	result.charIndex = originalIndices.isEmpty() ? jmax(0, origin.charIndex) + offset
@@ -80,7 +88,8 @@ Compiler::Output Compiler::parameters(const Input& input)
 	return output;
 }
 
-static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& base, bool analyse)
+static Compiler::Output processGraph(const Compiler::Input& input, const metadata::Catalogue& base, bool analyse,
+                                     GraphAST* bound = nullptr)
 {
 	Compiler::Output output;
 	Parser parser(input.source);
@@ -88,14 +97,15 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	parser.recoverMembers = analyse;
 	if (input.available)
 		for (const auto& entry : *input.available) output.model.availableImports.add(entry.first);
-	const std::map<int, GraphAST::Trace>* origins = nullptr;
-	auto failed = [&](const PassBase& pass)
+	auto failed = [&](const PassBase& pass, const std::map<size_t, GraphAST::Trace>* origins = nullptr)
 	{
+		size_t index = 0;
 		output.errors.addArray(pass.getErrors([&](UriError& error, int offset)
 		{
+			const auto diagnostic = index++;
 			error.fillLocation(input.locationAt(offset));
-			if (origins && origins->count(offset))
-				for (const auto& frame : origins->at(offset))
+			if (origins && origins->count(diagnostic))
+				for (const auto& frame : origins->at(diagnostic))
 					error.callstack.emplace_back(frame.first, input.locationAt(frame.second));
 			if (error.callstack.empty())
 				for (const auto& d : parser.ast.definitions)
@@ -105,9 +115,75 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 		return !pass.wasOk();
 	};
 
-	parser.parse();
+	if (bound)
+		parser.ast = std::move(*bound);
+	else
+	{
+		parser.parse();
+		failed(parser);
+	}
+
+	if (input.compileCableTests && !analyse && output.errors.isEmpty())
+	{
+		for (const auto& test : parser.ast.tests)
+		{
+			if (test.suiteName.isNotEmpty())
+			{
+				auto& result = output.cableTests.emplace_back();
+				result.suiteName = test.suiteName;
+				result.description = test.description;
+				result.location = input.locationAt(test.offset);
+				continue;
+			}
+
+			auto request = input;
+			request.compileCableTests = false;
+			request.enableCableProbes = true;
+			request.graphId = "CableTest" + String((int)output.cableTests.size());
+			auto graph = parser.ast;
+			graph.tests.clear();
+			graph.id = request.graphId;
+			graph.offset = test.offset;
+			graph.directExport = false;
+			graph.graph = {};
+			graph.graph.path = "empty";
+			graph.cableTestRoot = true;
+			graph.selectors.clear();
+			for (auto it = graph.declarations.begin(); it != graph.declarations.end();)
+			{
+				if (it->second.isInstance) it = graph.declarations.erase(it);
+				else ++it;
+			}
+			using Property = GraphAST::Property;
+			graph.properties = { Property{ "AllowCompilation", true, test.offset },
+			                     Property{ "Parameters", {}, test.offset, Property::Collection } };
+			graph.properties.back().collection = std::make_shared<std::vector<GraphAST::Row>>();
+			graph.properties.back().collection->push_back(test.input);
+			auto compiled = processGraph(request, base, false, &graph);
+			output.errors.addArray(compiled.errors);
+			output.warnings.addArray(compiled.warnings);
+			if (!compiled.errors.isEmpty()) continue;
+			if (compiled.probes.empty())
+			{
+				auto error = UriError::fail("Cable test requires an observation or assertion");
+				error.fillLocation(input.locationAt(test.offset));
+				output.errors.add(error);
+				continue;
+			}
+			auto& result = output.cableTests.emplace_back();
+			result.location = input.locationAt(test.offset);
+			result.sampleRate = test.sampleRate;
+			result.inputs = test.values;
+			result.description = test.description.isNotEmpty() ? test.description
+				: input.source.substring(test.offset, test.end);
+			result.probes = std::move(compiled.probes);
+			result.network = compiled.network;
+			result.network.removeProperty("AllowCompilation", nullptr);
+		}
+		return output;
+	}
+
 	ModelBuilder builder{ input, output.model, parser.ast };
-	failed(parser);
 	// Never publish imported factories to sibling graphs or the shared builtin catalogue.
 	std::unique_ptr<metadata::Catalogue> local;
 	for (const auto& entry : parser.ast.imports)
@@ -146,8 +222,8 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 	Normalizer normalizer(parser.ast, catalogue);
 	normalizer.analysis = analyse ? &builder : nullptr;
 	auto instance = normalizer.normalize();
-	origins = &normalizer.origins;
-	if (failed(normalizer) && !normalizer.linked) return output;
+	output.templateExpansions = normalizer.templateExpansions;
+	if (failed(normalizer, &normalizer.origins) && !normalizer.linked) return output;
 
 	for (const auto& entry : output.model.imports)
 	{
@@ -174,12 +250,46 @@ static Compiler::Output processGraph(const Compiler::Input& input, const metadat
 		return output;
 	}
 
+	if (input.enableCableProbes)
+	{
+		try { normalizer.attachProbes(instance, input, output); }
+		catch (const TokenLocation::Error& e)
+		{
+			auto error = UriError::fail(e.errorMessage);
+			error.fillLocation(input.locationAt(e.charIndex));
+			output.errors.add(error);
+			return output;
+		}
+	}
 	NetworkWriter writer(catalogue);
 	writer.input = &input;
 	writer.sourceMap = &output.sourceMap;
 	auto network = writer.createDspNetwork(instance);
 	if (failed(writer)) return output;
 	output.network = network;
+	return output;
+}
+
+Compiler::Output Compiler::expand(Input input, const metadata::Catalogue& catalogue, Bindings consumer,
+                                  Blocks blocks, bool analyse)
+{
+	if (!consumer.errors.isEmpty() || !consumer.syntax)
+	{
+		Output output;
+		output.errors = consumer.errors;
+
+		if (output.errors.isEmpty())
+			output.errors.add(UriError::fail("Missing bound graph"));
+
+		return output;
+	}
+
+	auto graph = std::move(consumer.syntax);
+	LibraryExpansion expansion { input, *graph, catalogue };
+	expansion.link(consumer, blocks);
+	auto output = processGraph(input, catalogue, analyse, graph.get());
+	output.model.libraryUses = std::move(consumer.uses);
+	output.model.libraryScope = std::move(consumer.scope);
 	return output;
 }
 

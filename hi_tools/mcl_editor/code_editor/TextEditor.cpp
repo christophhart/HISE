@@ -381,6 +381,14 @@ TooltipWithArea::Data TextEditor::getTooltip(Point<float> position)
 			return d;
 	}
 
+	if (!tokenTooltipFunction && languageTooltip)
+	{
+		auto index = document.findIndexNearestPosition(position.transformedBy(transform.inverted()));
+		auto data = languageTooltip(CodeDocument::Position(getDocument(), index.x, index.y));
+		data.relativePosition = position.translated(0.0f, 16.0f);
+		return data;
+	}
+
 	if (tokenTooltipFunction)
 	{
 		auto s = document.getSelection(0);

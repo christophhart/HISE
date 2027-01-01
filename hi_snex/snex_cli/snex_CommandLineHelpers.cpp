@@ -1814,14 +1814,14 @@ void StockJavascriptRuntimeCallable::setInterpreter(snex::interpreter::Engine* e
 
 void StockJavascriptRuntimeCallable::logTestReport()
 {
-	if (testCounter > 0)
+	if (assertions.total > 0)
 	{
 		String msg;
 		msg << "Test summary: ";
-		msg << String(testCounter - failedTests) << " tests passed. ";
-		msg << String(failedTests) << " tests failed";
+		msg << String(assertions.total - assertions.failed) << " tests passed. ";
+		msg << String(assertions.failed) << " tests failed";
 
-		if (failedTests > 0)
+		if (assertions.failed > 0)
 			logError(msg);
 		else
 			logMessage(msg);
@@ -1865,21 +1865,23 @@ void StockJavascriptRuntimeCallable::parseTestSignal(const ValidatedJSON& testSi
 
 void StockJavascriptRuntimeCallable::recordTest(const String& description, const String& failure)
 {
-	if (failure.isEmpty())
-		++testCounter;
-	else
-		logTestFail(description, failure);
+	assertions.record(logger, description, failure,
+	                  currentEngine != nullptr && failure.isNotEmpty() ? currentEngine->getDebugLocation() : UriLocation());
 }
 
 void StockJavascriptRuntimeCallable::logTestFail(const String& description, const String& message)
 {
-	++testCounter;
-	++failedTests;
-	auto ue = UriError::fail("test failed: " + description + " - " + message);
+	recordTest(description, message);
+}
 
-	if (currentEngine != nullptr)
-		ue.fillLocation(currentEngine->getDebugLocation());
-
+void AssertionResults::record(UriErrorLogger& logger, const String& description, const String& failure,
+                              const UriLocation& location)
+{
+	++total;
+	if (failure.isEmpty()) return;
+	++failed;
+	auto ue = UriError::fail("test failed: " + description + " - " + failure);
+	ue.fillLocation(location);
 	logger.logUriError(UriError::SourceType::Runtime, ue);
 }
 

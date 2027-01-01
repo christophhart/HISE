@@ -16,6 +16,7 @@ struct EmbeddedData
 		const char* optimizations;
 		bool wrapped;
 		int channels;
+		const char* linkedNamespaces = "";
 	};
 
 	static const std::vector<Input>& getInputs();

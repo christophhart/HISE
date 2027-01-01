@@ -129,6 +129,38 @@ void ValueTreeBuilder::checkUnflushed(Node::Ptr n)
     }
 }
 
+void ValueTreeBuilder::stripCableProbes(ValueTree network)
+{
+	StringArray ids;
+	Array<ValueTree> removals;
+	ValueTreeIterator::forEach(network, [&](ValueTree& tree)
+	{
+		if (tree.hasType(PropertyIds::Node) && tree[PropertyIds::FactoryPath].toString() == "analyse.cable_probe")
+		{
+			auto id = tree[PropertyIds::ID].toString();
+			if (id.isNotEmpty())
+				ids.add(id);
+			removals.add(tree);
+		}
+		return false;
+	});
+
+	if (removals.isEmpty())
+		return;
+
+	// Keep the output lists, including empty switch slots, so later output indices stay stable.
+	ValueTreeIterator::forEach(network, [&](ValueTree& tree)
+	{
+		if ((tree.hasType(PropertyIds::Connection) || tree.hasType(PropertyIds::ModulationTarget))
+			&& ids.contains(tree[PropertyIds::NodeId].toString()))
+			removals.add(tree);
+		return false;
+	});
+
+	for (auto tree : removals)
+		tree.getParent().removeChild(tree, nullptr);
+}
+
 Result ValueTreeBuilder::cleanValueTreeIds(ValueTree& vToClean)
 {
     Array<Identifier> existingIds;
@@ -267,11 +299,30 @@ static JitTarget getJitTarget(const ValueTree& node)
 	return JitTarget::None;
 }
 
+// Temporary until snex-scriptnode-metadata C4.1 supplies qualified binding and scaling facts.
+// Restrict the offline profile to control types with executable SNEX bindings.
+static bool isJitControl(const String& path)
+{
+	return path == "control.cable_expr" || path == "control.converter" || path == "control.xfader"
+		|| path == "control.minmax" || path == "control.minmax2norm" || path == "control.pma"
+		|| path == "control.pma_unscaled" || path == "control.normaliser" || path == "control.unscaler";
+}
+
+static bool usesJitControls(const ValueTree& root)
+{
+	return ValueTreeIterator::forEach(root, [](ValueTree& n)
+	{
+		const auto path = n[PropertyIds::FactoryPath].toString();
+		return path == "container.offline" || path == "analyse.cable_probe" || isJitControl(path);
+	});
+}
+
 Result ValueTreeBuilder::validateJitNetwork() const
 {
 	using namespace scriptnode;
 	const auto network = v.getParent();
 	const auto rootId = v[PropertyIds::ID].toString();
+	const bool controls = usesJitControls(v);
 	StringArray errors;
 	auto reject = [&](const ValueTree& node, const String& reason)
 	{
@@ -305,7 +356,9 @@ Result ValueTreeBuilder::validateJitNetwork() const
 	};
 	auto checkParameter = [&](const ValueTree& node, const ValueTree& p)
 	{
-		checkFields(node, p, { "ID", "Value", "MinValue", "MaxValue", "Automated" });
+		StringArray fields { "ID", "Value", "MinValue", "MaxValue", "Automated" };
+		if (controls) fields.addArray({ "DefaultValue", "StepSize", "SkewFactor", "TextToValueConverter" });
+		checkFields(node, p, fields);
 		for (Identifier key : { PropertyIds::Value, PropertyIds::MinValue, PropertyIds::MaxValue })
 		{
 			if (!p.hasProperty(key))
@@ -338,10 +391,32 @@ Result ValueTreeBuilder::validateJitNetwork() const
 
 	auto checkNode = [&](const ValueTree& node)
 	{
-		checkFields(node, node, { "ID", "FactoryPath", "Bypassed" });
+		StringArray fields { "ID", "FactoryPath", "Bypassed" };
+		if (controls) fields.addArray({ "Name", "Folded" });
+		checkFields(node, node, fields);
 		if (node.getProperty(PropertyIds::Bypassed, 0).toString() != "0")
 			reject(node, "Bypass is not supported");
-		const bool chain = node[PropertyIds::FactoryPath].toString() == "container.chain";
+		const auto path = node[PropertyIds::FactoryPath].toString();
+		const bool chain = path == "container.chain" || path == "container.offline";
+		const bool control = isJitControl(path);
+		if (control)
+		{
+			const auto mode = ValueTreeIterator::getNodeProperty(node, PropertyIds::Mode).toString();
+			const auto count = node.getChildWithName(PropertyIds::SwitchTargets).getNumChildren();
+			if (path == "control.xfader" && (mode != "Linear" || count < 2 || count > 8
+				|| count != (int)ValueTreeIterator::getNodeProperty(node, PropertyIds::NumParameters)))
+				reject(node, "Expected a Linear xfader with 2 to 8 matching output slots");
+			if (path == "control.converter" && !conversion_logic::dynamic::getConverterNames().contains(mode, true))
+				reject(node, "Unsupported converter mode " + mode);
+			for (auto property : node.getChildWithName(PropertyIds::Properties))
+			{
+				const auto key = property[PropertyIds::ID].toString();
+				if (path == "control.xfader" && (key == "NumParameters" || key == "Mode")) continue;
+				if (path == "control.converter" && key == "Mode") continue;
+				if (path == "control.cable_expr" && key == "Code") continue;
+				reject(node, "Unsupported control property: " + key);
+			}
+		}
 		const bool cable = getJitTarget(node) == JitTarget::FixedCable;
 		if (cable)
 		{
@@ -356,6 +431,8 @@ Result ValueTreeBuilder::validateJitNetwork() const
 			if (child != node.getChildWithName(PropertyIds::Parameters)
 				&& !(cable && (child == node.getChildWithName(PropertyIds::Properties)
 					|| child == node.getChildWithName(PropertyIds::ModulationTargets)))
+				&& !(control && (child.hasType(PropertyIds::Properties) || child.hasType(path == "control.xfader"
+					? PropertyIds::SwitchTargets : PropertyIds::ModulationTargets)))
 				&& !(chain && child == node.getChildWithName(PropertyIds::Nodes)))
 				reject(node, "Unsupported node section: " + child.getType().toString());
 	};
@@ -379,7 +456,7 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		ids.add(id);
 
 		const auto factory = child[PropertyIds::FactoryPath].toString();
-		if (factory == "container.chain")
+		if (factory == "container.chain" || factory == "container.offline")
 		{
 			auto nested = child.getChildWithName(PropertyIds::Nodes);
 			if (nested.getNumChildren() == 0 || child.getChildWithName(PropertyIds::Parameters).getNumChildren() != 0)
@@ -392,7 +469,12 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		StringArray names;
 		if (factory == "core.gain")
 			names = { "Gain", "Smoothing", "ResetValue" };
-		else if (factory == "math.tanh" || getJitTarget(child) == JitTarget::FixedCable)
+		else if (factory == "control.pma" || factory == "control.pma_unscaled")
+			names = { "Value", "Multiply", "Add" };
+		else if (factory == "control.minmax" || factory == "control.minmax2norm")
+			names = { "Value", "Minimum", "Maximum", "Skew", "Step", "Polarity" };
+		else if (isJitControl(factory) || factory == "analyse.cable_probe" || (controls && factory == "math.mul")
+			|| factory == "math.tanh" || getJitTarget(child) == JitTarget::FixedCable)
 			names.add("Value");
 		else if (factory == "core.global_mod")
 			names = { "Index", "Value", "ProcessSignal", "Mode", "Intensity" };
@@ -432,7 +514,9 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		auto nodeId = c[PropertyIds::NodeId].toString();
 		auto parameterId = c[PropertyIds::ParameterId].toString();
 		auto key = nodeId + "." + parameterId;
-		if (!c.hasType(cable ? PropertyIds::ModulationTarget : PropertyIds::Connection)
+		const bool control = isJitControl(node[PropertyIds::FactoryPath].toString());
+		if (!(c.hasType(cable ? PropertyIds::ModulationTarget : PropertyIds::Connection)
+			|| (control && c.hasType(PropertyIds::Connection)))
 			|| c.getNumChildren() != 0 || targets.contains(key) || nodeId == rootId
 			|| !ids.contains(nodeId) || parameterId.isEmpty())
 		{
@@ -449,8 +533,17 @@ Result ValueTreeBuilder::validateJitNetwork() const
 		targets.add(key);
 	};
 	for (auto node : nodes)
+	{
 		for (auto c : node.getChildWithName(PropertyIds::ModulationTargets))
 			checkConnection(node, c, node[PropertyIds::ID].toString());
+		for (auto slot : node.getChildWithName(PropertyIds::SwitchTargets))
+		{
+			if (!slot.hasType(PropertyIds::SwitchTarget) || slot.getNumChildren() != 1
+				|| !slot.getChild(0).hasType(PropertyIds::Connections)) reject(node, "Invalid switch slot");
+			for (auto c : slot.getChildWithName(PropertyIds::Connections))
+				checkConnection(node, c, node[PropertyIds::ID].toString());
+		}
+	}
 
 	for (auto p : parameters)
 	{
@@ -518,6 +611,11 @@ void ValueTreeBuilder::rebuild()
 				return;
 
 			*this << "#include <core>";
+			if (usesJitControls(v))
+			{
+				*this << "#include <control>";
+				*this << "#include <analyse>";
+			}
 			if (ValueTreeIterator::forEach(v, [](ValueTree& n) { return getJitTarget(n) == JitTarget::FixedCable; }))
 				*this << "#include <routing>";
 			*this << "#include <math>";
@@ -528,6 +626,7 @@ void ValueTreeBuilder::rebuild()
 			Namespace impl(*this, getGlueCode(FormatGlueCode::WrappedNamespace), false);
 			addComment("Node & Parameter type declarations", Base::CommentType::FillTo80);
 			auto root = parseNode(v);
+			if (root->templateArguments.isEmpty()) root->addTemplateIntegerArgument("NV", false);
 			root->scopedId = root->scopedId.getParent().getChildId(root->scopedId.getIdentifier().toString() + "_");
 			root->flushIfNot();
 			impl.flushIfNot();
@@ -727,6 +826,94 @@ Node::Ptr ValueTreeBuilder::getNode(const NamespacedIdentifier& id, bool allowZe
 
 
 
+// Control nodes own ordinary SNEX parameter targets. Their numeric operations use the native
+// control logic, while the expression body is compiled by SNEX just like an authored formula.
+Node::Ptr ValueTreeBuilder::parseJitControl(Node::Ptr node)
+{
+	const auto n = node->nodeTree;
+	const auto path = n[PropertyIds::FactoryPath].toString();
+	const auto name = "CableStage_" + n[PropertyIds::ID].toString();
+	const auto switches = n.getChildWithName(PropertyIds::SwitchTargets);
+	const auto mode = ValueTreeIterator::getNodeProperty(n, PropertyIds::Mode).toString();
+	const bool converter = path == "control.converter";
+	const bool pma = path == "control.pma" || path == "control.pma_unscaled";
+	const bool range = path == "control.minmax" || path == "control.minmax2norm";
+	const auto modeIndex = conversion_logic::dynamic::getConverterNames().indexOf(mode, true);
+	const bool needsRate = converter && modeIndex >= 2 && modeIndex <= 4;
+	const int numInputs = n.getChildWithName(PropertyIds::Parameters).getNumChildren();
+	const bool connected = switches.isValid() || n.getChildWithName(PropertyIds::ModulationTargets).getNumChildren() > 0;
+
+	String destination = "parameter::empty";
+	bool templated = false;
+	if (connected)
+	{
+		auto dest = parseParameter(n, switches.isValid() ? Connection::CableType::SwitchTargets
+		                                                : Connection::CableType::Modulation);
+		dest->flushIfLong();
+		destination = dest->toExpression();
+		templated = !dest->templateArguments.isEmpty();
+	}
+	if (templated) *this << "template <int NV>";
+	*this << ("struct " + name);
+	{
+		StatementBlock body(*this, true);
+		*this << "__internal_property(\"IsNode\", 1);";
+		*this << "__internal_property(\"GetSelfAsObject\", 1);";
+		*this << (destination + " targets;");
+		if (converter) *this << "control::converter_logic logic;";
+		if (pma) *this << "control::pma_logic logic;";
+		if (range) *this << "control::range_logic logic;";
+		if (switches.isValid()) *this << "control::xfader_logic logic;";
+		for (int i = 0; i < numInputs; ++i)
+			*this << ("double v" + String(i) + " = 0.0;");
+		*this << "template <int P> void setParameter(double value)";
+		{
+			StatementBlock set(*this);
+			for (int i = 0; i < numInputs; ++i)
+				*this << ("if (P == " + String(i) + ") v" + String(i) + " = value;");
+			if (switches.isValid())
+			{
+				for (int i = 0; i < switches.getNumChildren(); ++i)
+				{
+					if (switches.getChild(i).getChild(0).getNumChildren() == 0) continue;
+					*this << ("targets.call<" + String(i) + ">(logic.gain(" + String(i) + ", "
+						+ String(switches.getNumChildren()) + ", v0));");
+				}
+			}
+			else if (connected)
+			{
+				String expression = "v0";
+				if (converter) expression = "logic.convert(" + String(modeIndex) + ", v0)";
+				if (pma) expression = "logic.apply(" + String((int)path.endsWith("_unscaled")) + ", v0, v1, v2)";
+				if (range) expression = "logic.convert(" + String((int)path.endsWith("2norm"))
+					+ ", v0, v1, v2, v3, v4, v5)";
+				if (path == "control.cable_expr")
+				{
+					*this << "double input = v0;";
+					expression = ValueTreeIterator::getNodeProperty(n, PropertyIds::Code).toString();
+				}
+				*this << ("targets.call(" + expression + ");");
+			}
+		}
+		*this << "void prepare(PrepareSpecs ps)";
+		{
+			StatementBlock prepare(*this);
+			if (converter) *this << "logic.prepare(ps);";
+			if (needsRate) *this << "this->setParameter<0>(v0);";
+		}
+		*this << "void reset() {}";
+		*this << "void handleHiseEvent(HiseEvent& e) {}";
+		for (int channels = 1; channels <= numChannelsToCompile; ++channels)
+		{
+			*this << ("void process(ProcessData<" + String(channels) + ">& d) {}");
+			*this << ("void processFrame(span<float, " + String(channels) + ">& d) {}");
+		}
+	}
+	node->setTemplateId(NamespacedIdentifier::fromString(getGlueCode(FormatGlueCode::WrappedNamespace) + "::" + name));
+	if (templated) node->addTemplateIntegerArgument("NV", true);
+	return node;
+}
+
 Node::Ptr ValueTreeBuilder::parseNode(const ValueTree& n)
 {
 	if (auto existing = getNode(n, true))
@@ -738,8 +925,12 @@ Node::Ptr ValueTreeBuilder::parseNode(const ValueTree& n)
 
 	if (outputFormat == Format::JitCompiledInstance)
 	{
+		const auto path = n[PropertyIds::FactoryPath].toString();
+		if (path == "container.offline") newNode->setTemplateId(NamespacedIdentifier::fromString("container::offline"));
 		if (FactoryIds::isContainer(getNodePath(n)))
 			return parseContainer(newNode);
+		if (path == "analyse.cable_probe") return newNode;
+		if (isJitControl(path)) return parseJitControl(newNode);
 
 		if (getJitTarget(n) == JitTarget::FixedCable)
 		{
@@ -1158,7 +1349,7 @@ Node::Ptr ValueTreeBuilder::parseContainer(Node::Ptr u)
 		{
 			u = wrapNode(u, NamespacedIdentifier::fromString("wrap::event"));
 		}
-		if (realPath.startsWith("offline"))
+		if (realPath.startsWith("offline") && outputFormat != Format::JitCompiledInstance)
 		{
 			u = wrapNode(u, NamespacedIdentifier::fromString("wrap::offline"));
 		}
@@ -1445,7 +1636,9 @@ void ValueTreeBuilder::parseContainerChildren(Node::Ptr container)
 		if (c.getParent().indexOf(c) == 0 || isMulti)
             numToUse = numChannelsToCompile;
 		
-		if (numToUse != -1)
+		const bool offline = outputFormat == Format::JitCompiledInstance
+			&& container->nodeTree[PropertyIds::FactoryPath].toString() == "container.offline";
+		if (numToUse != -1 && !offline)
 			children.add(parseFixChannel(c, numToUse));
 		else
 			children.add(getNode(c, false));
@@ -1643,7 +1836,7 @@ PooledParameter::Ptr ValueTreeBuilder::parseParameter(const ValueTree& p, Connec
 		auto targetRange = RangeHelpers::getDoubleRange(pTree);
 
 		auto isSameRange = RangeHelpers::equalsWithError(inputRange, targetRange, 0.001);
-		auto isUnscaledMod = cppgen::CustomNodeProperties::isUnscaledParameter(pTree);
+		auto isUnscaledMod = isUnscaledInput(pTree);
 
 		if(isSameRange || isUnscaledMod)
 			mustCreateChain = false;
@@ -1661,7 +1854,7 @@ PooledParameter::Ptr ValueTreeBuilder::parseParameter(const ValueTree& p, Connec
 
 		bool unEqualRange = false;
 
-		auto useUnnormalisedModulation = CustomNodeProperties::nodeHasProperty(p, PropertyIds::UseUnnormalisedModulation);
+		auto useUnnormalisedModulation = hasRawOutput(p);
 
 		for (auto c : cTree)
 		{
@@ -1669,7 +1862,7 @@ PooledParameter::Ptr ValueTreeBuilder::parseParameter(const ValueTree& p, Connec
             
 			auto targetRange = RangeHelpers::getDoubleRange(targetTree);
 			auto isSameRange = RangeHelpers::equalsWithError(inputRange, targetRange, 0.001);
-			auto isUnscaled = cppgen::CustomNodeProperties::isUnscaledParameter(targetTree);
+			auto isUnscaled = isUnscaledInput(targetTree);
 
 			// Only check the range if the target parameter is scaled
 			// and the source is using a scaled input range
@@ -1751,6 +1944,32 @@ Node::Ptr ValueTreeBuilder::wrapNode(Node::Ptr u, const NamespacedIdentifier& wr
 	return wn;
 }
 
+bool ValueTreeBuilder::hasRawOutput(const ValueTree& node) const
+{
+	if (outputFormat == Format::JitCompiledInstance)
+	{
+		const auto path = node[PropertyIds::FactoryPath].toString();
+		if (isJitControl(path))
+			return path == "control.pma_unscaled" || path == "control.cable_expr" || path == "control.converter"
+				|| path == "control.unscaler" || path == "control.minmax";
+	}
+	return CustomNodeProperties::nodeHasProperty(node, PropertyIds::UseUnnormalisedModulation);
+}
+
+bool ValueTreeBuilder::isUnscaledInput(const ValueTree& parameter) const
+{
+	if (outputFormat == Format::JitCompiledInstance)
+	{
+		const auto path = parameter.getParent().getParent()[PropertyIds::FactoryPath].toString();
+		const auto id = parameter[PropertyIds::ID].toString();
+		if (path == "control.pma_unscaled") return id == "Value" || id == "Add";
+		if (id == "Value" && (path == "analyse.cable_probe" || path == "control.converter"
+			|| path == "control.cable_expr" || path == "control.unscaler" || path == "control.minmax2norm"))
+			return true;
+	}
+	return CustomNodeProperties::isUnscaledParameter(parameter);
+}
+
 Connection ValueTreeBuilder::getConnection(const ValueTree& c)
 {
 	jassert(c.getType() == PropertyIds::Connection || c.getType() == PropertyIds::ModulationTarget);
@@ -1769,7 +1988,7 @@ Connection ValueTreeBuilder::getConnection(const ValueTree& c)
 
 	rc.targetRange = RangeHelpers::getDoubleRange(targetTree);
 	
-	if (cppgen::CustomNodeProperties::isUnscaledParameter(targetTree))
+	if (isUnscaledInput(targetTree))
 		rc.targetRange = {};
 
 	if (c.getParent().getType() == PropertyIds::ModulationTargets)
@@ -2073,7 +2292,7 @@ snex::cppgen::PooledParameter::Ptr ValueTreeBuilder::createParameterFromConnecti
 
 		auto n = pTree[PropertyIds::ID].toString();
 
-		auto useNormalisedMod = CustomNodeProperties::nodeHasProperty(pTree, PropertyIds::UseUnnormalisedModulation);
+		auto useNormalisedMod = hasRawOutput(pTree);
 
 		if (allowPlainParameterChild && (RangeHelpers::isEqual(tr, sr) || useNormalisedMod) && !tr.inv)
 		{
@@ -3113,7 +3332,8 @@ void ValueTreeBuilder::RootContainerBuilder::addModulationConnections()
 
 				StackVariable sv(parent, mId + "_p", TypeInfo(Types::ID::Dynamic, false, true));
 
-				sv << mId << ".getWrappedObject().getParameter()";
+				sv << mId << (outputFormat == Format::JitCompiledInstance ? ".targets" : ".getWrappedObject().getParameter()");
+				if (outputFormat == Format::JitCompiledInstance) sv.flushIfNot();
 
 				sv.flushIfNot();
 
@@ -3162,16 +3382,18 @@ void ValueTreeBuilder::RootContainerBuilder::addModConnection(ValueTree& t, Node
 
 	if (pIndex != -1)
 	{
-		def << "_p.getParameterT";
-		
-		def << "(" << pIndex << ")";
+		if (outputFormat == Format::JitCompiledInstance)
+			def << "_p.get<" << pIndex << ">()";
+		else def << "_p.getParameterT(" << pIndex << ")";
 	}
 	else
 	{
 		if (outputFormat != Format::JitCompiledInstance && !ValueTreeIterator::needsModulationWrapper(m->nodeTree))
 			def << ".getWrappedObject()";
 
-		def << ".getParameter()";
+		if (outputFormat == Format::JitCompiledInstance && isJitControl(m->nodeTree[PropertyIds::FactoryPath].toString()))
+			def << ".targets";
+		else def << ".getParameter()";
 	}
 
 	if (outputFormat == Format::JitCompiledInstance)

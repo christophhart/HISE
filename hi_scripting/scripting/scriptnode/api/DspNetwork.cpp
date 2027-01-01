@@ -98,12 +98,40 @@ struct DspNetwork::GraphSourceSynchroniser : public ValueTree::Listener,
 	ValueTree root;
 	ExternalScriptFile::Ptr file;
 	dsl::Compiler::SourceMap map;
+	std::vector<dsl::Compiler::CableProbe> probes;
 	std::atomic<bool> active { true };
 	uint32 lastChange = 0;
 	bool pending = false;
 	bool debugInstances = false;
 	std::map<String, UriLocation> declarations;
 };
+
+bool DspNetwork::Holder::readLiveCableProbes(const String& uri, std::vector<LiveCableProbe>& result, String& debugGraph)
+{
+	// Retirement takes the holder's write lock. Resolve even the network itself inside this scope.
+	if (auto lock = SimpleReadWriteLock::ScopedTryReadLock(getNetworkLock()))
+	{
+		result.clear();
+		debugGraph.clear();
+		auto* network = getActiveNetwork();
+		if (!network || !network->graphSource || !network->graphSource->isEditorChange() ||
+		    !network->initialised || !network->exceptionHandler.isOk()) return true;
+
+		if (network->isGraphDebugging()) debugGraph = network->graphSource->file->getFile().getFullPathName();
+		for (const auto& entry : network->graphSource->probes)
+		{
+			if (entry.location.uri != uri) continue;
+			auto* node = dynamic_cast<InterpretedNode*>(network->getNodeWithId(entry.nodeId));
+			if (!node || !node->isActive(true)) continue;
+
+			auto* object = node->getWrapperType().getWrappedObject().getObjectAsMotherNode();
+			if (auto* probe = dynamic_cast<analyse::cable_probe*>(object))
+				result.push_back({ entry.placementId, entry.location, probe->getLatestValue() });
+		}
+		return true;
+	}
+	return false;
+}
 
 bool DspNetwork::isGraphDebugging() const
 {
@@ -1870,7 +1898,11 @@ void DspNetwork::Holder::clearAllNetworks()
 {
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	failedGraphIds.clear();
-	if (auto jp = dynamic_cast<JavascriptProcessor*>(this)) jp->clearGraphDebugSessions();
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(this))
+	{
+		jp->clearGraphDebugSessions();
+		jp->clearGraphLibraryWatches();
+	}
 #endif
 	ReferenceCountedArray<DspNetwork> oldNetworks;
 
@@ -1891,10 +1923,17 @@ void DspNetwork::Holder::clearAllNetworks()
 }
 
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-void DspNetwork::Holder::recompileGraphs()
+void DspNetwork::Holder::stopGraphsForRetry()
 {
+	for (auto* network : networks)
+		if (network->hasGraphSource()) network->stopGraph();
+}
+
+hise::UriError DspNetwork::Holder::recompileGraphs()
+{
+	auto status = UriError::ok();
 	auto* jp = dynamic_cast<JavascriptProcessor*>(this);
-	if (jp == nullptr || (networks.isEmpty() && failedGraphIds.isEmpty())) return;
+	if (jp == nullptr || (networks.isEmpty() && failedGraphIds.isEmpty())) return status;
 
 	const auto sources = BackendDllManager::getNetworkSources(dynamic_cast<Processor*>(this)->getMainController());
 	StringArray ids;
@@ -1917,7 +1956,7 @@ void DspNetwork::Holder::recompileGraphs()
 		ids.addIfNotAlreadyThere(network->getId());
 		retired.add(network);
 	}
-	if (ids.isEmpty()) return;
+	if (ids.isEmpty()) return status;
 
 	for (auto* session : jp->getGraphDebugSessions())
 		if (auto node = session->node.get())
@@ -1940,12 +1979,31 @@ void DspNetwork::Holder::recompileGraphs()
 	{
 		const auto source = sources.find(id);
 		if (source == sources.end() || source->second.snex == File())
-			continue;
-		if (getOrCreate(id) == nullptr)
 		{
-			if (id == activeId) failedGraphIds.insert(0, id);
-			else failedGraphIds.add(id);
+			failedGraphIds.addIfNotAlreadyThere(id);
+			if (status.wasOk()) status = UriError::fail("Missing SNEX graph: " + id);
+			continue;
 		}
+
+		auto* graph = getOrCreate(id);
+		if (status.failed() || (graph && graph->getExceptionHandler().isOk())) continue;
+		// A dropdown graph can fail without an onInit call to propagate its diagnostic.
+		status = UriError::fail("Cannot compile SNEX graph: " + id);
+		status.uri = source->second.snex.getFullPathName();
+		if (auto session = jp->getFirstSnexSession(source->second.snex))
+		{
+			for (const auto& issue : session->errorProvider.getErrorList(UriError::Compilation))
+			{
+				if (issue.first.errorType != UriError::Error) continue;
+				status = issue.first;
+				break;
+			}
+		}
+	}
+	if (failedGraphIds.contains(activeId))
+	{
+		failedGraphIds.removeString(activeId);
+		failedGraphIds.insert(0, activeId);
 	}
 	if (activeId.isNotEmpty() || debuggedId.isNotEmpty())
 	{
@@ -1957,6 +2015,7 @@ void DspNetwork::Holder::recompileGraphs()
 		}
 		setActiveNetwork(selected);
 	}
+	return status;
 }
 #endif
 
@@ -2170,7 +2229,7 @@ struct GraphDebugNode final : public SnexCallableObjectNode, public snex::SnexSe
 		// Compile the first instance now to obtain the factory metadata and report source errors
 		// before constructing the network. Subsequent placements must not share DSP state.
 		auto first = compile();
-		if (first->getLastResult().failed()) return UriError::fail(first->getLastResult().getErrorMessage());
+		if (first->getLastResult().failed()) return first->getLastCompileError();
 		auto create = [first, compile](OpaqueNode& node, bool) mutable
 		{
 			auto s = first != nullptr ? std::exchange(first, SessionPtr()) : compile();
@@ -2193,12 +2252,15 @@ static UriError compileGraphImports(const dsl::Compiler::Model& model, const sne
                                     bool debugInstances, dll::SnobCollection::Ptr& local)
 {
 #if HISE_INCLUDE_SNOB
-	const auto source = pp.sourceWithoutGraphs();
+	const auto localSource = pp.sourceWithoutGraphs();
 	std::vector<dll::SnobCollection::Entry> entries;
 	PolyHandler voices(holder.isPolyphonic());
 	for (const auto& name : model.instantiated)
 	{
+		const auto& source = model.wrappedSources.count(name) ? model.wrappedSources.at(name) : localSource;
 		auto node = cd.withInstanceId(name).withPolyHandler(&voices);
+		if (auto lines = model.wrappedSourceLines.find(name); lines != model.wrappedSourceLines.end())
+			node.sourceLines = lines->second;
 		if (debugInstances)
 		{
 #if SNEX_INTERPRETER_BACKEND
@@ -2252,7 +2314,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 	{
 		if (files.usesGraph())
 		{
-			// A failed selection must not leave another network playing in its place.
+			// Keep the target even when the first dropdown selection fails before a network exists.
+			failedGraphIds.addIfNotAlreadyThere(id);
 			setActiveNetwork(nullptr);
 			const auto& f = files.snex;
 			auto factory = jp->getSnexFactoryReference();
@@ -2301,7 +2364,10 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 			pp.setIncludableLibraryNamespaces(snex::Types::SnexObjectDatabase::getAvailableLibraryList());
 
 			String processed;
-			auto analysis = snex::jit::Diagnostics::prepare({ code, baseLocation, cd.numChannels }, pp, processed);
+			snex::jit::Diagnostics::Source graphDocument { code, baseLocation, cd.numChannels };
+			JavascriptProcessor::LibraryCompilation graphLibraries(*jp, id);
+			graphDocument.sourceLibraries = session->getSourceLibraries();
+			auto analysis = snex::jit::Diagnostics::prepare(graphDocument, pp, processed);
 			bool failed = !analysis->rootScope;
 			for (const auto& issue : analysis->blockIssues)
 			{
@@ -2312,7 +2378,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 
 			for (const auto& block : pp.blocksFound)
 			{
-				if (block.parameters)
+				if (block.parameters || block.library)
 					continue;
 
 				auto graphId = block.name.isEmpty() ? f.getFileNameWithoutExtension() : block.name;
@@ -2325,6 +2391,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					input.source = block.source;
 					input.origin = cd.url.second;
 					input.originalIndices = block.originalIndices;
+					input.enableCableProbes = true;
 
 					input.available = &analysis->embeddedNodes;
 
@@ -2335,7 +2402,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						return nullptr;
 					}
 
-					auto output = C::compile(input, cat);
+					auto output = snex::jit::SourceLibraries::processGraph(graphDocument.sourceLibraries, input, cat,
+					                                                      false, &pp);
 					for (const auto& error : output.errors) report(error);
 					if (!output.errors.isEmpty()) return nullptr;
 
@@ -2364,6 +2432,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					newNetwork->graphSource = std::make_shared<GraphSourceSynchroniser>(
 						newNetwork->getValueTree(), ef, code, std::move(output.sourceMap));
 					auto& source = *newNetwork->graphSource;
+					source.probes = std::move(output.probes);
 					source.debugInstances = session->isUsingInterpreter();
 					for (auto child : *analysis->rootScope)
 					{
@@ -2375,9 +2444,10 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						source.declarations.emplace("project." + name, location);
 					}
 					// A failed factory may have installed a placeholder alongside live sibling nodes.
-					if (!newNetwork->getExceptionHandler().isOk()) newNetwork->stopGraph();
+					graphLibraries.succeeded = newNetwork->getExceptionHandler().isOk();
+					if (!graphLibraries.succeeded) newNetwork->stopGraph();
 					networks.add(newNetwork);
-
+					failedGraphIds.removeString(id);
 					setActiveNetwork(newNetwork);
 
 					return newNetwork;
@@ -2471,6 +2541,9 @@ void DspNetwork::Holder::saveNetworks(ValueTree& d) const
 		{
 			auto c = n->getValueTree().createCopy();
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (n->hasGraphSource()) snex::cppgen::ValueTreeBuilder::stripCableProbes(c);
+#endif
 #if USE_BACKEND
 
 			auto embedResources = dynamic_cast<const ControlledObject*>(this)->getMainController()->shouldEmbedAllResources();

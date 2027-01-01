@@ -35,16 +35,123 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 		for (const auto& symbol : unresolved)
 			if (ast.constants.count(symbol.first))
 				errors.push_back({ symbol.second, "Declare constant before use: " + symbol.first });
-		if (errors.empty() && ast.id.isEmpty()) errors.push_back({ getOffset(), interfaceOnly ? "Missing parameter export" : "Missing graph export" });
+		for (auto& test : ast.tests)
+		{
+			if (test.suiteName.isNotEmpty() || test.description.isNotEmpty()) continue;
+			StringArray names;
+			auto collect = [&](auto& self, const Outputs& outputs) -> void
+			{
+				for (const auto& slot : outputs)
+					for (const auto& stage : slot)
+					{
+						if (!stage.reference && ast.declarations.count(stage.path))
+							names.addIfNotAlreadyThere(stage.path);
+						self(self, stage.next);
+					}
+			};
+			collect(collect, test.input.outputs);
+			if (names.size() == 1)
+			{
+				const auto at = ast.declarations.at(names[0]).offset;
+				if (auto it = ast.declarationComments.find(at); it != ast.declarationComments.end())
+					test.description = description(it->second);
+			}
+		}
+		if (!library && errors.empty() && ast.id.isEmpty() && ast.tests.empty())
+			errors.push_back({ getOffset(), interfaceOnly ? "Missing parameter export" : "Missing graph export" });
 		processed = true;
 	}
 
+	struct Directive
+	{
+		StringArray parts;
+		String alias, pin, comment;
+		int offset = 0, end = 0, aliasOffset = -1;
+		bool wildcard = false, relative = false;
+	};
+
+	std::vector<Directive> imports, exports;
+	std::map<String, int> nativeExports;
+	bool binding = false, library = false;
 	GraphAST ast;
 	bool interfaceOnly = false, recoverMembers = false;
 	String graphId;
 
 private:
 	String identifier() { return parseIdentifier().toString(); }
+
+	static String qualifiedName(TokenIterator<T>& tokens, int& end)
+	{
+		end = tokens.getOffset() + tokens.currentValue.toString().length();
+		auto name = tokens.parseIdentifier().toString();
+
+		while (tokens.currentType == T::doubleColon || tokens.currentType == T::dot)
+		{
+			name << (tokens.currentType == T::dot ? "." : "::");
+			tokens.skip();
+			end = tokens.getOffset() + tokens.currentValue.toString().length();
+			name << tokens.parseIdentifier().toString();
+		}
+
+		return name;
+	}
+
+	Directive directive(bool exporting)
+	{
+		Directive result;
+		result.offset = getOffset();
+
+		if (exporting && matchIf(T::mul))
+		{
+			result.wildcard = true;
+			return result;
+		}
+
+		result.end = getOffset() + currentValue.toString().length();
+		result.relative = !exporting && currentType == T::colon;
+		result.parts.add(result.relative ? graphId : identifier());
+
+		if (!exporting && currentType == T::colon)
+		{
+			// Read the tuple as text before the scalar lexer combines components into a float.
+			const auto start = p;
+
+			for (int i = 0; i < 3; ++i)
+			{
+				if (i != 0 && *p == '.') ++p;
+				else if (i != 0) location.throwError("Expected an exact version, e.g. :1.5.0");
+
+				if (*p < '0' || *p > '9') location.throwError("Expected an exact version, e.g. :1.5.0");
+				while (*p >= '0' && *p <= '9') ++p;
+			}
+
+			result.pin = String(start, p);
+			result.end = getOffset() + 1 + result.pin.length();
+			skip();
+		}
+
+		while (matchIf(T::doubleColon) || matchIf(T::dot))
+		{
+			if (exporting && currentType == T::mul)
+			{
+				result.wildcard = true;
+				skip();
+				return result;
+			}
+
+			result.end = getOffset() + currentValue.toString().length();
+			result.parts.add(identifier());
+		}
+
+		if (currentType == T::identifier && currentValue.toString() == "as")
+		{
+			skip();
+			result.aliasOffset = getOffset();
+			result.alias = identifier();
+		}
+
+		return result;
+	}
 
 	std::map<String, int> unresolved;
 	using Constant = GraphAST::Constant;
@@ -70,6 +177,15 @@ private:
 		auto tokens = TokenIterator<T>(body.content);
 		while (!tokens.isEOF())
 		{
+			if (binding && tokens.currentType == T::identifier)
+			{
+				const int at = tokens.getOffset();
+				int last = at;
+				const auto name = qualifiedName(tokens, last);
+				ast.names.push_back({ name, "", {}, body.offset + at, -1, body.offset + last });
+				continue;
+			}
+
 			if (tokens.currentType == T::identifier)
 				ast.names.push_back({ tokens.currentValue.toString(), "", {}, body.offset + tokens.getOffset() });
 			tokens.skip();
@@ -99,18 +215,29 @@ private:
 		const auto type = identifier();
 		if (interfaceOnly && type != "range" && type != "value")
 			location.throwError("Only value and range constants are allowed in #parameters");
+		if (type == "sweep")
+		{
+			const int at = getOffset();
+			const auto name = identifier();
+			if (nameTaken(name) || name == "true" || name == "false")
+				throw TokenLocation::Error{ at, "Invalid or duplicate constant: " + name };
+			ast.definitions.push_back({ name, at });
+			document(at, comment);
+			ast.sweeps.emplace(name, parseSweepList());
+			return;
+		}
 		if (type == "value") body.kind = Constant::Value;
 		else if (type == "range") body.kind = Constant::Range;
 		else if (type == "expr") body.kind = Constant::Formula;
 		else if (type == "convert") body.kind = Constant::Convert;
 		else if (type == "operator") body.kind = Constant::Operator;
-		else location.throwError("Expected value, range, expr, convert or operator after const");
+		else location.throwError("Expected value, sweep, range, expr, convert or operator after const");
 		const auto at = getOffset();
 		const auto name = identifier();
 		ast.definitions.push_back({ name, at });
 		document(at, comment);
 		body.trace.emplace_back(name, at);
-		if (ast.constants.count(name) || ast.declarations.count(name) || name == "true" || name == "false")
+		if (nameTaken(name) || name == "true" || name == "false")
 			location.throwError("Invalid or duplicate constant: " + name);
 		if (matchIf(T::lessThan))
 		{
@@ -199,7 +326,31 @@ private:
 		}
 		if (interfaceOnly && currentType != T::const_ && currentType != T::using_)
 			location.throwError("Expected const, using or export in #parameters");
-		if (matchIf(T::import_))
+		if (currentType == T::identifier && currentValue.toString() == "run")
+		{
+			parseTest(comment);
+			return;
+		}
+		if (binding && matchIf(T::import_))
+			imports.push_back(directive(false));
+		else if (library && matchIf(T::export_))
+		{
+			if (currentType == T::identifier && currentValue.toString() == "namespace")
+			{
+				skip();
+				const int at = getOffset();
+				const auto name = identifier();
+
+				if (!nativeExports.emplace(name, at).second)
+					throw TokenLocation::Error{ at, "Duplicate namespace export " + name };
+			}
+			else
+			{
+				exports.push_back(directive(true));
+				exports.back().comment = comment.raw;
+			}
+		}
+		else if (matchIf(T::import_))
 		{
 			const auto at = getOffset();
 			const auto name = identifier();
@@ -211,12 +362,15 @@ private:
 		else if (matchIf(T::using_) || matchIf(T::define_) || matchIf(T::template_))
 		{
 			const bool instance = keyword == T::define_;
+			if (instance && library)
+				location.throwError("Define instances in the consuming graph, not in a library");
+
 			if (instance) match(T::at);
 			const auto at = getOffset();
 			const auto name = identifier();
 			ast.definitions.push_back({ name, at });
 			document(at, comment);
-			if (ast.declarations.count(name) || ast.constants.count(name)) location.throwError("Duplicate declaration: " + name);
+			if (nameTaken(name)) location.throwError("Duplicate declaration: " + name);
 			auto& declaration = ast.declarations[name];
 			declaration.isInstance = instance;
 			declaration.offset = at;
@@ -289,7 +443,7 @@ private:
 			}
 		}
 		else
-			location.throwError("Expected const, using, define, template, import, export, .class or @id");
+			location.throwError("Expected const, using, define, template, import, export, run, .class or @id");
 
 		match(T::semicolon);
 	}
@@ -416,15 +570,29 @@ private:
 
 	String path(bool reference = false)
 	{
-		ast.names.push_back({ currentValue.toString(), reference ? "@" : "", {}, getOffset() });
+		const auto offset = getOffset();
+		const bool formal = !ast.definitions.empty() && !ast.definitions.back().end
+		                 && ast.definitions.back().formals.count(currentValue.toString());
+
+		if (binding && !reference && !formal)
+		{
+			int end = -1;
+			auto name = qualifiedName(*this, end);
+			ast.names.push_back({ name, "path", {}, offset, -1, end });
+			return name;
+		}
+
+		// Instance and formal endpoints are member access, never namespace qualification.
 		auto result = identifier();
-		while (matchIf(T::dot))
+		ast.names.push_back({ result, reference ? "@" : "", {}, offset });
+		while (matchIf(T::dot) || (!reference && !formal && matchIf(T::doubleColon)))
 		{
 			// Keep the receiver at @node.; for analysis. The linker will reject the empty input.
 			if (recoverMembers && reference && currentType == T::semicolon) return result + ".";
 			if (reference) ast.names.push_back({ currentValue.toString(), "member", result, getOffset() });
 			result << "." << identifier();
 		}
+
 		return result;
 	}
 
@@ -440,8 +608,161 @@ private:
 		return index;
 	}
 
+	bool nameTaken(const String& name) const
+	{
+		return ast.declarations.count(name) || ast.constants.count(name) || ast.sweeps.count(name);
+	}
+
+	static String description(const Comment& comment)
+	{
+		if (comment.raw.isEmpty()) return {};
+		auto report = hise::JavadocParser::parse(comment.raw + "*/");
+		return report.data[hise::javadoc::Keys::description].toString().trim();
+	}
+
+	static double testNumber(const Property& item)
+	{
+		const auto& v = item.value;
+		if (!(v.isInt() || v.isInt64() || v.isDouble()) || !std::isfinite((double)v))
+			throw TokenLocation::Error{ item.offset, "Expected a finite number or earlier numeric constant" };
+		return (double)v;
+	}
+
+	double parseNumber()
+	{
+		Property item;
+		item.offset = getOffset();
+		parseValue(item);
+		return testNumber(item);
+	}
+
+	std::vector<double> parseSweepList()
+	{
+		match(T::openBrace);
+		if (currentType == T::closeBrace) location.throwError("Empty sweep");
+		std::vector<double> values;
+		do values.push_back(parseNumber()); while (matchIf(T::comma));
+		match(T::closeBrace);
+		return values;
+	}
+
+	std::vector<double> parseSweep()
+	{
+		if (currentType == T::openBrace) return parseSweepList();
+		if (currentType == T::identifier)
+		{
+			auto it = ast.sweeps.find(currentValue.toString());
+			if (it != ast.sweeps.end())
+			{
+				ast.names.push_back({ it->first, "", {}, getOffset() });
+				skip();
+				return it->second;
+			}
+		}
+		return { parseNumber() };
+	}
+
+	size_t testLength = 0;
+	int observationIndex = 0;
+
+	void parseTest(const Comment& comment)
+	{
+		GraphAST::Test test;
+		test.offset = getOffset();
+		document(test.offset, comment);
+		test.description = description(comment);
+		skip();
+		if (currentType == T::identifier)
+		{
+			auto look = static_cast<const TokenIterator<T>&>(*this);
+			look.skip();
+			if (look.currentType == T::openParen)
+			{
+				if (!library) location.throwError("SNEX suite calls are only allowed in #lib");
+				test.suiteName = identifier();
+				match(T::openParen);
+				if (!matchIf(T::closeParen)) location.throwError("SNEX suite calls take no arguments");
+				test.end = getOffset() + 1;
+				match(T::semicolon);
+				ast.tests.push_back(std::move(test));
+				return;
+			}
+		}
+		auto& input = test.input;
+		input.name = "Input";
+		input.offset = getOffset();
+		test.values = parseSweep();
+		if (currentType == T::openBracket)
+		{
+			parseProperties(input.properties, true, nullptr, true);
+			for (auto it = input.properties.begin(); it != input.properties.end(); ++it)
+			{
+				if (it->key != "sampleRate") continue;
+				test.sampleRate = testNumber(*it);
+				if (test.sampleRate <= 0.0) throw TokenLocation::Error{ it->offset, "Expected a positive sampleRate" };
+				input.properties.erase(it);
+				break;
+			}
+		}
+		ScopedValueSetter<size_t> scope(testLength, test.values.size());
+		parseArrow(input.outputs, true);
+		test.end = getOffset() + 1;
+		match(T::semicolon);
+		ast.tests.push_back(std::move(test));
+	}
+
+	bool startsProbe() const
+	{
+		if (currentType == T::branch) return true;
+		if (!testLength) return false;
+		if (currentType == T::identifier)
+			return ast.sweeps.count(currentValue.toString()) || (constant() && constant()->kind == Constant::Value);
+		if (currentType != T::openBrace)
+			return currentType == T::literal || currentType == T::minus || currentType == T::plus;
+
+		// Braces also introduce ordinary inline transforms. Only the assertion suffix distinguishes a list.
+		auto look = static_cast<const TokenIterator<T>&>(*this);
+		look.skip();
+		look.skipToBoundary({ T::closeBrace, T::semicolon });
+		if (!look.matchIf(T::closeBrace)) return false;
+		return look.currentType == T::tilde || look.currentType == T::branch;
+	}
+
+	Stage parseProbe()
+	{
+		Stage stage;
+		stage.offset = getOffset();
+		stage.reference = false;
+		stage.path = "$probe";
+		stage.probe = std::make_shared<GraphAST::Probe>();
+		auto& probe = *stage.probe;
+		const auto comment = leadingComment();
+		if (currentType != T::branch)
+		{
+			probe.expected = parseSweep();
+			if (probe.expected.size() != testLength)
+				throw TokenLocation::Error{ stage.offset, "Expected sweep length must match input sweep length" };
+			if (matchIf(T::tilde))
+			{
+				const int at = getOffset();
+				probe.tolerance = parseNumber();
+				if (probe.tolerance < 0.0) throw TokenLocation::Error{ at, "Expected a non-negative tolerance" };
+			}
+		}
+		probe.offset = getOffset();
+		match(T::branch);
+		stage.end = probe.offset + 1;
+		document(probe.offset, comment);
+		probe.label = description(comment);
+		if (probe.label.isEmpty()) probe.label = program.substring(stage.offset, stage.end);
+		if (probe.label == "?") probe.label << " (probe " << ++observationIndex << ")";
+		parseArrow(stage.next);
+		return stage;
+	}
+
 	Stage parseStage(bool data)
 	{
+		if (!data && startsProbe()) return parseProbe();
 		Stage stage;
 		stage.offset = getOffset();
 		stage.reference = matchIf(T::at);
@@ -595,7 +916,10 @@ private:
 		else if (currentType == T::identifier)
 		{
 			const int symbolOffset = getOffset();
-			const auto symbol = identifier();
+			int end = -1;
+			const auto symbol = binding ? qualifiedName(*this, end) : identifier();
+			if (binding && symbol != "true" && symbol != "false")
+				ast.names.push_back({ symbol, "", {}, symbolOffset, -1, end });
 			if (symbol == "true" || symbol == "false") item.value = symbol == "true";
 			else
 			{
@@ -617,6 +941,7 @@ private:
 
 	bool startsCableArgument() const
 	{
+		if (currentType == T::branch) return true;
 		if (currentType == T::at)
 		{
 			auto look = static_cast<const TokenIterator<T>&>(*this);
@@ -635,6 +960,7 @@ private:
 		if (currentType != T::openParen) return false;
 		auto look = static_cast<const TokenIterator<T>&>(*this);
 		look.skip();
+		if (look.currentType == T::branch) return true;
 		if (look.currentType == T::at)
 		{
 			look.skipToBoundary({ T::arrow, T::plus, T::branch, T::comma, T::pipe, T::closeParen }, AnglePolicy::Templates);

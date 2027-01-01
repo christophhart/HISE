@@ -39,11 +39,55 @@ struct Normalizer : public PassBase
 	Normalizer(const GraphAST& source, const metadata::Catalogue& records) : ast(source), catalogue(records) {}
 
 	using Trace = GraphAST::Trace;
-	std::map<int, Trace> origins;
+	// Index by diagnostic, not source offset: two placements can fail at the same library token.
+	std::map<size_t, Trace> origins;
 	Trace activeTrace;
 	ModelBuilder* analysis = nullptr;
 	bool linked = false;
-	std::vector<TokenLocation::Error> recovered;
+	int templateExpansions = 0;
+	std::vector<std::pair<TokenLocation::Error, Trace>> recovered;
+
+	std::vector<Linker::Tap> taps;
+
+	void attachProbes(GraphAST& result, const Compiler::Input& input, Compiler::Output& output)
+	{
+		if (taps.empty()) return;
+		const auto* record = catalogue.find("analyse.cable_probe");
+		const auto* value = record ? record->findParameter("Value") : nullptr;
+		if (!value || !value->unscaled)
+			throw TokenLocation::Error{ taps.front().stage.offset, "Expected unscaled analyse.cable_probe.Value" };
+
+		Expression offline;
+		offline.path = "container.offline";
+		for (auto& tap : taps)
+		{
+			auto& stage = tap.stage;
+			const auto& probe = *stage.probe;
+			auto& node = offline.children.emplace_back();
+			node.path = "analyse.cable_probe";
+			node.offset = probe.offset;
+			node.id = ids.allocate("cable_probe");
+			node.automated.add("Value");
+			auto& row = node.parameters.emplace_back();
+			NetworkHelpers::factoryInput(node, value->info, row);
+			row.unscaled = true;
+			stage.path = node.id;
+			stage.parameter = "Value";
+			output.probes.push_back({ node.id, probe.label, input.locationAt(probe.offset),
+			                          probe.expected, probe.tolerance, tap.placementId });
+			tap.slot->push_back(std::move(stage));
+		}
+		auto& children = result.graph.children;
+		if (!children.empty() && children.front().path == offline.path)
+		{
+			for (auto& node : offline.children) children.front().children.push_back(std::move(node));
+		}
+		else
+		{
+			offline.id = ids.allocate("offline");
+			children.insert(children.begin(), std::move(offline));
+		}
+	}
 
 	GraphAST normalize()
 	{
@@ -66,7 +110,8 @@ struct Normalizer : public PassBase
 				result.rows = std::move(exported.rows);
 				result.directExport = false;
 			}
-			append(root, std::move(exported));
+			if (!ast.cableTestRoot)
+				append(root, std::move(exported));
 			Nodes offline;
 			for (const auto& entry : ast.declarations)
 			{
@@ -90,16 +135,20 @@ struct Normalizer : public PassBase
 			allocate(root);
 			if (errors.empty())
 			{
-				Linker(catalogue, scopes, activeTrace).link(result, analysis);
+				Linker(catalogue, scopes, activeTrace).link(result, analysis, taps);
 				linked = true;
 			}
 		}
 		catch (const TokenLocation::Error& e)
 		{
-			if (!activeTrace.empty()) origins[e.charIndex] = activeTrace;
+			if (!activeTrace.empty()) origins.emplace(errors.size(), activeTrace);
 			errors.push_back(e);
 		}
-		errors.insert(errors.end(), recovered.begin(), recovered.end());
+		for (auto& item : recovered)
+		{
+			origins.emplace(errors.size(), std::move(item.second));
+			errors.push_back(std::move(item.first));
+		}
 		processed = true;
 		return result;
 	}
@@ -390,8 +439,9 @@ private:
 		else if (declaration != ast.declarations.end())
 		{
 			const auto& d = declaration->second;
+			const auto& name = d.originalName.isEmpty() ? e.path : d.originalName;
 			// Detect recursive expansion at the same authored call, not Twice<Twice<T>>.
-			if (calls.contains(e.offset)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + e.path };
+			if (calls.contains(e.offset)) throw TokenLocation::Error{ e.offset, "Cyclic reference: " + name };
 			if (d.isInstance && !placed.addIfNotAlreadyThere(e.path))
 				throw TokenLocation::Error{ e.offset, "Duplicate placement of @" + e.path };
 			if (!e.children.empty() && (operand != nullptr || d.isInstance))
@@ -405,13 +455,27 @@ private:
 			}
 			calls.add(e.offset);
 			const int inner = d.isInstance ? 0 : (int)scopes.size();
-			if (!d.isInstance) scopes.push_back({ scope, {}, e.path });
+			if (!d.isInstance) scopes.push_back({ scope, {}, name });
 			if ((int)e.arguments.size() != d.formals.size())
-				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + e.path };
+				throw TokenLocation::Error{ e.offset, "Wrong template arity for " + name };
+			if (!d.formals.isEmpty())
+				++templateExpansions;
 			for (int i = 0; i < d.formals.size(); ++i)
 				bindings.emplace(std::make_pair(inner, d.formals[i]), Binding{ e.arguments[i], scope });
 			auto nested = trace;
-			nested.emplace_back(e.path, d.offset);
+			// A consumer definition invokes its prototype on the RHS, not at the declared name.
+			int frameOffset = d.offset;
+			if (d.originalName.isEmpty())
+			{
+				const auto target = ast.declarations.find(d.expression.path);
+				if (target != ast.declarations.end() && target->second.originalName.isNotEmpty())
+					frameOffset = d.expression.offset;
+			}
+			nested.emplace_back(name, frameOffset);
+			// Capture inline names before descending. Imported bodies have no consumer invocation range.
+			if (d.originalName.isNotEmpty() && !e.invocation.range.isEmpty())
+				if (const auto* id = GraphAST::find(e.properties, "ID"))
+					nested.emplace_back(id->value.toString(), e.offset);
 			node = instantiate(d.expression, inner, operand, cable, nested, d.structured ? nullptr : exported);
 			// The outermost structured declaration owns the public interface, not an extra nested chain.
 			if (exported && d.structured)
@@ -428,6 +492,7 @@ private:
 					Expression chain;
 					chain.path = "container.chain";
 					chain.scope = inner;
+					chain.trace = nested;
 					chain.children.push_back(std::move(node));
 					node = std::move(chain);
 				}
@@ -439,7 +504,7 @@ private:
 			else
 			{
 				node.innerScope = inner;
-				node.prototypeName = e.path;
+				node.prototypeName = name;
 				for (auto& p : node.properties)
 				{
 					p.inlineOverride = false;
@@ -454,15 +519,11 @@ private:
 			for (const auto& child : e.children) node.children.push_back(instantiate(child, scope, nullptr, false, trace));
 		}
 		else if (e.path == "empty" && !operand && e.children.empty()) node.path = "container.chain";
-		else if (e.path == "oversample" || e.path == "wrap.oversample" || e.path == "chain"
-		         || e.path == "frame" || e.path == "offline" || e.path == "fix_block"
-		         || e.path == "modchain" || e.path == "soft_bypass")
+		else if (auto wrapper = NetworkHelpers::wrapperPath(e.path, catalogue); wrapper.isNotEmpty())
 		{
 			if (operand && !e.children.empty()) throw TokenLocation::Error{ e.offset, "Wrapper already applied" };
 			if (!operand && e.children.empty()) throw TokenLocation::Error{ e.offset, "Missing wrapper child" };
-			if (e.path == "frame" || e.path == "fix_block") node.path = "wrap." + e.path;
-			else if (e.path.endsWith("oversample")) node.path = "wrap.oversample";
-			else node.path = "container." + e.path;
+			node.path = wrapper;
 			append(node, operand ? std::move(*operand) : instantiate(e.children.front(), scope, nullptr, false, trace));
 		}
 		else if (operand || !e.children.empty())
@@ -556,6 +617,21 @@ private:
 			for (size_t i = 0; i < slot.size(); ++i)
 			{
 				auto& stage = slot[i];
+				if (stage.probe)
+				{
+					// A measurement is a sibling of the continuation, never its source.
+					if (stage.next.size() > 1 || (stage.matchInput && stage.next.empty()))
+						throw TokenLocation::Error{ stage.offset, "Expected a single continuing cable for probe" };
+					stage.reference = true;
+					if (!stage.next.empty())
+					{
+						auto targets = std::move(stage.next.front());
+						stage.next.clear();
+						for (auto& target : targets) target.matchInput |= stage.matchInput;
+						slot.insert(slot.begin() + i + 1, targets.begin(), targets.end());
+					}
+					continue;
+				}
 				if (stage.reference)
 				{
 					expand(stage.next, offline);
@@ -626,8 +702,7 @@ private:
 				if (!analysis || row.kind != Row::Parameter || !calls.isEmpty()) throw;
 				bucket.resize(checkpoint);
 				row.outputs.clear();
-				origins[e.charIndex] = activeTrace;
-				recovered.push_back(e);
+				recovered.emplace_back(e, activeTrace);
 			}
 		}
 	}

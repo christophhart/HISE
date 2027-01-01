@@ -55,6 +55,9 @@ using String = juce::String;
 
 #if HISE_INCLUDE_SNEX_PREPROCESSOR
 #include "snex_parser/snex_jit_PreProcessor.cpp"
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "snex_parser/snex_SourceLibraries.cpp"
+#endif
 #endif
 
 #include "snex_cpp_builder/snex_jit_CppBuilder.cpp"
@@ -206,6 +209,7 @@ const hise::javadoc::Resource& getResource()
 
 #include "unit_test/snex_jit_DiagnosticsParserTest.cpp"
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "unit_test/snex_LibraryBlockTests.cpp"
 #include "unit_test/snex_GraphFoundationTests.cpp"
 #endif
 #endif

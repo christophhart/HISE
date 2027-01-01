@@ -367,7 +367,7 @@ private:
 				file.getFileName() == "LinkOSX" ||
 #endif
 				isAudioFile(file) || isImageFile(file) || isXmlFile(file) ||
-                isScriptFile(file) || isUserPresetFile(file) || isMidiFile(file) || isCSSFile(file) || isShaderFile(file);
+                isCodeEditorFile(file) || isUserPresetFile(file) || isMidiFile(file);
         }
         
 		static bool isImageFile(const File& file)
@@ -414,6 +414,10 @@ private:
 
 		static bool isCodeEditorFile(const File& f)
 		{
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (f.hasFileExtension("snex;snexlib") &&
+			    f.getFullPathName().replaceCharacter('\\', '/').contains("/DspNetworks/Libraries/")) return true;
+#endif
 			return isScriptFile(f) || isCSSFile(f) || isShaderFile(f);
 		}
 

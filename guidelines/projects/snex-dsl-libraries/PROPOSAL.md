@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/snex-dsl-libraries.md
+
 # SNEX DSL Libraries
 
 Reuse project-local graph DSL declarations and handwritten SNEX nodes across processors without publishing every helper as a `project.*` node.
@@ -188,6 +193,12 @@ export Both;
 A graph can use `nlib::Both` without seeing `N2` as a standalone public node. The corresponding handwritten SNEX goal is to use `#include <nlib>` and refer to an exported node as a type. Whether a concrete graph composition can also become a reusable SNEX type is a separate compiler question, not a prerequisite for DSL reuse.
 
 Encapsulation applies to name lookup, not optimizer visibility. Preserve original file and source locations for diagnostics, navigation, breakpoints and stepping into library implementations. Keep instance state independent across placements. Do not assume a special MIR inliner or a runtime dispatch boundary is required.
+
+## Compilation cost and parallel development
+
+Discovery and import resolution must work without DSP compilation. Index declarations for lookup and help, but instantiate only what the consumer uses. Carry the resolved library identity and version through aliases so future specialization caches can distinguish side-by-side versions. A same-version source update must invalidate affected results.
+
+Develop discovery, binding and friendship alongside `snex-compile-performance`. Before cross-file expansion (L4), review compiler context ownership, lazy registration and specialization lookup together. This is a coordination point, not a dependency on the performance project finishing.
 
 ## Integration and open questions
 
