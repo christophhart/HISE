@@ -1,0 +1,46 @@
+# embedded-mcp
+
+Project status: Active
+
+Let an AI agent explain a plugin, point out controls, edit sounds and manage presets. Developers opt in via
+HiseScript. One embedded server can control multiple mounted instances of different plugins from the same
+company. Exported plugins require neither a separate executable nor the HISE IDE's REST server.
+
+## Start here
+
+Work on `feature/mcp` from `develop`. The shared validator is already extracted. Start with M0, then
+M1. No MCP runtime or playground has been implemented on this branch. See [handoff](HISTORY.md),
+[standing contracts](SPEC.md), [acceptance checks](FUTURE.md) and the [original proposal](PROPOSAL.md).
+The original instruction to create the branch on a second machine is superseded by this handoff.
+
+## Milestones
+
+- [ ] M0 - Verify the extracted validation baseline
+  Interview: [Extraction contract](PROPOSAL.md#implementation-order) - keep the source files identical.
+- [ ] M1 - Prove a standalone hi_tools server with a real MCP client
+  Requires: #M0
+  Interview: [Standalone playground](PROPOSAL.md#m1-standalone-mcp-playground) - fixed tools and JSON POST first.
+- [ ] M2 - Discover mounts and route session calls over local IPC
+  Requires: #M1
+  Interview: pending
+- [ ] M3 - Verify read-only selection across exported instances
+  Requires: #M2
+  Interview: pending
+- [ ] M4 - Publish per-session catalogs and change notifications
+  Requires: #M3
+  Interview: pending
+- [ ] M5 - Bind HiseScript tools and verify completion on the target
+  Requires: #M4
+  Interview: [Execution and completion](PROPOSAL.md#execution-and-completion-decided) - confirm the scripting API before implementation.
+- [ ] M6 - Expose registered controls and authored documentation
+  Requires: #M5
+  Interview: pending
+- [ ] M7 - Decide authorization, IPC trust and end-user consent
+  Requires: #M3
+  Interview: pending
+- [ ] M8 - Enable authorized control edits and preset management
+  Requires: #M6, #M7
+  Interview: pending
+- [ ] M9 - Verify editor actions and exported plugin lifecycle
+  Requires: #M8
+  Interview: pending
