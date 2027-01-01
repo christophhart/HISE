@@ -1,0 +1,198 @@
+path,kind,snex,xmlGate,include,voiceArg,channels,hostVoice,nativeNested,parameters,rawInputs,outputs,scaling,modWrap,properties,modes,resources,composition,compilation,fixedTarget
+analyse.cable_probe,leaf,native,probe,analyse,none,1/2,shared,0,Value,Value,,,0,,,,,either,0
+analyse.fft,leaf,no direct route,blocked,,,,mono fallback,0,,,,,0,,,DisplayBuffers:1,,either,0
+analyse.goniometer,leaf,no direct route,blocked,,,,mono fallback,0,,,,,0,,,DisplayBuffers:1,,either,0
+analyse.oscilloscope,leaf,no direct route,blocked,,,,mono fallback,0,,,,,0,,,DisplayBuffers:1,,either,0
+analyse.specs,leaf,no direct route,blocked,,,,shared,0,,,,,0,,,,,forbidden,0
+bypass.smoothed,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+container.branch,container,missing base,blocked,,,,mono fallback,0,Index,,,,0,,,,,either,0
+container.chain,container,direct,root or nested,,,,mono fallback,0,,,,,0,,,,,either,0
+container.dynamic_blocksize,container,missing wrapper,blocked,,,,mono fallback,0,BlockSize,,,,0,,,,wrap.dynamic_blocksize,either,0
+container.fix128_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix16_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix256_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix32_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix64_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix8_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.fix_block,either,0
+container.fix_blockx,container,ingredients,blocked,,,,mono fallback,0,,,,,0,BlockSize,,,wrap.fix_block,either,0
+container.frame1_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.frame,either,0
+container.frame2_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.frame,either,0
+container.framex_block,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.frame,either,0
+container.midichain,container,ingredients,blocked,,,,mono fallback,0,,,,,0,,,,wrap.midi,either,0
+container.modchain,container,missing wrapper,blocked,,,,mono fallback,0,,,,,0,,,,wrap.control_rate,either,0
+container.multi,container,missing base,blocked,,,,mono fallback,0,,,,,0,,,,,either,0
+container.no_midi,container,missing wrapper,blocked,,,,mono fallback,0,,,,,0,,,,wrap.no_midi,either,0
+container.offline,container,direct,nested,,,,mono fallback,0,,,,,0,,,,wrap.offline,either,0
+container.oversample,container,missing wrapper,blocked,,,,mono fallback,0,Oversampling|FilterType,,,,0,,,,wrap.oversample,either,0
+container.oversample16x,container,missing wrapper,blocked,,,,mono fallback,0,FilterType,,,,0,,,,wrap.oversample,either,0
+container.oversample2x,container,missing wrapper,blocked,,,,mono fallback,0,FilterType,,,,0,,,,wrap.oversample,either,0
+container.oversample4x,container,missing wrapper,blocked,,,,mono fallback,0,FilterType,,,,0,,,,wrap.oversample,either,0
+container.oversample8x,container,missing wrapper,blocked,,,,mono fallback,0,FilterType,,,,0,,,,wrap.oversample,either,0
+container.repitch,container,missing wrapper,blocked,,,,mono fallback,0,RepitchFactor|Interpolation,,,,0,,,,wrap.repitch,either,0
+container.sidechain,container,missing wrapper,blocked,,,,mono fallback,0,,,,,0,,,,wrap.sidechain,either,0
+container.soft_bypass,container,missing wrapper,blocked,,,,mono fallback,0,,,,,0,SmoothingTime,,,bypass.smoothed,either,0
+container.split,container,missing base,blocked,,,,mono fallback,0,,,,,0,,,,,either,0
+control.bang,leaf,no direct route,blocked,,,,separate,0,Value|Bang,Value,single,raw,0,,,,,either,0
+control.bipolar,leaf,no direct route,blocked,,,,separate,0,Value|Scale|Gamma,,single,normalized,0,,,,,either,0
+control.blend,leaf,no direct route,blocked,,,,separate,0,Alpha|Value1|Value2,,single,raw,0,,,,,either,0
+control.branch_cable,leaf,no direct route,blocked,,,,separate,0,Index|Value,,NumParameters,unknown,0,NumParameters,,,,either,0
+control.cable_expr,leaf,generated,control,,,,mono fallback,0,Value,Value,single,raw,0,Code|Debug,,,,required,0
+control.cable_pack,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,normalized,0,,,SliderPacks:1,,either,0
+control.cable_table,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,normalized,0,,,Tables:1,,either,0
+control.change,leaf,no direct route,blocked,,,,separate,0,Value,Value,single,raw,0,,,,,either,0
+control.clone_cable,leaf,no direct route,blocked,,,,mono fallback,0,NumClones|Value|Gamma,,single,unknown,0,Mode,Spread|Scale|Harmonics|Random|Triangle|Fixed|Nyquist|Ducker|Toggle,,,either,0
+control.clone_forward,leaf,no direct route,blocked,,,,mono fallback,0,NumClones|Value,Value,single,raw,0,,,,,either,0
+control.clone_pack,leaf,no direct route,blocked,,,,mono fallback,0,NumClones|Value,,single,unknown,0,,,SliderPacks:1,,either,0
+control.compare,leaf,no direct route,blocked,,,,separate,0,Left|Right|Comparator,,single,normalized,0,,,,,either,0
+control.converter,leaf,generated,control,,,,mono fallback,0,Value,Value,single,raw,0,Mode,Ms2Freq|Freq2Ms|Freq2Samples|Ms2Samples|Samples2Ms|Ms2BPM|Pitch2St|St2Pitch|Pitch2Cent|Cent2Pitch|Midi2Freq|Freq2Norm|Gain2dB|db2Gain,,,either,0
+control.delay_cable,leaf,no direct route,blocked,,,,separate,0,Value|DelayTimeSamples,Value,single,raw,0,,,,,either,0
+control.file_analyser,leaf,no direct route,blocked,,,,mono fallback,0,,,single,raw,0,Mode,Peak|Pitch|Length,AudioFiles:1,,either,0
+control.input_toggle,leaf,no direct route,blocked,,,,separate,0,Input|Value1|Value2,Value1|Value2,single,raw,0,,,,,either,0
+control.intensity,leaf,no direct route,blocked,,,,separate,0,Value|Intensity,,single,normalized,0,,,,,either,0
+control.locked_mod,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,unknown,0,,,,,either,0
+control.locked_mod_unscaled,leaf,no direct route,blocked,,,,mono fallback,0,Value,Value,single,raw,0,,,,,either,0
+control.logic_op,leaf,no direct route,blocked,,,,separate,0,Left|Right|Operator,,single,normalized,0,,,,,either,0
+control.midi,leaf,no direct route,blocked,,,,mono fallback,1,,,single,normalized,1,Mode,Gate|Velocity|NoteNumber|Frequency|Random,,,either,0
+control.midi_cc,leaf,no direct route,blocked,,,,mono fallback,0,CCNumber|EnableMPE|DefaultValue,,single,unknown,0,,,,,either,0
+control.minmax,leaf,generated,control,,,,separate,0,Value|Minimum|Maximum|Skew|Step|Polarity,,single,raw,0,,,,,either,0
+control.minmax2norm,leaf,generated,control,,,,separate,0,Value|Minimum|Maximum|Skew|Step|Polarity,Value,single,normalized,0,,,,,either,0
+control.normaliser,leaf,generated,control,,,,mono fallback,0,Value,,single,normalized,0,,,,,either,0
+control.pack2_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2,,,,0,,,SliderPacks:1,,either,0
+control.pack3_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3,,,,0,,,SliderPacks:1,,either,0
+control.pack4_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3|Value4,,,,0,,,SliderPacks:1,,either,0
+control.pack5_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3|Value4|Value5,,,,0,,,SliderPacks:1,,either,0
+control.pack6_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3|Value4|Value5|Value6,,,,0,,,SliderPacks:1,,either,0
+control.pack7_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3|Value4|Value5|Value6|Value7,,,,0,,,SliderPacks:1,,either,0
+control.pack8_writer,leaf,no direct route,blocked,,,,mono fallback,0,Value1|Value2|Value3|Value4|Value5|Value6|Value7|Value8,,,,0,,,SliderPacks:1,,either,0
+control.pack_resizer,leaf,no direct route,blocked,,,,mono fallback,0,NumSliders:-1,,,,0,,,SliderPacks:1,,either,0
+control.pma,leaf,generated,control,,,,separate,0,Value|Multiply|Add,,single,normalized,0,,,,,either,0
+control.pma_unscaled,leaf,generated,control,,,,separate,0,Value|Multiply|Add,Value|Add,single,raw,0,,,,,either,0
+control.ppq,leaf,no direct route,blocked,,,,separate,0,Tempo|Multiplier,,single,unknown,1,,,,,either,0
+control.random,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,normalized,0,,,,,either,0
+control.resetter,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,unknown,0,,,,,either,0
+control.sliderbank,leaf,no direct route,blocked,,,,mono fallback,0,Value,,NumParameters,unknown,0,NumParameters,,SliderPacks:1,,either,0
+control.smoothed_parameter,leaf,no direct route,blocked,,,,separate,1,Value|SmoothingTime|Enabled,,single,normalized,1,Mode,NoSmoothing|Linear Ramp|Low Pass,,,either,0
+control.smoothed_parameter_unscaled,leaf,no direct route,blocked,,,,separate,1,Value|SmoothingTime|Enabled,Value,single,raw,1,Mode,NoSmoothing|Linear Ramp|Low Pass,,,either,0
+control.tempo_sync,leaf,no direct route,blocked,,,,separate,0,Tempo|Multiplier|Enabled|UnsyncedTime,,single,raw,1,,,,,either,0
+control.timer,leaf,no direct route,blocked,,,,separate,1,Active|Interval,,single,normalized,1,Mode,Ping|Toggle|Random|Custom,,,either,0
+control.transport,leaf,no direct route,blocked,,,,separate,0,,,single,unknown,1,,,,,either,0
+control.unscaler,leaf,generated,control,,,,mono fallback,0,Value,Value,single,raw,0,,,,,either,0
+control.voice_bang,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,unknown,0,,,,,either,0
+control.xfader,leaf,generated,Linear only,,,,mono fallback,0,Value,,NumParameters,normalized,0,NumParameters|Mode,Switch|Linear|Overlap|Squared|RMS|Cosine|Cosine Half|Harmonics|Threshold,,,either,0
+control.xy,leaf,no direct route,blocked,,,,mono fallback,0,X|Y,,X|Y,unknown,0,,,,,either,0
+core.clock_ramp,leaf,no direct route,blocked,,,,separate,0,Tempo|Multiplier|AddToSignal|UpdateMode|Inactive,,single,normalized,1,,,DisplayBuffers:1,,either,0
+core.extra_mod,leaf,native,ordinary,core,NV,1/2,separate,0,Index|ProcessSignal,,single,unknown,1,,,DisplayBuffers:1,,either,5
+core.file_player,leaf,native,blocked,core,NV,2,separate,0,PlaybackMode|Gate|RootFrequency|FreqRatio,,,,0,,,AudioFiles:1,,either,0
+core.fix_delay,leaf,native,blocked,core,none,1/2,mono fallback,0,DelayTime|FadeTime,,,,0,,,,,either,0
+core.fm,leaf,native,blocked,core,none,1,mono fallback,0,Frequency|Modulator|FreqMultiplier|Gate,,,,0,,,,,either,0
+core.gain,leaf,native,ordinary,core,NV,1/2/dyn,separate,0,Gain|Smoothing|ResetValue,,,,0,,,,,either,0
+core.global_mod,leaf,native,ordinary,core,NV,1/2,separate,0,Index|Value|ProcessSignal|Mode|Intensity,,single,unknown,1,,,DisplayBuffers:1,,either,4
+core.granulator,leaf,native,blocked,core,none,2,mono fallback,0,Position|Pitch|GrainSize|Density|Spread|Detune,,,,0,,,AudioFiles:1,,either,0
+core.matrix_mod,leaf,no direct route,blocked,,,,separate,0,SourceIndex|Intensity|Mode|Inverted|AuxIndex|AuxIntensity|ZeroPosition,,single,normalized,1,,,DisplayBuffers:1,,either,4
+core.mono2stereo,leaf,native,blocked,core,none,2,mono fallback,0,,,,,0,,,,,either,0
+core.oscillator,leaf,native,blocked,core,NV,1,separate,0,Mode|Frequency|Freq Ratio|Gate|Phase|Gain,,,,0,,,,,either,0
+core.peak,leaf,native,blocked,core,none,1/2,mono fallback,0,,,single,normalized,1,,,DisplayBuffers:1,,either,0
+core.peak_unscaled,leaf,native,blocked,core,none,1/2,mono fallback,0,,,single,raw,1,,,DisplayBuffers:1,,either,0
+core.phasor,leaf,native,blocked,core,NV,1,separate,0,Gate|Frequency|Freq Ratio|Phase,,,,0,,,,,either,0
+core.phasor_fm,leaf,native,blocked,core,NV,1,separate,0,Gate|Frequency|Freq Ratio|Phase,,,,0,,,,,either,0
+core.pitch_mod,leaf,native,ordinary,core,NV,1/2,separate,0,ProcessSignal,,single,unknown,1,,,DisplayBuffers:1,,either,5
+core.ramp,leaf,native,blocked,core,NV,1/2,separate,0,PeriodTime|LoopStart|Gate,,single,normalized,1,,,DisplayBuffers:1,,either,0
+core.recorder,leaf,no direct route,blocked,,,,mono fallback,0,State|RecordingLength,,,,0,,,AudioFiles:1,,either,0
+core.smoother,leaf,native,blocked,core,NV,1,separate,0,SmoothingTime|DefaultValue,,,,0,,,,,either,0
+core.stretch_player,leaf,no direct route,blocked,,,,separate,0,Gate|TimeRatio|Pitch|Enable|ClockSync|Prewarm,,,,0,,,AudioFiles:1,,either,0
+core.table,leaf,no direct route,blocked,,,,mono fallback,0,,,single,normalized,1,,,Tables:1,,either,0
+dynamics.comp,leaf,native,blocked,dynamics,none,1/2,illegal,0,Threshhold|Attack|Release|Ratio|Sidechain,,single,normalized,1,,,DisplayBuffers:1,,either,0
+dynamics.envelope_follower,leaf,native,blocked,dynamics,NV,1/2,separate,0,Attack|Release|ProcessSignal,,single,normalized,1,,,DisplayBuffers:1,,either,0
+dynamics.gate,leaf,native,blocked,dynamics,none,1/2,illegal,0,Threshhold|Attack|Release|Ratio|Sidechain,,single,normalized,1,,,DisplayBuffers:1,,either,0
+dynamics.limiter,leaf,native,blocked,dynamics,none,1/2,illegal,0,Threshhold|Attack|Release|Ratio|Sidechain,,single,normalized,1,,,DisplayBuffers:1,,either,0
+dynamics.updown_comp,leaf,native,blocked,dynamics,none,1/2,illegal,0,LowThreshold|LowRatio|HighThreshold|HighRatio|Knee|Attack|Release|RMS,,single,unknown,1,,,DisplayBuffers:1,,either,0
+envelope.ahdsr,leaf,no direct route,blocked,,,,separate,0,Attack|AttackLevel|Hold|Decay|Sustain|Release|AttackCurve|Retrigger|Gate,,CV|Gate,normalized,0,,,DisplayBuffers:1,,either,0
+envelope.extra_mod_gate,leaf,no direct route,blocked,,,,separate,0,Index:-1,,single,unknown,1,,,,,either,5
+envelope.flex_ahdsr,leaf,no direct route,blocked,,,,separate,0,Attack|Hold|Decay|Sustain|Release|Mode|AttackLevel|AttackCurve|DecayCurve|ReleaseCurve,,CV|Gate,unknown,0,,,DisplayBuffers:1,,either,0
+envelope.global_mod_gate,leaf,no direct route,blocked,,,,separate,0,Index:-1,,single,unknown,1,,,,,either,4
+envelope.silent_killer,leaf,no direct route,blocked,,,,separate,0,Threshold|Active,,,,0,,,,,either,0
+envelope.simple_ar,leaf,no direct route,blocked,,,,separate,0,Attack|Release|Gate|AttackCurve,,CV|Gate,unknown,0,,,DisplayBuffers:1,,either,0
+envelope.voice_manager,leaf,no direct route,blocked,,,,mono fallback,0,Kill Voice:-1,,,,0,,,,,either,0
+filters.allpass,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.biquad,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.convolution,leaf,no direct route,blocked,,,,mono fallback,0,Gate|Predelay|Damping|HiCut|Multithread,,,,0,,,AudioFiles:1,,either,0
+filters.ladder,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.linkwitzriley,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.moog,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.one_pole,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.ring_mod,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.svf,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+filters.svf_eq,leaf,native,blocked,filters,NV,1/2,separate,0,Frequency|Q|Gain|Smoothing|Mode|Enabled,,,,0,,,Filters:1,,either,0
+fx.bitcrush,leaf,native,blocked,fx,NV,1/2,separate,0,BitDepth|Mode,,,,0,,,,,either,0
+fx.haas,leaf,native,blocked,fx,NV,2,separate,0,Position,,,,0,,,,,either,0
+fx.phase_delay,leaf,native,blocked,fx,NV,1/2,separate,0,Frequency,,,,0,,,,,either,0
+fx.pitch_shift,leaf,no direct route,blocked,,,,separate,0,FreqRatio,,,,0,,,,,either,0
+fx.reverb,leaf,native,blocked,fx,none,1/2,illegal,0,Damping|Width|Size,,,,0,,,,,either,0
+fx.sampleandhold,leaf,native,blocked,fx,NV,1/2,separate,0,Counter,,,,0,,,,,either,0
+jdsp.jchorus,leaf,native,blocked,jdsp,none,1/2,illegal,0,CentreDelay|Depth|Feedback|Rate|Mix,,,,0,,,,,either,0
+jdsp.jcompressor,leaf,native,blocked,jdsp,none,1/2,illegal,0,Treshold|Ratio|Attack|Release,,single,normalized,1,,,DisplayBuffers:1,,either,0
+jdsp.jdelay,leaf,native,blocked,jdsp,NV,1/2,separate,0,Limit|DelayTime,,,,0,,,,,either,0
+jdsp.jdelay_cubic,leaf,native,blocked,jdsp,NV,1/2,separate,0,Limit|DelayTime,,,,0,,,,,either,0
+jdsp.jdelay_thiran,leaf,native,blocked,jdsp,NV,1/2,separate,0,Limit|DelayTime,,,,0,,,,,either,0
+jdsp.jlinkwitzriley,leaf,native,blocked,jdsp,none,1/2,mono fallback,0,Frequency|Type,,,,0,,,Filters:1,,either,0
+jdsp.jpanner,leaf,native,blocked,jdsp,NV,2,separate,0,Pan|Rule,,,,0,,,,,either,0
+math.abs,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.add,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.clear,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.clip,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.div,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.expr,leaf,no direct route,blocked,,,,separate,0,Value,,,,0,Code|Debug,,,,required,0
+math.fill1,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.fmod,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.intensity,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.inv,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.map,leaf,native,blocked,math,none,1/2,mono fallback,0,InputStart|InputEnd|OutputStart|OutputEnd,,,,0,,,,,either,0
+math.mod2sig,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.mod_inv,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.mul,leaf,native,controls profile,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.pack,leaf,native,blocked,math,none,1/2,mono fallback,0,,,,,0,,,SliderPacks:1,,either,0
+math.pi,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.pow,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.rect,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.sig2mod,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.sin,leaf,native,blocked,math,NV,1/2,mono fallback,0,Value,,,,0,,,,,either,0
+math.sqrt,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.square,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.sub,leaf,native,blocked,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+math.table,leaf,native,blocked,math,none,1/2,mono fallback,0,,,,,0,,,Tables:1,,either,0
+math.tanh,leaf,native,ordinary,math,NV,1/2,separate,0,Value,,,,0,,,,,either,0
+routing.event_data_reader,leaf,no direct route,blocked,,,,separate,0,SlotIndex|Static,,single,normalized,1,,,,,either,0
+routing.event_data_writer,leaf,no direct route,blocked,,,,separate,0,SlotIndex|Value,,,,0,,,,,either,0
+routing.global_cable,leaf,custom,fixed cable,,,,mono fallback,0,Value:-1,,single,unknown,0,Connection,,,,either,2
+routing.global_receive,leaf,no direct route,blocked,,,,separate,0,Value:-1,,,,0,Connection,,,,forbidden,0
+routing.global_send,leaf,no direct route,blocked,,,,mono fallback,0,Value:-1,,,,0,Connection,,,,forbidden,0
+routing.local_cable,leaf,no direct route,blocked,,,,mono fallback,0,Value,,single,normalized,0,LocalId,,,,either,0
+routing.local_cable_unscaled,leaf,no direct route,blocked,,,,mono fallback,0,Value,Value,single,raw,0,LocalId,,,,either,0
+routing.matrix,leaf,no direct route,blocked,,,,mono fallback,0,,,,,0,EmbeddedData,,,,either,0
+routing.ms_decode,leaf,native,blocked,routing,none,2,mono fallback,0,,,,,0,,,,,either,0
+routing.ms_encode,leaf,native,blocked,routing,none,2,mono fallback,0,,,,,0,,,,,either,0
+routing.public_mod,leaf,no direct route,blocked,,,,mono fallback,0,Value:-1,,,,0,,,,,either,0
+routing.receive,leaf,no direct route,blocked,,,,separate,0,Feedback,,,,0,,,,,either,0
+routing.selector,leaf,native,blocked,routing,NV,1/2,separate,0,ChannelIndex|NumChannels|SelectOutput|ClearOtherChannels,,,,0,,,,,either,0
+routing.send,leaf,no direct route,blocked,,,,separate,0,,,,,0,,,,,either,0
+wrap.control_rate,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.data,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.dynamic_blocksize,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.fix,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.fix_block,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.fix_blockx,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.frame,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.frame_x,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.illegal_poly,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.init,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.midi,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.mod,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.no_data,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.no_midi,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.no_process,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.node,wrapper,registered,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.offline,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.oversample,wrapper,no wrapper,not a factory,,,,unknown,0,Factor|FilterType,,,,0,,,,,either,0
+wrap.repitch,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.sidechain,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
+wrap.skip,wrapper,no wrapper,not a factory,,,,unknown,0,,,,,0,,,,,either,0
