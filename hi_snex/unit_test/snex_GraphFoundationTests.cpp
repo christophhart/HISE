@@ -1126,6 +1126,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				void pauseAtBreakpoint(UriBreakpoint::Owner* owner, const UriError& event) override
 				{
 					++hits;
+					lastHit = event;
 					auto gain = owner->getExecutor()->evaluateOnBreakpoint({ "gain", event });
 					levels.add((float)gain["level"]);
 					owner->getExecutor()->setNextBreakpointAction(UriBreakpoint::NextBreakpointAction::Resume);
@@ -1135,6 +1136,7 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 				                                const UriBreakpoint::BreakpointEvaluator&) override {}
 				void toggleBackend(UriBreakpoint::Owner*, const String&) override {}
 				int hits = 0;
+				UriLocation lastHit;
 				Array<float> levels;
 			} runner;
 			session->setThreadRunner(&runner);
@@ -1159,6 +1161,40 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 			listener.wrapper.process(stereo);
 			expectEquals(runner.hits, 3);
 			session->setThreadRunner(nullptr);
+
+			/** Setup: The same callback linked from a library into a generated debug document.
+			 *  Scenario: Set an original-file breakpoint, then invoke a specialization.
+			 *  Expected: The virtual URI and generated character offset do not leak into the stop.
+			 */
+			CodeDocument generated;
+			generated.replaceAllContent(masked);
+			const int row = CodeDocument::Position(generated, bp.charIndex).getLineNumber();
+			cd.sourceLines.resize((size_t)generated.getNumLines());
+			auto& original = cd.sourceLines[(size_t)row];
+			original.uri = "Libraries/Trimmer.snex";
+			original.line = 42;
+			original.charIndex = 900;
+			auto linkedCode = std::make_unique<SnexSession::RawStringProvider>(masked, cd.getUri(),
+			                                                                  Identifier("Trimmer"));
+			SnexSession::Ptr placed = new SnexSession(cd, std::move(linkedCode));
+			placed->getGlobalScope().getPolyHandler()->setEnabled(false);
+			placed->setUseInterpreter(true);
+			const auto linkedResult = placed->compile(masked);
+			expect(linkedResult.wasOk(), linkedResult.getErrorMessage());
+			if (linkedResult.failed()) return;
+			placed->setThreadRunner(&runner);
+			bp.uri = original.uri;
+			bp.line = original.line;
+			bp.charIndex = original.charIndex;
+			auto mapped = placed->addUriBreakpoint(bp, sendNotificationSync);
+			expect(mapped.first == UriBreakpoint::Owner::AttachState::OK);
+			scriptnode::SnexCallableObjectNode placedNode;
+			placedNode.setObject(placed.get());
+			placedNode.process(stereo);
+			expectEquals(runner.hits, 4);
+			expectEquals(runner.lastHit.uri, original.uri);
+			expectEquals(runner.lastHit.line, original.line);
+			placed->setThreadRunner(nullptr);
 #endif
 		}
 #endif

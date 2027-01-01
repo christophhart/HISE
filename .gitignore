@@ -1,6 +1,7 @@
 .*
 *.o
 *.d
+*.pyc
 !/.gitignore
 
 # Optional HISE project dashboard

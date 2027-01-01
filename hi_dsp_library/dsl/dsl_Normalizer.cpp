@@ -74,7 +74,7 @@ struct Normalizer : public PassBase
 			stage.path = node.id;
 			stage.parameter = "Value";
 			output.probes.push_back({ node.id, probe.label, input.locationAt(probe.offset),
-			                          probe.expected, probe.tolerance });
+			                          probe.expected, probe.tolerance, tap.placementId });
 			tap.slot->push_back(std::move(stage));
 		}
 		auto& children = result.graph.children;

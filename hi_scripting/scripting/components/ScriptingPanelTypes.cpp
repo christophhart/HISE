@@ -58,7 +58,7 @@ static bool isSnexLibraryFile(MainController* mc, const File& file)
 }
 
 // A library tab owns an authoring session, never a running script object or graph placement.
-struct LibraryEditorSession final : public snex::SnexSession
+struct LibraryEditorSession final : public snex::SnexSession, public JavascriptSleepListener
 {
 	struct Source final : public FileCodeProvider
 	{
@@ -79,7 +79,116 @@ struct LibraryEditorSession final : public snex::SnexSession
 	};
 
 	LibraryEditorSession(MainController* mc_, const CreateData& cd, ExternalScriptFile::Ptr file) :
-		SnexSession(cd, std::make_unique<Source>(file)), mc(mc_) {}
+		SnexSession(cd, std::make_unique<Source>(file)), mc(mc_), sourceFile(file->getFile())
+	{
+		setThreadRunner(&commands);
+		mc->getJavascriptThreadPool().addSleepListener(this);
+	}
+
+	~LibraryEditorSession() override
+	{
+		mc->getJavascriptThreadPool().removeSleepListener(this);
+		bind({}, {});
+		if (commands.paused) commands.paused->resumeExecution(UriBreakpoint::NextBreakpointAction::Resume);
+		setThreadRunner(nullptr);
+	}
+
+	using Instance = JavascriptProcessor::GraphDebugSession;
+	using Instances = ReferenceCountedArray<Instance>;
+
+	// The gutter, keyboard shortcuts and evaluation tooltips all use the author's thread runner.
+	// Only the actual sleeping interpreter can execute these commands.
+	struct Commands final : UriBreakpoint::ThreadRunner
+	{
+		ReferenceCountedObjectPtr<Instance> paused;
+		void resumeBreakpoint(UriBreakpoint::Owner*, UriBreakpoint::NextBreakpointAction action) override
+		{
+			if (paused) paused->resumeExecution(action);
+		}
+		void enqueueBreakpointEvaluation(UriBreakpoint::Owner*, const UriLocation::WithExpression& expression,
+		                                 const UriBreakpoint::BreakpointEvaluator& callback) override
+		{
+			if (paused) paused->triggerEvaluation(expression, callback);
+		}
+		void pauseAtBreakpoint(UriBreakpoint::Owner*, const UriError&) override { jassertfalse; }
+		void toggleBackend(UriBreakpoint::Owner*, const String&) override { jassertfalse; }
+	} commands;
+
+	bool sleepStateChanged(const UriError& location, bool sleeping) override
+	{
+		if (!sleeping && commands.paused)
+		{
+			commands.paused = nullptr;
+			displayName.clear();
+			sendUriBreakpointEvent(UriError::ok());
+		}
+		else if (sleeping && location.uri == sourceFile.getFullPathName())
+		{
+			for (auto* s : instances)
+			{
+				if (!mc->getJavascriptThreadPool().isActiveSleeper(s)) continue;
+				commands.paused = s;
+				displayName = "Paused: @" + s->nodeId + " - " + sourceFile.getFileName();
+				auto event = location;
+				event.processorId = getUriProcessorId();
+				sendUriBreakpointEvent(event);
+				break;
+			}
+		}
+		return false;
+	}
+
+	std::pair<AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp) override
+	{
+		for (auto* s : instances)
+		{
+			if (filter.isNotEmpty() && filter != s->nodeId) continue;
+			auto request = bp;
+			request.processorId = s->getUriProcessorId();
+			request.uri = sourceFile.getFullPathName();
+			if (s->attachBreakpoint(request).first == AttachState::OK) return { AttachState::OK, bp };
+		}
+		return { AttachState::Unresolved, bp };
+	}
+
+	void onUriBreakpointChange(const UriBreakpoint& bp, UriBreakpointListener::ChangeType change) override
+	{
+		using Change = UriBreakpointListener::ChangeType;
+		if (change == Change::AttachStateChange) return;
+		for (int i = requests.size(); --i >= 0;)
+			if (requests.getReference(i).matches(bp)) requests.remove(i);
+		if (change != Change::Removed) requests.add(bp);
+		publish();
+	}
+
+	void onBreakpointClear() override
+	{
+		requests.clear();
+		publish();
+	}
+
+	void publish()
+	{
+		for (auto* s : instances)
+			if (filter.isEmpty() || filter == s->nodeId) s->setSourceBreakpoints(sourceFile, requests);
+	}
+
+	void bind(const Instances& next, const String& selected)
+	{
+		if (instances == next && filter == selected) return;
+		if (!requests.isEmpty())
+			for (auto* s : instances) s->setSourceBreakpoints(sourceFile, {});
+		instances = next;
+		filter = selected;
+		if (requests.isEmpty()) return;
+		publish();
+		for (const auto& bp : requests) setBreakpointState(attachBreakpoint(bp), sendNotificationSync);
+	}
+
+	File sourceFile;
+	Instances instances;
+	String filter;
+	Array<UriBreakpoint> requests;
 
 	snex::jit::SourceLibraries::Provider::Ptr getSourceLibraries() override
 	{
@@ -96,6 +205,24 @@ struct LibraryEditorSession final : public snex::SnexSession
 			if (controller->getCurrentFileHandler().getRootFolder() == root)
 				controller->getExternalScriptFile(dependency, true);
 		});
+	}
+
+	JavascriptProcessor* findConsumer(snex::ui::SnexSessionEditor& editor, const File& release) const
+	{
+		JavascriptProcessor* workspace = nullptr;
+		if (auto connection = editor.findParentComponentOfClass<ComponentWithBackendConnection>())
+			if (auto window = connection->getBackendRootWindow())
+				workspace = dynamic_cast<JavascriptProcessor*>(window->getCurrentWorkspaceProcessor());
+
+		JavascriptProcessor* consumer = nullptr;
+		Processor::Iterator<JavascriptProcessor> processors(mc->getMainSynthChain(), false);
+		while (auto candidate = processors.getNextProcessor())
+		{
+			if (!candidate->watchesLibrary(release)) continue;
+			if (candidate->getUriProcessorId() == editor.navigationProcessorId) return candidate;
+			if (!consumer || candidate == workspace) consumer = candidate;
+		}
+		return consumer;
 	}
 
 	void runTests(snex::ui::SnexSessionEditor& editor, JavascriptProcessor* anchor)
@@ -120,25 +247,7 @@ struct LibraryEditorSession final : public snex::SnexSession
 		}
 
 		const File release(source.libraryOwner);
-		JavascriptProcessor* workspace = nullptr;
-		if (auto connection = editor.findParentComponentOfClass<ComponentWithBackendConnection>())
-			if (auto window = connection->getBackendRootWindow())
-				workspace = dynamic_cast<JavascriptProcessor*>(window->getCurrentWorkspaceProcessor());
-
-		JavascriptProcessor* consumer = nullptr;
-		Processor::Iterator<JavascriptProcessor> processors(mc->getMainSynthChain(), false);
-		while (auto candidate = processors.getNextProcessor())
-		{
-			if (!candidate->watchesLibrary(release)) continue;
-			if (candidate->getUriProcessorId() == editor.navigationProcessorId)
-			{
-				consumer = candidate;
-				break;
-			}
-			if (!consumer || candidate == workspace) consumer = candidate;
-		}
-
-		WeakReference<JavascriptProcessor> target(consumer);
+		WeakReference<JavascriptProcessor> target(findConsumer(editor, release));
 		WeakReference<JavascriptProcessor> host(anchor);
 		Component::SafePointer<snex::ui::SnexSessionEditor> author(&editor);
 		mc->enqueueLibraryValidation([source, target, host, author, root, release]()
@@ -185,6 +294,101 @@ struct LibraryEditorSession final : public snex::SnexSession
 	}
 
 	MainController* mc;
+};
+
+// Only the embedded graph and library editors poll. The DSP never holds an editor reference.
+struct GraphSourceEditor final : snex::ui::SnexSessionEditor, private Timer
+{
+	using Holder = scriptnode::DspNetwork::Holder;
+	using Probe = Holder::LiveCableProbe;
+
+	GraphSourceEditor(snex::SnexSession::Ptr s, CodeDocument& doc, const File& file, JavascriptProcessor* jp) :
+		SnexSessionEditor(s, doc, file), anchor(jp), library(dynamic_cast<LibraryEditorSession*>(s.get()))
+	{
+		if (library) getEditor().editor.setEnableBreakpoint(true);
+		if (library || s->getSessionType() == snex::SnexSession::SessionType::ScriptnodeGraph)
+			startTimerHz(15);
+	}
+
+	void timerCallback() override
+	{
+		const auto file = getSourceFile();
+		auto* consumer = anchor.get();
+		if (library)
+		{
+			const auto owner = file.hasFileExtension("snexlib") ? file.getFullPathName() : getLibraryOwner();
+			if (owner != release || navigationProcessorId != navigation || --refresh <= 0)
+			{
+				release = owner;
+				navigation = navigationProcessorId;
+				watcher = owner.isEmpty() ? nullptr : library->findConsumer(*this, File(owner));
+				refresh = 15;
+			}
+			consumer = watcher.get();
+		}
+
+		std::vector<Probe> probes;
+		String debugGraph;
+		if (auto* holder = dynamic_cast<Holder*>(consumer))
+			if (!holder->readLiveCableProbes(file.getFullPathName(), probes, debugGraph)) return;
+
+		LibraryEditorSession::Instances instances;
+		if (library && consumer && debugGraph.isNotEmpty())
+			for (auto* s : consumer->getGraphDebugSessions())
+				if (s->graphPath == debugGraph && s->usesSourceFile(file)) instances.add(s);
+
+		StringArray ids;
+		for (auto* instance : instances) ids.addIfNotAlreadyThere(instance->nodeId);
+		for (const auto& probe : probes)
+			if (probe.placementId.isNotEmpty()) ids.addIfNotAlreadyThere(probe.placementId);
+		const auto selected = updatePlacements(ids);
+		if (library) library->bind(instances, selected);
+
+		// Aggregate before logging: MCL displays a single inline value per source line.
+		std::map<int, StringArray> lines;
+		for (const auto& probe : probes)
+		{
+			if (selected.isNotEmpty() && selected != probe.placementId) continue;
+			String text;
+			if (selected.isEmpty() && ids.size() > 1) text << "@" << probe.placementId << ": ";
+			text << String(probe.value, 3);
+			// DSL locations retain the authored character offset, not a precomputed line.
+			const auto& doc = getEditor().editor.getDocument();
+			const CodeDocument::Position marker(doc, probe.location.charIndex);
+			if (marker.getCharacter() == '?') lines[marker.getLineNumber() + 1].add(text);
+		}
+
+		std::map<int, String> rows;
+		for (const auto& line : lines)
+		{
+			auto& row = rows[line.first];
+			const auto& values = line.second;
+			auto& text = getEditor().editor;
+			const int index = line.first - 1;
+			const int col = text.getDocument().getLine(index).trimEnd().length();
+			const auto end = text.getTextDocument().getBoundsOnRow(index, { col, col + 1 },
+				mcl::GlyphArrangementArray::ReturnBeyondLastCharacter).getRectangle(0).transformed(text.transform);
+			const int room = (int)((text.getWidth() - end.getRight() - 36.0f) / jmax(1.0f, end.getWidth()));
+			for (int i = 0; i < values.size(); ++i)
+			{
+				const int suffix = i + 1 < values.size() ? 5 : 0;
+				if (i && row.length() + 2 + values[i].length() + suffix > room)
+				{
+					row << "  +" << (values.size() - i);
+					break;
+				}
+				if (i) row << "  ";
+				row << values[i];
+			}
+		}
+		updateProbeRows(rows);
+	}
+
+	WeakReference<JavascriptProcessor> anchor, watcher;
+	LibraryEditorSession* const library;
+	String release, navigation;
+	int refresh = 0;
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GraphSourceEditor)
 };
 #endif
 
@@ -307,7 +511,11 @@ Component* CodeEditorPanel::createContentComponent(int index)
 #endif
 				if (s != nullptr)
 				{
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+					snex::ui::SnexSessionEditor* se = new GraphSourceEditor(s, *document, f, jp);
+#else
 					auto se = new snex::ui::SnexSessionEditor(s, *document, f);
+#endif
 					auto jtp = &getMainController()->getJavascriptThreadPool();
 
 					se->getEditor().loadSettings(PopupIncludeEditor::getPropertyFile());

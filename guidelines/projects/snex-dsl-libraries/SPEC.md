@@ -175,7 +175,9 @@ debugging to decide what additional information to retain.
 - For transformed handwritten SNEX, map generated lines to original URIs and line numbers using `SourceLines`.
   Exact columns are not required. Navigate via original declaration identity, not generated character offsets.
 - Interpreter breakpoints stop on any placement by default, identify the active placement and allow filtering
-  to one placement.
+  to one placement. Use one editor header selector for breakpoints and live probe readings, visible only with
+  multiple placements. Default to `All instances`; label repeated readings by concrete ID and show `+N` for
+  overflow. Do not retain an expansion hierarchy or require persistent selection across rebuilds.
 - Refresh dependent diagnostics, completion and help on library F5 or external save, including same-version and
   transitive changes. Do not track unsaved buffers across documents. External saves do not execute tests.
   A project-wide snapshot refresh is sufficient. Use the existing ExternalScriptFile registry and processor
@@ -291,8 +293,9 @@ run {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
   the backend-only live numeric display, not its raw `NodeBase` or `UncompileableNode` compilation guard.
   Strip explicitly placed probes and their incoming connections from production exports without rejecting the
   network or removing other destinations on the same cable.
-- Gate probe insertion on a compiler option, not `JUCE_DEBUG`. Enable it for live debugging, CLI debugging and
-  explicit DSL tests. Skip insertion entirely for non-debug compilation and production SNOB and C++ exports.
+- Gate probe insertion on a compiler option, not `JUCE_DEBUG`. Enable it for ordinary live IDE graphs whenever
+  `?` is present, independently of interpreter selection, as well as CLI debugging and explicit DSL tests.
+  Skip insertion for ordinary offline conversion and production SNOB and C++ exports.
 - Use `UriErrorLogger` with `UriError::SourceType::Log` (alias of `Debug`) and `UriError::Info`. L5.2 headless
   observations produce `[INFO]` with one scalar or brace-form sweep per probe. L6 routes live values to an
   `InplaceDebugValue` at the definition. Publish only the latest value through preallocated lock-free storage
@@ -432,3 +435,5 @@ export Both;
 - L1: Use JUCE ReferenceCountedObject ownership for SourceLibraries, its provider and ProjectContext. Initialize the shared snapshot lazily via getOrCreate() on the owning authoring thread. This replaces std::shared_ptr ownership and std::call_once initialization.
 
 - L2: Compiler::bind() must use the caller-supplied metadata catalogue and shared factory resolution rules instead of a hardcoded builtin list. Declaration binding must not compile or instantiate DSP.
+
+- L6.1: Replace the Script FX landing page wrapper and combined new-file action with separate creation actions for DspNetwork (.xml), SNEX graph (.snex) and library (.snexlib). Label dropdown entries DspNetwork for XML only, detached DspNetwork for XML plus SNEX, and SNEX graph for SNEX only.

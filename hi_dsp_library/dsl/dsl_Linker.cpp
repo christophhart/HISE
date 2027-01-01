@@ -21,24 +21,40 @@ struct Linker
 	{
 		std::vector<Stage>* slot;
 		Stage stage;
+		String placementId;
 	};
 
+	String placementId(int scope, const Node& source) const
+	{
+		// Inline controls may be relocated to an offline chain. Follow the authored scope,
+		// not the physical parent, and use the allocated ID (including any collision suffix).
+		for (int s = scope; s > 0; s = scopes[s].parent)
+		{
+			const auto& owner = scopes[s];
+			if (owner.name.isEmpty()) continue;
+			auto it = symbols.find({ owner.parent, owner.name });
+			if (it != symbols.end() && it->second.size() == 1) return it->second.front()->id;
+		}
+		return source.id;
+	}
+
 	// Slot addresses remain stable after binding. Keep taps out of scaling and unit inference.
-	static void detach(Outputs& outputs, std::vector<Tap>& taps)
+	void detach(Outputs& outputs, const Node& source, std::vector<Tap>& taps) const
 	{
 		for (auto& slot : outputs)
 			for (auto it = slot.begin(); it != slot.end();)
 			{
 				if (!it->probe) { ++it; continue; }
-				taps.push_back({ &slot, std::move(*it) });
+				const auto id = placementId(it->scope, source);
+				taps.push_back({ &slot, std::move(*it), id });
 				it = slot.erase(it);
 			}
 	}
 
-	static void detach(Node& node, std::vector<Tap>& taps)
+	void detach(Node& node, std::vector<Tap>& taps) const
 	{
-		detach(node.outputs, taps);
-		for (auto& row : node.rows) detach(row.outputs, taps);
+		detach(node.outputs, node, taps);
+		for (auto& row : node.rows) detach(row.outputs, node, taps);
 		for (auto& child : node.children) detach(child, taps);
 	}
 
@@ -84,7 +100,7 @@ struct Linker
 			}
 		}
 		detach(ast.graph, taps);
-		for (auto& row : ast.rows) detach(row.outputs, taps);
+		for (auto& row : ast.rows) detach(row.outputs, ast.graph, taps);
 		if (hasArithmetic) OperatorScaling(catalogue).resolve(ast);
 		specialize(ast.graph);
 	}

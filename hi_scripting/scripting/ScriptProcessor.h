@@ -805,6 +805,10 @@ public:
 		const scriptnode::StaticNodeProperties& properties() const { return scriptnodeFunctions.nodeProperties; }
 		CodeDocument& getDocument();
 
+		bool usesSourceFile(const File& file) const { return sourceFiles.contains(file.getFullPathName()); }
+		/** Replace this document's runtime breakpoints. An empty list detaches only this document. */
+		void setSourceBreakpoints(const File& file, const Array<UriBreakpoint>& breakpoints);
+
 		bool matchesInstance(const GraphDebugSession& other) const
 		{
 			return graphPath == other.graphPath && nodeId == other.nodeId &&
@@ -812,6 +816,7 @@ public:
 		}
 
 		const String graphPath;
+		StringArray sourceFiles;
 		String nodeId;
 		scriptnode::NodeBase::Ptr node;
 		std::shared_ptr<scriptnode::PolyHandler> voiceState;
@@ -1044,9 +1049,14 @@ public:
 
 	void pauseAtBreakpoint(UriBreakpoint::Owner* e, const hise::UriError& event) override;
 
+	bool isActiveSleeper(const UriBreakpoint::Owner* o) const
+	{
+		return o == activeSleeper.load(std::memory_order_relaxed);
+	}
+
 	void resumeBreakpoint(UriBreakpoint::Owner* o, UriBreakpoint::NextBreakpointAction nextAction) override
 	{
-		if (o == activeSleeper.load(std::memory_order_relaxed))
+		if (isActiveSleeper(o))
 			resume(nextAction);
 	}
 

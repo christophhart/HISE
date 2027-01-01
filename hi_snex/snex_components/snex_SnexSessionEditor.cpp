@@ -171,6 +171,44 @@ jit::Diagnostics::Source SnexSessionEditor::getLibrarySource()
 	return source;
 }
 
+String SnexSessionEditor::updatePlacements(const StringArray& ids)
+{
+	auto selected = placements[placementSelector.getSelectedId() - 2];
+	if (ids != placements)
+	{
+		placements = ids;
+		placementSelector.clear(dontSendNotification);
+		placementSelector.addItem("All instances", 1);
+		for (int i = 0; i < ids.size(); ++i)
+			placementSelector.addItem("@" + ids[i], i + 2);
+		if (ids.size() < 2 || !ids.contains(selected)) selected.clear();
+		placementSelector.setSelectedId(selected.isEmpty() ? 1 : ids.indexOf(selected) + 2, dontSendNotification);
+		placementSelector.setVisible(ids.size() > 1);
+		resized();
+		repaint();
+	}
+	return selected;
+}
+
+void SnexSessionEditor::updateProbeRows(const std::map<int, String>& rows)
+{
+	if (probeRows == rows) return;
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager) return;
+	probeRows = rows;
+	if (!manager->probeLog) manager->probeLog = std::make_unique<SnexSession::SnexErrorLogger>(*session);
+	auto& log = *manager->probeLog;
+	log.clearUriErrors(UriError::Log, dontSendNotification);
+	for (const auto& row : rows)
+	{
+		auto e = UriError::info(row.second);
+		e.fillLocation(manager->baseLocation);
+		e.line = row.first;
+		log.logUriError(UriError::Log, e, dontSendNotification);
+	}
+	editor.editor.rebuildInplaceDebugValues();
+}
+
 void SnexSessionEditor::setLibraryOwner(const String& owner)
 {
 	if (owner.isEmpty() || libraryOwner == owner || !libraryOwners.contains(owner)) return;
@@ -199,7 +237,7 @@ jit::Diagnostics::Report::Ptr SnexSessionEditor::analyse()
 		if (auto libraries = report->source.sourceLibraries->getOrCreate())
 			report->libraryOwners = libraries->getOwners(report->source.baseLocation.uri);
 	}
-	if (report->libraryOwners != libraryOwners)
+	if (report->libraryOwners != libraryOwners || libraryOwner != report->source.libraryOwner)
 	{
 		libraryOwner = report->source.libraryOwner;
 		libraryOwners = report->libraryOwners;
@@ -222,6 +260,10 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 
 	jassert(session != nullptr);
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	addChildComponent(placementSelector);
+	placementSelector.setLookAndFeel(&laf);
+	GlobalHiseLookAndFeel::setDefaultColours(placementSelector);
+	placementSelector.setTooltip("Filter breakpoints and live cable values by graph instance");
 	addChildComponent(ownerSelector);
 	ownerSelector.setTextWhenNothingSelected("Choose library release...");
 	ownerSelector.onChange = [this] { setLibraryOwner(libraryOwners[ownerSelector.getSelectedItemIndex()]); };
@@ -375,6 +417,9 @@ SnexSessionEditor::~SnexSessionEditor()
 	}
 		
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	placementSelector.setLookAndFeel(nullptr);
+#endif
 	fileButton.setLookAndFeel(nullptr);
 	interpreterButton.setLookAndFeel(nullptr);
 	compileButton.setLookAndFeel(nullptr);
@@ -465,19 +510,22 @@ bool SnexSessionEditor::handleDebugKeyPress(const KeyPress& key)
 {
 	using Action = UriBreakpoint::Owner::NextBreakpointAction;
 	using Keys = TopLevelWindowWithKeyMappings;
+	Action action;
 	if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_into))
-		session->resumeExecution(Action::StepInto);
+		action = Action::StepInto;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_out))
-		session->resumeExecution(Action::StepOut);
+		action = Action::StepOut;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_resume))
-		session->resumeExecution(Action::Resume);
+		action = Action::Resume;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_over))
-		session->resumeExecution(Action::StepOver);
+		action = Action::StepOver;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_resume))
-		session->resumeExecution(Action::Resume);
+		action = Action::Resume;
 	else
 		return false;
 
+	if (!session->getThreadRunner(false)) return false;
+	session->resumeExecution(action);
 	return true;
 }
 
@@ -540,6 +588,8 @@ void SnexSessionEditor::onUriBreakpointEvent(const UriBreakpoint&, const UriErro
 	[event](SnexSessionEditor& sessionEditor)
 	{
 		sessionEditor.updateCallstackSelector(event);
+		sessionEditor.resized();
+		sessionEditor.repaint();
 		sessionEditor.editor.setCurrentBreakline(event);
 	});
 }
@@ -609,6 +659,9 @@ void SnexSessionEditor::paint(Graphics& g)
 #endif
 		text << " : " << session->getBaseLocation().uri;
 	
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (placementSelector.isVisible()) topbar.setRight(placementSelector.getX() - 4);
+#endif
 	g.drawText(text, topbar.toFloat(), Justification::left);
 }
 
@@ -624,7 +677,8 @@ void SnexSessionEditor::resized()
 	compileButton.setBounds(bottom.removeFromRight(128));
 
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-	ownerSelector.setBounds(bottom);
+	placementSelector.setBounds(top.removeFromRight(jmin(200, top.getWidth() / 2)));
+	ownerSelector.setBounds(callstackSelector.isVisible() ? bottom.withTrimmedLeft(200) : bottom);
 #endif
 	callstackSelector.setBounds(bottom.removeFromLeft(200));
 

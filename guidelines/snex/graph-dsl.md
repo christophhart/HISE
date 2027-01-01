@@ -170,6 +170,41 @@ processor. Repair it and press F5 in the same tab. Then add `run 0.0 => { 1.0 - 
 `#endlib` in that release. F5 should report the failed assertion without stopping playback. Change the
 expected value to `1.0?` and retry.
 
+## Live cable values in HISE
+
+Put a bare `?` in a cable, compile the graph and open the file containing the marker. Live values are
+available with or without the interpreter. The number is the latest value emitted at that point, before
+mapping to the destination. It is not a trace or a test assertion.
+
+For example, save `DspNetworks/Libraries/wire.snexlib`:
+
+```snex
+#lib
+using Level {
+    Graph:math.mul[@m];
+    Parameters:{ Mix => { *= 0.5 } => ? => @m; };
+};
+export Level;
+#endlib
+```
+
+Use it in `DspNetworks/Networks/Wire.snex`:
+
+```snex
+#graph <Wire>
+import wire;
+export {
+    Graph:wire::Level[@left] -> wire::Level[@right];
+    Parameters:{ Left => @left.Mix; Right => @right.Mix; };
+};
+#endgraph
+```
+
+Move `Left` to `0.5` and `Right` to `1.0`. In `wire.snexlib`, look for `@left: 0.250` and
+`@right: 0.500` on the `Mix` line. The header selector appears for multiple instances. Choose one to
+isolate its values, or `All instances` to compare them. `+N` counts additional readings on a busy line.
+Recompile after editing a probe. A standalone library without a running consumer has no live values.
+
 ## Cable tests and observations
 
 Use `snex_compiler test-cables --input:MyNetwork.snex` or pass a `.snexlib` file. Each active cable `run` in
@@ -448,6 +483,13 @@ import nlib;
 export nlib::Both -> nlib::N1;
 #endgraph
 ```
+
+To debug two placements, replace the export above with `export nlib::N1[@left] -> nlib::N1[@right];`.
+Enable interpreter debugging on `Main`, then open the original `N1.snex` and set a gutter breakpoint
+on an executable statement in the process callback. With `All instances`, the header identifies the
+placement that stopped. Step or resume there. Choose `@right` to skip `@left` on subsequent hits.
+The selector filters both breakpoints and live cable values in the open document. Keep the library tab
+open while debugging. Native calls still cannot be interrupted mid-call.
 
 Handwritten SNEX can include the same library and use exported wrapped types by qualified name:
 

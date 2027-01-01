@@ -217,6 +217,56 @@ run last();
         output = self.cli('test-cables', f'--input:{root}')
         self.assertIn('Cable tests passed: 1/1', output)
 
+    def test_graph_observations_are_not_exported(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        library = libs / 'wire.snexlib'
+        source = self.root / 'Wire.snex'
+        network = source.with_suffix('.xml')
+        body = '''#lib
+using Level { Graph:math.mul[@m]; Parameters:{ Mix => { *= 0.5 } => ? => @m; }; };
+export Level;
+#endlib
+'''
+        graph = '''#graph <Wire>
+import wire;
+export { Graph:wire::Level[@left] -> wire::Level[@right] -> control.pma[@meter] => ?;
+         Parameters:{ Mix => ? => (@left.Mix, @right.Mix, @meter); }; };
+#endgraph
+'''
+
+        def convert(declaration, consumer):
+            library.write_text(declaration, encoding='ascii')
+            source.write_text(consumer, encoding='ascii')
+            self.cli('convert', f'--input:{source}', f'--output:{network}')
+            xml = network.read_text(encoding='utf-8')
+            network.unlink()
+            self.assertNotIn('cable_probe', xml)
+            return xml
+
+        observed = convert(body, graph)
+        plain = convert(body.replace('? => ', ''), graph.replace('? => ', '').replace(' => ?;', ';'))
+        self.assertEqual(observed, plain)
+
+    def test_library_observation_in_cable_run(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(parents=True)
+        (libs / 'wire.snexlib').write_text('''#lib
+using Inv = { 1.0 - input } => /** Inside Inv. */ ?;
+export Inv;
+#endlib
+''', encoding='ascii')
+        source = self.root / 'Wire.snex'
+        source.write_text('''#graph <Wire>
+import wire;
+run 0.25 => wire::Inv => 0.75? => wire::Inv => 0.25?;
+#endgraph
+''', encoding='ascii')
+        output = self.cli('test-cables', f'--input:{source}')
+        self.assertIn('Cable tests passed: 1/1; assertions: 2/2', output)
+        self.assertIn('Inside Inv. = 0.75', output)
+        self.assertIn('Inside Inv. = 0.25', output)
+
     def test_cable_audio_target(self):
         # The root must not inject NV into the similarly named Wire_impl::CableStage template.
         source = self.root / 'Wire.snex'

@@ -244,10 +244,11 @@ struct Compiler
 
 	struct CableProbe
 	{
-		String nodeId, label;
+		String nodeId, label; // nodeId identifies the generated analyse.cable_probe.
 		hise::UriLocation location;
 		std::vector<double> expected;
 		double tolerance = 0.001;
+		String placementId; // Concrete graph ID of the closest named placement, otherwise the cable source.
 	};
 
 	struct CableTest

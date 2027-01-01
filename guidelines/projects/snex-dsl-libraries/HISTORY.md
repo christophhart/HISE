@@ -326,6 +326,10 @@ using NewChain = current::myNode;
 - An unfinished namespace receiver could leave an empty graph model. Completion now recovers the import bindings for a bare :: and uses the existing model when available.
 - A shared private file does not identify a unique owner. Navigation passes the resolved release with the token and validates it against current owners. Direct ambiguous HISE opens offer a selector.
 
+#### Dogfooding friction
+
+- snex_compiler expand stopped at its unimplemented SNEX generation step while checking starter graphs. Using convert --stdout instead confirmed the expected core.gain node in both the standalone graph and the graph importing tone::Gain.
+
 <!-- end implementation reflection -->
 
 
@@ -379,3 +383,34 @@ using NewChain = current::myNode;
 - On explicit F5 save external files and validate the selected library (also from a private file). Only after success call compileFromF5() on the associated consumer. Check two consumers sharing a library: only the selected one rebuilds. An unrelated UI anchor never recompiles.
 - Break compilation in a transitive library. Verify the associated processor reports root compilation failure and stops stale DSP, but retains the include chain, watches and retry target. Fix the file and press F5 again without reopening or reattaching it. Separately verify an assertion-only failure blocks the rebuild without stopping running DSP.
 - Compare hover and failure reports: `run` Javadoc, then referenced method or `using` documentation, then name or expression. Check assertion labels, locations and distinct bare probe identities.
+
+
+## L6.4 - Debug library placements and display live cable probes
+
+### Implementation reflection
+
+#### Discoveries
+
+- The library editor has no executor. Forwarding commands to the sleeping graph session preserves independent DSP state and avoids a second interpreter or persistent expansion tree.
+
+#### Follow-ups
+
+- Check the two-placement examples in HISE: ordinary live probe display and filtering, original-file breakpoints, step and resume, and graph replacement. The playground verifies mapped stops and probe identity, not live editor presentation.
+- Maintainer confirmed probe nodes in HISE. Live original-source breakpoint, placement filtering and step/resume checks remain deferred.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off after confirming live probe nodes work well in HISE. Live breakpoint verification is deferred, not a condition of acceptance.
+
+- Coordinate placement-aware debugging with `snex-interactive-graph` H5.3. Use the [L5.2 probe contract](SPEC.md#l52-dsl-cable-test-decisions).
+
+### Interview decisions
+
+- Enable live `?` markers in ordinary IDE graphs, independently of interpreter selection.
+- Share one editor selector for breakpoints and values. Show it only for multiple instances and default to all.
+- Label repeated values by placement and use an overflow count. Refine presentation after live authoring feedback.
+
+### Acceptance
+
+- Trace an interpreter breakpoint into the original implementation file. Stop on any placement by default, identify the active placement and verify filtering to one placement.
+- Verify live `?` probes update `InplaceDebugValue` at the correct definition and placement via `UriErrorLogger`. Publish only the latest value through preallocated lock-free storage; format and log off the audio thread. Verify removal from production exports.

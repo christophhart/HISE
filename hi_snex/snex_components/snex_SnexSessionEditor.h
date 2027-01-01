@@ -56,6 +56,9 @@ public:
 	void setLibraryOwner(const String& owner);
 	String navigationProcessorId;
 	jit::Diagnostics::Source getLibrarySource();
+	String getLibraryOwner() const { return libraryOwner; }
+	String updatePlacements(const StringArray& ids);
+	void updateProbeRows(const std::map<int, String>& rows);
 #endif
 	std::function<void(const juce::String& sourceSnapshot, bool fromF5)> onCompileRequested;
 	const snex::SnexSession::Ptr session;
@@ -85,7 +88,9 @@ private:
 	bool gotoToken(const UriLocation& cursor);
 	String libraryOwner;
 	StringArray libraryOwners;
-	ComboBox ownerSelector;
+	ComboBox ownerSelector, placementSelector;
+	StringArray placements;
+	std::map<int, String> probeRows;
 #endif
 	void compile(bool fromF5 = false);
 	bool handleDebugKeyPress(const KeyPress& key);

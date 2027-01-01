@@ -943,6 +943,9 @@ JavascriptProcessor::GraphDebugSession::GraphDebugSession(const CreateData& data
 	            std::make_unique<RawStringProvider>(source, data.getUri(), Identifier(data.getInstanceId()))),
 	graphPath(data.getUri().upToLastOccurrenceOf("/", false, false)), voiceState(std::move(voices))
 {
+	// Keep full paths: private implementations in different releases can share a basename.
+	for (const auto& origin : cd.sourceLines)
+		if (origin.uri.isNotEmpty()) sourceFiles.addIfNotAlreadyThere(origin.uri);
 	setSessionType(SessionType::DebugInstance);
 	getGlobalScope().getPolyHandler()->setEnabled(voiceState->isEnabled());
 	setUseInterpreter(true);
@@ -969,6 +972,13 @@ CodeDocument& JavascriptProcessor::GraphDebugSession::getDocument()
 		document->clearUndoHistory();
 	}
 	return *document;
+}
+
+void JavascriptProcessor::GraphDebugSession::setSourceBreakpoints(const File& file,
+                                                                 const Array<UriBreakpoint>& breakpoints)
+{
+	if (usesSourceFile(file))
+		replaceSourceBreakpoints(file.getFullPathName(), breakpoints);
 }
 
 ReferenceCountedArray<JavascriptProcessor::GraphDebugSession> JavascriptProcessor::getGraphDebugSessions() const

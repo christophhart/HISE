@@ -98,12 +98,40 @@ struct DspNetwork::GraphSourceSynchroniser : public ValueTree::Listener,
 	ValueTree root;
 	ExternalScriptFile::Ptr file;
 	dsl::Compiler::SourceMap map;
+	std::vector<dsl::Compiler::CableProbe> probes;
 	std::atomic<bool> active { true };
 	uint32 lastChange = 0;
 	bool pending = false;
 	bool debugInstances = false;
 	std::map<String, UriLocation> declarations;
 };
+
+bool DspNetwork::Holder::readLiveCableProbes(const String& uri, std::vector<LiveCableProbe>& result, String& debugGraph)
+{
+	// Retirement takes the holder's write lock. Resolve even the network itself inside this scope.
+	if (auto lock = SimpleReadWriteLock::ScopedTryReadLock(getNetworkLock()))
+	{
+		result.clear();
+		debugGraph.clear();
+		auto* network = getActiveNetwork();
+		if (!network || !network->graphSource || !network->graphSource->isEditorChange() ||
+		    !network->initialised || !network->exceptionHandler.isOk()) return true;
+
+		if (network->isGraphDebugging()) debugGraph = network->graphSource->file->getFile().getFullPathName();
+		for (const auto& entry : network->graphSource->probes)
+		{
+			if (entry.location.uri != uri) continue;
+			auto* node = dynamic_cast<InterpretedNode*>(network->getNodeWithId(entry.nodeId));
+			if (!node || !node->isActive(true)) continue;
+
+			auto* object = node->getWrapperType().getWrappedObject().getObjectAsMotherNode();
+			if (auto* probe = dynamic_cast<analyse::cable_probe*>(object))
+				result.push_back({ entry.placementId, entry.location, probe->getLatestValue() });
+		}
+		return true;
+	}
+	return false;
+}
 
 bool DspNetwork::isGraphDebugging() const
 {
@@ -2363,6 +2391,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					input.source = block.source;
 					input.origin = cd.url.second;
 					input.originalIndices = block.originalIndices;
+					input.enableCableProbes = true;
 
 					input.available = &analysis->embeddedNodes;
 
@@ -2403,6 +2432,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 					newNetwork->graphSource = std::make_shared<GraphSourceSynchroniser>(
 						newNetwork->getValueTree(), ef, code, std::move(output.sourceMap));
 					auto& source = *newNetwork->graphSource;
+					source.probes = std::move(output.probes);
 					source.debugInstances = session->isUsingInterpreter();
 					for (auto child : *analysis->rootScope)
 					{
@@ -2511,6 +2541,9 @@ void DspNetwork::Holder::saveNetworks(ValueTree& d) const
 		{
 			auto c = n->getValueTree().createCopy();
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			if (n->hasGraphSource()) snex::cppgen::ValueTreeBuilder::stripCableProbes(c);
+#endif
 #if USE_BACKEND
 
 			auto embedResources = dynamic_cast<const ControlledObject*>(this)->getMainController()->shouldEmbedAllResources();

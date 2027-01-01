@@ -259,6 +259,16 @@ public:
 		hise::UriError recompileGraphs();
 		/** Stop processing without losing the source or active selection needed by F5. */
 		void stopGraphsForRetry();
+
+		struct LiveCableProbe
+		{
+			String placementId;
+			hise::UriLocation location;
+			double value;
+		};
+
+		/** Message-thread snapshot. Returns false if the active network is being replaced. */
+		bool readLiveCableProbes(const String& uri, std::vector<LiveCableProbe>& result, String& debugGraph);
 #endif
 
 		void setActiveNetwork(DspNetwork* n);

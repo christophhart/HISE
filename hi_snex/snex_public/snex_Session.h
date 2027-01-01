@@ -216,6 +216,9 @@ public:
 
 protected:
 	void registerCallbacks() override;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	void replaceSourceBreakpoints(const String& uri, const Array<hise::UriBreakpoint>& breakpoints);
+#endif
 
 private:
 
@@ -236,6 +239,10 @@ private:
 	Array<WeakReference<BackendSelectionListener>> backendListeners;
 	mutable juce::CriticalSection breakpointLock;
 	Array<hise::UriBreakpoint> requestedBreakpoints;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	// Owned by original documents, independently of this session's generated code editor.
+	Array<hise::UriBreakpoint> sourceBreakpoints;
+#endif
 
 	std::unique_ptr<CodeProvider> source;
 	bool useInterpreter;

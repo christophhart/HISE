@@ -63,7 +63,8 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L6.2
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - ordered execution and test documentation.
-- [ ] L6.4 - Debug library placements and display live cable probes
+- [x] L6.4 - Debug library placements and display live cable probes
+  Status: accepted
   Requires: #L6
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - interpreter placement filtering and live values.
 - [ ] L7 - Verify end-to-end reuse and publish library examples

@@ -288,7 +288,7 @@ private:
 				}
 				node.addChild(switches, -1, nullptr);
 			}
-			else
+			else if (!e.outputs.front().empty()) // A detached terminal observation leaves no production cable.
 			{
 				ValueTree targets(PropertyIds::ModulationTargets);
 				writeTargets(targets, e.outputs.front());

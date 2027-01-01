@@ -1048,6 +1048,28 @@ void SnexSession::onUriBreakpointChange(const hise::UriBreakpoint& bp, UriBreakp
 #endif
 }
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+void SnexSession::replaceSourceBreakpoints(const String& uri, const Array<hise::UriBreakpoint>& breakpoints)
+{
+	const juce::ScopedLock lock(breakpointLock);
+
+	for (int i = sourceBreakpoints.size(); --i >= 0;)
+		if (sourceBreakpoints.getReference(i).uri == uri)
+			sourceBreakpoints.remove(i);
+
+	for (auto bp : breakpoints)
+	{
+		bp.processorId = getUriProcessorId();
+		bp.uri = uri;
+		sourceBreakpoints.add(bp);
+	}
+
+#if SNEX_INTERPRETER_BACKEND
+	updateBreakpointChecksUnderLock();
+#endif
+}
+#endif
+
 void SnexSession::onBreakpointClear()
 {
 	const juce::ScopedLock lock(breakpointLock);
@@ -1079,8 +1101,16 @@ void SnexSession::updateBreakpointChecksUnderLock()
 		return;
 
 	const bool active = isUsingInterpreter() && getThreadRunner(false) != nullptr;
-	const Array<hise::UriBreakpoint> empty;
-	const bool hasTargets = currentInterpreter->queueBreakpointUpdate(active ? requestedBreakpoints : empty);
+	Array<hise::UriBreakpoint> combined;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (active && !sourceBreakpoints.isEmpty())
+	{
+		combined = requestedBreakpoints;
+		combined.addArray(sourceBreakpoints);
+	}
+#endif
+	const auto& requests = active && combined.isEmpty() ? requestedBreakpoints : combined;
+	const bool hasTargets = currentInterpreter->queueBreakpointUpdate(requests);
 	currentInterpreter->setBreakpointChecksEnabled(hasTargets);
 }
 

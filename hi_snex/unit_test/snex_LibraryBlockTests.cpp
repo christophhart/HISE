@@ -91,12 +91,13 @@ static void testLibraryExpansion(FilterableUnitTest& test)
 	scriptnode::metadata::Catalogue catalogue;
 	test.expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
 	SourceLibraries::Files files;
-	auto compile = [&](const String& code, bool valid = true)
+	auto compile = [&](const String& code, bool valid = true, bool live = false)
 	{
 		Graph::Input input;
 		input.graphId = "Main";
 		input.origin.uri = "Main.snex";
 		input.source = code;
+		input.enableCableProbes = live;
 		SourceLibraries::Provider::Ptr provider = new SourceLibraries::Provider("Project", files);
 		auto output = SourceLibraries::processGraph(provider, input, catalogue, false);
 
@@ -163,6 +164,26 @@ static void testLibraryExpansion(FilterableUnitTest& test)
 	test.expect(repeated.network.isEquivalentTo(inlineVoice.network));
 	test.expect(repeated.sourceMap.bindings.empty());
 	test.expect(!inlineVoice.sourceMap.bindings.empty());
+
+	/** Setup: Two named placements of a component with an inline control and a probe.
+	 *  Scenario: Compile the consumer for the live editor and again without instrumentation.
+	 *  Expected: The same library marker reports two concrete placements, absent in production.
+	 */
+	files["levels.snexlib"] = "#lib\nusing Level { Graph:math.mul[@m]; "
+		"Parameters:{ Mix => { *= 0.5 } => ? => @m; }; }; export Level;\n#endlib\n";
+	const String observed = "import levels; export { Graph:levels::Level[@left] -> levels::Level[@right]; "
+		"Parameters:{ Left => @left.Mix; Right => @right.Mix; }; };";
+	auto live = compile(observed, true, true);
+	test.expectEquals((int)live.probes.size(), 2);
+	StringArray ids;
+	for (const auto& probe : live.probes)
+	{
+		test.expectEquals(probe.location.uri, String("levels.snexlib"));
+		test.expectEquals(probe.location.charIndex, files["levels.snexlib"].indexOfChar('?'));
+		ids.add(probe.placementId);
+	}
+	test.expect(ids.contains("left") && ids.contains("right"), ids.joinIntoString(", "));
+	test.expect(compile(observed).probes.empty());
 
 	/** Setup: Two placements of a library template assign Gain to different concrete nodes.
 	 *  Scenario: Only Right lacks Gain. Exercise inline IDs, aliases and named instance definitions.

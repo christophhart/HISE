@@ -385,6 +385,15 @@ only by a Script FX should not appear in the Interface processor's selector.
   share definitions, not state. Local entries shadow disk entries only here; reject DLL collisions. Debug mode
   instead creates a read-only interpreter session per placement. Rebind callbacks under voice suspension.
   Keep UI edits and undo on the message thread; queue only the DSP callback while debugging.
+- The original library editor attaches breakpoints to the active graph's matching interpreter sessions
+  by full source URI and line. The concrete node ID distinguishes placements. The sleeping session owns
+  stepping, evaluation and resume; the library tab does not compile another DSP instance.
+- IDE graph compilation sets `enableCableProbes` independently of interpreter selection. Retain the
+  generated probe node ID, authored `?` offset and concrete placement ID. The message thread samples
+  `getLatestValue()` under a nonblocking network read lock. Resolve the offset in the original document,
+  group readings by line and replace an editor-local `UriErrorLogger` snapshot for `InplaceDebugValue`.
+  No editor, formatting or logging work runs in the cable callback. Strip probes from serialized graph
+  copies as well as export trees. See [live cable values](graph-dsl.md#live-cable-values-in-hise).
 - [Writer bindings](../../hi_dsp_library/dsl/dsl_NetworkWriter.cpp) are transient. Edit unambiguous effective
   literals or direct formula bodies. Insert missing fields at the most specific unique authored site for DSP
   or presentation separately; ID alone does not count. Fall back to a safe local invocation or skip. Move
