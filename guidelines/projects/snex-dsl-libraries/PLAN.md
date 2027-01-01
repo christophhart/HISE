@@ -6,9 +6,9 @@ North Star: Enable HISE developers to build and share reusable libraries of DSP 
 
 Enable HISE developers to reuse project-local graph DSL declarations, parameterized components and handwritten SNEX nodes across processors without publishing every helper as a `project.*` node, changing consumers during refactoring or losing access to earlier implementations.
 
-## Parallel work
+## Handover
 
-L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the two branches and reconcile changes to compiler context ownership, registration and specialization lookup for L4-L5. Record any outstanding assumptions in the L4 review. No hard cross-project prerequisite.
+Implementation is complete through L6.4. [snex#Libraries](../snex/FUTURE.md#libraries---verify-project-local-dsl-and-snex-library-reuse-and-publish-examples) owns the former L7 integration proof and examples. These remain open.
 
 ## Milestones
 
@@ -19,7 +19,7 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L0
   Interview: Exact case, reject case clashes, localize malformed family errors, skip and diagnose symlinks.
-  Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit at L3-L7.
+  Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit for integration under snex#Libraries.
 - [x] L2 - Parse library blocks and bind imports, namespaces and exports
   Status: accepted
   Requires: #L0
@@ -69,6 +69,3 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L6
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - interpreter placement filtering and live values.
-- [ ] L7 - Verify end-to-end reuse and publish library examples
-  Requires: #L6.3, #L6.4
-  Interview: pending

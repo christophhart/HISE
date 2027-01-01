@@ -1,3 +1,8 @@
+> Original proposal - read-only historical reference.
+> The actual implementation is subject to change. Consult PLAN.md and SPEC.md for current requirements.
+> Do not update this snapshot during implementation. Compare it with HISTORY.md at completion.
+> Original location for resolving relative links: guidelines/proposals/snex-dsl-libraries.md
+
 # SNEX DSL Libraries
 
 Reuse project-local graph DSL declarations and handwritten SNEX nodes across processors without publishing every helper as a `project.*` node.

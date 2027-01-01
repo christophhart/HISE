@@ -7,7 +7,22 @@
 - Ready in parallel: `snex-graph-dsl` C4.5 clone authoring after [B6.5 sign-off](../snex-graph-dsl/HISTORY.md) (21/21 scaling fixtures, 42 exact native/interpreted render comparisons). The mixed numeric promotion defect remains separate.
 - `snex-scriptnode-metadata` C4.1 still needs A and C2 acceptance before supplying qualified headless metadata to ValueTreeBuilder. `snex-network-to-snob` M4.1 waits for C4.1 before expanding modulation and external table forwarding. Neither expansion was required for M5.
 
-### Other workstreams
+## Libraries - Verify project-local DSL and SNEX library reuse and publish examples
+
+This project owns the former `snex-dsl-libraries#L7` directly. [L6.3 and L6.4](../snex-dsl-libraries/HISTORY.md) are accepted. Run the integrated checks on the main machine after merging into `snex_fft`. The example selection interview is pending. Revisit the [consumer checklist](../snex-dsl-libraries/reference/l0-resolution.md#consumer-checklist).
+
+### Acceptance
+
+- Publish runnable examples and transfer the reusable library asset to a clean project. Compare graph DSL and handwritten SNEX processing with local equivalents, including a pinned earlier release.
+- Reload the exported consumer without library sources or an additional library SNOB. Verify private helpers do not appear in project node discovery.
+- Update the [graph DSL](../../snex/graph-dsl.md), [pipeline](../../snex/graph-pipeline.md) and compiler documentation. Cover supported syntax, unsupported cases, vendor compatibility responsibilities and L4-L6.4 outcomes. Do not claim generated DSL types or global library support.
+- Record focused automated CLI checks and maintainer-run HISE evidence. JIT success alone does not establish SNOB deployment support.
+
+### Deferred HISE verification
+
+Live cable probes were confirmed. Check original-source interpreter breakpoints, placement filtering, stepping and resume separately in HISE. These checks do not reopen L6.4.
+
+## Other workstreams
 - `snex-javadoc` completed J-A foundation, J-C builtin migration and parity pilots, and J-B live help. No parallel HiseScript rewrite. The three scriptnode pilots are not C5.
 - `snex-scriptnode-metadata` owns C5.1-C5.4 and C5 verification. Retain J-B.4 and C1 proof including docs-off. C4.5 is independent. Pilot expansion can run alongside D. Hold Width help for DSP review. The C++ exporter is a reference, not a migration or release gate.
 - `snex-mir-instance-pointers` owns production A: ordinary JIT and SNOB instance isolation before live program caching, with cold/warm cost measurements. Sequential scenario reset is not simultaneous isolation.
