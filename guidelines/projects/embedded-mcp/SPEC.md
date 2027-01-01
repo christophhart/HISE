@@ -60,3 +60,12 @@ repaint, an audio block, timer execution or end of playback. Immutable worker-ow
 Confirm the public registration and override API, supported client/protocol combinations, authorization,
 IPC trust, consent, writable controls, preset overwrite and undo policies before shipping those surfaces.
 See [implementation references](PROPOSAL.md#implementation-references) for source paths and protocol links.
+
+
+## Refinements - Contract updates
+
+- M0: Use the standalone MCP playground as the destination validator test host, bringing its creation forward from M1 instead of relying on an existing HISE host.
+
+- M1: Support the playground on both macOS and Windows with Xcode and VS2026 exporters.
+
+- M1: Permit autonomous playground builds and tests as an exception to the repository's maintainer-only rule. Keep the exception limited to the MCP playground.

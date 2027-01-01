@@ -10,6 +10,13 @@
 - Keep the baseline commit isolated. If destination compatibility requires edits, document the difference
   and coordinate it with the original implementation instead of changing either copy silently.
 
+- Sync progress: archive - [History](HISTORY.md#m0---verify-the-extracted-validation-baseline)
+
+- Sync progress: JUCE was reset to the pinned 2959db9 revision, restoring the bundled Projucer executable.
+
+- M0 accepted on [macOS arm64 evidence](HISTORY.md#destination-verification---macos-arm64).
+  Follow-up: verify Windows VS2026 x64 with `py -3 tools/mcp_playground/buildandtest.py --config both`.
+
 ## M1 - Prove a standalone hi_tools server with a real MCP client
 
 - Create `tools/mcp_playground/` as a minimal Projucer console target using only `hi_tools` and its required
@@ -22,6 +29,8 @@
   indexed argument errors. Count callback entries to prove invalid input never dispatches.
 - Test a deliberately invalid result, detached structured/text responses, independent sessions, a blocking
   dummy callback, deadline and bounded shutdown. Preserve the [protocol contract](SPEC.md#contracts-and-errors).
+
+- Sync progress: archive - [History](HISTORY.md#m1---prove-a-standalone-hi_tools-server-with-a-real-mcp-client)
 
 ## M2 - Discover mounts and route session calls over local IPC
 

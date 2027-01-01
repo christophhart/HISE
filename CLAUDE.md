@@ -12,7 +12,7 @@ HISE (Hart Instruments Sampling Engine) is a cross-platform C++17 audio framewor
 
 HISE uses **Projucer** (JUCE's project tool) to generate IDE projects from `.jucer` files. There is no CMake build at the project level.
 
-**IMPORTANT: Never attempt to build HISE yourself. The maintainer (Christoph) always builds. Do not use Git unless explicitely instructed to do so.**
+**IMPORTANT: Never build HISE yourself. The only build and test exception is the standalone MCP playground below. Do not use Git unless explicitly instructed to do so.**
 
 ### Build Configurations
 
@@ -23,7 +23,9 @@ HISE uses **Projucer** (JUCE's project tool) to generate IDE projects from `.juc
 | CI | CI builds + unit tests | `HI_RUN_UNIT_TESTS=1`, `HISE_CI=1` |
 | Minimal Build | Debug without optional modules | No Faust/Loris/rLottie/RTNeural |
 
-Builds are done manually by the maintainer using Projucer-generated IDE projects (Visual Studio / Xcode). Unit tests are run by the maintainer in the debugger after each feature iteration. Never attempt to build or run tests yourself.
+Except for the playground below, all builds and tests are maintainer-only. The maintainer uses Projucer-generated IDE projects (Visual Studio / Xcode) and runs unit tests in the debugger.
+
+When working on `tools/mcp_playground`, the agent may build and run that console target's Debug tests and Release smoke check via `python3 tools/mcp_playground/buildandtest.py` (Windows: `py -3`). Use only the existing generated Xcode or VS2026 project. See `tools/mcp_playground/README.md` for options and logs. This does not authorize project regeneration, deployment, or building or testing any other target.
 
 ## Build Configurations (Backend vs Frontend vs DLL)
 

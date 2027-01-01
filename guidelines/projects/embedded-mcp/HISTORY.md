@@ -22,3 +22,46 @@
    evidence here after verification. The SNEX-only test selector is not included on `develop`.
 3. Proceed to the standalone tool server. Keep the [proposal](PROPOSAL.md) as the original design and
    examples; track new decisions in [SPEC.md](SPEC.md). The [plan](PLAN.md) controls sequencing.
+
+
+## M0 - Verify the extracted validation baseline
+
+### Implementation reflection
+
+#### Friction
+
+- The bundled Projucer lacked its executable and Info.plist. Resetting the locally modified JUCE checkout to the existing HISE pin restored the executable without changing the dependency revision.
+- The active session retained the original prohibition on running builds and tests after CLAUDE.md was updated, limiting automation verification to static checks until a fresh session.
+
+<!-- end implementation reflection -->
+
+- archive: Created tools/mcp_playground/mcp_playground.jucer as a standalone validator host with automatic Debug suite execution and registration counts. Shared validator files were unchanged.
+
+
+- archive: Updated CLAUDE.md and added documented buildandtest.py automation for Xcode and VS2026 with filtered output, full logs and test count checks. Python syntax and Xcode target settings were checked; runtime verification awaits a fresh session with updated rules.
+
+### Destination verification - macOS arm64
+
+- Host: `tools/mcp_playground` on macOS 14.6.1 (23G93), Xcode project, JUCE v6.1.3.
+  Revisions from the handoff: validator extraction `52edd3e0332b7033b1fe8d565f41b453ee385578`,
+  JUCE pin `2959db90aa16ae6bc42567b3de42a6a5513b5cc0`.
+- `python3 tools/mcp_playground/buildandtest.py --config both` built and passed both configurations.
+  Debug (`HI_RUN_UNIT_TESTS=1`) registered each suite once. JSON Validator: 10 sections, 140 passes,
+  0 failures. JSON Schema: 5 sections, 81 passes, 0 failures.
+- Release (`HI_RUN_UNIT_TESTS=0`) registered neither suite and passed the public schema import check.
+- Routine output stayed in `tools/mcp_playground/Builds/logs/` (build and test logs per configuration).
+  Isolated simulations of a failed child process and duplicate registration both returned wrapper status 1.
+- Maintainer accepted M0 on the macOS evidence above. M1 is unblocked.
+- Windows VS2026 x64 remains an outstanding follow-up. No generated solution was present on this host.
+
+## M1 - Prove a standalone hi_tools server with a real MCP client
+
+### Implementation reflection
+
+#### Deviations
+
+- The requested snex_compiler reference was absent from this checkout, so existing HISE and multipagecreator exporters supplied the VS2026 build flag references instead.
+
+<!-- end implementation reflection -->
+
+- archive: Added VS2026 x64 Debug and Release configurations with module paths and test flags matching macOS. Windows build verification remains pending.

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="mCp7Jp" name="mcp_playground" projectType="consoleapp" cppLanguageStandard="17"
+              version="1.0.0" bundleIdentifier="com.hise.mcpplayground" jucerFormatVersion="1"
+              defines="USE_BACKEND=0&#10;USE_FRONTEND=0&#10;HI_EXPORT_AS_PROJECT_DLL=0">
+  <MAINGROUP id="MpR7gt" name="mcp_playground">
+    <GROUP id="jT4skG" name="Source">
+      <FILE id="mP5wKc" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
+    </GROUP>
+  </MAINGROUP>
+  <EXPORTFORMATS>
+    <XCODE_MAC targetFolder="Builds/MacOSX">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" targetName="mcp_playground" defines="HI_RUN_UNIT_TESTS=1"/>
+        <CONFIGURATION name="Release" isDebug="0" targetName="mcp_playground" defines="HI_RUN_UNIT_TESTS=0"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="hi_dsp_library" path="../../"/>
+        <MODULEPATH id="hi_lac" path="../../"/>
+        <MODULEPATH id="hi_streaming" path="../../"/>
+        <MODULEPATH id="hi_tools" path="../../"/>
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_cryptography" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_product_unlocking" path="../../JUCE/modules"/>
+      </MODULEPATHS>
+    </XCODE_MAC>
+    <VS2026 targetFolder="Builds/VisualStudio2026"
+            extraCompilerFlags="/bigobj /wd4100 /wd4661 /wd4456 /wd4244 /wd4457 /wd4458 /wd4127 /Zc:__cplusplus /permissive-"
+            extraDefs="NOMINMAX=1&#10;WIN32_LEAN_AND_MEAN=1">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Debug" isDebug="1" targetName="mcp_playground" defines="HI_RUN_UNIT_TESTS=1"
+                       winArchitecture="x64" debugInformationFormat="ProgramDatabase"/>
+        <CONFIGURATION name="Release" isDebug="0" targetName="mcp_playground" defines="HI_RUN_UNIT_TESTS=0"
+                       winArchitecture="x64" optimisation="2" linkTimeOptimisation="0"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="hi_dsp_library" path="../../"/>
+        <MODULEPATH id="hi_lac" path="../../"/>
+        <MODULEPATH id="hi_streaming" path="../../"/>
+        <MODULEPATH id="hi_tools" path="../../"/>
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_cryptography" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_product_unlocking" path="../../JUCE/modules"/>
+      </MODULEPATHS>
+    </VS2026>
+  </EXPORTFORMATS>
+  <MODULES>
+    <MODULE id="hi_dsp_library" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="hi_lac" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="hi_streaming" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="hi_tools" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_basics" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_devices" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_formats" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_utils" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_core" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_cryptography" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_data_structures" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_dsp" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_events" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_graphics" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_basics" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_extra" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_product_unlocking" useLocalCopy="0" useGlobalPath="0"/>
+  </MODULES>
+  <JUCEOPTIONS HISE_NO_GUI_TOOLS="1" HI_EXPORT_DSP_LIBRARY="0" HISE_INCLUDE_RT_NEURAL="0"
+               HISE_INCLUDE_RLOTTIE="0" HISE_INCLUDE_LORIS="0" JUCE_WEB_BROWSER="0"/>
+</JUCERPROJECT>

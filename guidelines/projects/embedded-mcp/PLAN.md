@@ -8,14 +8,14 @@ company. Exported plugins require neither a separate executable nor the HISE IDE
 
 ## Start here
 
-Work on `feature/mcp` from `develop`. The shared validator is already extracted. Start with M0, then
-M1. No MCP runtime or playground has been implemented on this branch. See [handoff](HISTORY.md),
+Work on `feature/mcp` from `develop`. The standalone playground verifies the extracted validator on
+macOS. Windows verification is pending. M1 server work has not started. See [handoff](HISTORY.md),
 [standing contracts](SPEC.md), [acceptance checks](FUTURE.md) and the [original proposal](PROPOSAL.md).
 The original instruction to create the branch on a second machine is superseded by this handoff.
 
 ## Milestones
 
-- [ ] M0 - Verify the extracted validation baseline
+- [x] M0 - Verify the extracted validation baseline
   Interview: [Extraction contract](PROPOSAL.md#implementation-order) - keep the source files identical.
 - [ ] M1 - Prove a standalone hi_tools server with a real MCP client
   Requires: #M0
