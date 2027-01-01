@@ -401,7 +401,13 @@
       "type": "requires",
       "from": "snex-network-to-snob#M4.1",
       "to": "snex-scriptnode-metadata#C4.1",
-      "description": "Consume qualified headless generator facts for peak modulation, xfader modes and switch slots, voices, scaling and external Table routing without runtime registry warm-up. Executable bindings and standalone proof stay with M4.1."
+      "description": "Consume qualified headless generator facts for peak modulation, xfader modes and switch slots, voices, scaling and external Table routing without runtime registry warm-up. M4.1 owns new modulation and table wiring and standalone proof; reuse the control bindings from D.parity.2."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C4.1",
+      "to": "snex-network-to-snob#D.parity.2",
+      "description": "The [C4.1 audit](guidelines/projects/snex-scriptnode-metadata/reference/C4.1-audit.md) found nine generated controls, not reusable SNEX nodes. Replace synthetic stages and verify native, handwritten and generated behavior before migrating eligibility and scaling queries."
     },
     {
       "type": "requires",

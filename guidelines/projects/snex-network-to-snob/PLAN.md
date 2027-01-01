@@ -30,10 +30,16 @@ Compile visual or DSL-authored scriptnode networks into standalone JIT-compiled 
   Status: accepted
   Requires: #D0, #M4.alias
   Interview: pending
+- [ ] D.parity.1 - Prove handwritten xfader parity with native C++
+  Interview: pending
+- [ ] D.parity.2 - Replace nine synthetic controls with reusable SNEX nodes
+  Requires: #D.parity.1
+  Interview: pending
 - [ ] M4.1 - Generate modulation connections and external table forwarding after R
   Requires: #M4.alias
   Interview: pending
 - [ ] D.probes - D: Optional offline handwritten probe scenarios and CLI reports
   Interview: pending
 - [ ] D.library-parity - Independently verify and extend DSP library parity
+  Requires: #M4.1
   Interview: pending

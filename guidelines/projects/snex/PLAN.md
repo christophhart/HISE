@@ -20,7 +20,8 @@ stay with the owning projects. The goal is to test real networks in HISE without
    registration and documentation checks. Record exclusions by context and reason. API presence alone is not proof.
 5. With coverage established, migrate remaining `ValueTreeBuilder` property lookups to the qualified catalogue
    without requiring live graph construction. Preserve native DLL output and verify SNEX generation. The smaller
-   C4.1 integration can still proceed independently of C5 to unblock `snex-network-to-snob#M4.1`.
+   C4.1 integration follows `snex-network-to-snob#D.parity.1` and `#D.parity.2` so the catalogue describes
+   reusable controls, not synthetic stages. It still precedes `snex-network-to-snob#M4.1`.
 6. Audit remaining consumers of `cppgen::CustomNodeProperties` and `ScriptnodeDataBase.cpp`. Retire each only
    when its consumers have migrated and equivalent behavior is verified.
 7. Return to intensive language testing and refinement in HISE using real visual and handwritten processors.
@@ -93,7 +94,8 @@ This is an ongoing integration responsibility, not a new milestone or a transfer
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
-- [ ] Libraries.verify - Verify integrated library correctness
+- [x] Libraries.verify - Verify integrated library correctness
+  Status: accepted
 - [ ] Libraries.examples - Publish library examples and verify live use
   Requires: #Libraries.verify
   Interview: pending

@@ -58,11 +58,31 @@
 - Reject unsupported conversions rather than defaulting to identity.
 - D exit: handwritten nested access and real stereo automation survive source-free O3 reload.
 
+## D.parity.1 - Prove handwritten xfader parity with native C++
+
+- Resume here on `snex-exporter-refinements` with the architecture interview, not implementation. Use the [audit](../snex-scriptnode-metadata/reference/C4.1-audit.md) and its CSV at `5a9702a71`. L5.2 proved generated cable paths, not independently usable controls. Do not repeat the inventory.
+- Decide how SNEX-owned parameter lists call native fader operations without precompiling every destination combination or copying the DSP. Inspect `routing::global_cable` in `snex_jit_NodeLibrary.cpp` as precedent, not a prescribed design. Resolve mode type registration, state lifetime, connections and dispatch against `CableNodes.h` and `logic_classes.h`. Keep `ValueTreeBuilder` out of this proof.
+
+### Acceptance
+
+- Instantiate handwritten `control::xfader<ParameterList, faders::linear>` and all other declared modes in native argument order without generated helpers. Compare actual ordered deliveries with native C++ for all nine modes, 2..8 slots, endpoints, intermediate and repeated values, empty slots and independently ranged fan-out. Reject invalid configurations.
+- Use playground native-reference tests on interpreter, MIR and source-free SNOB reload. Verify preparation, reset and independent instances. Document the public binding and runnable example. This establishes handwritten parity only; generated parity follows in D.parity.2.
+
+## D.parity.2 - Replace nine synthetic controls with reusable SNEX nodes
+
+- Migrate `control.xfader`, `converter`, `pma`, `pma_unscaled`, `minmax`, `minmax2norm`, `normaliser`, `unscaler` and `cable_expr` in the control family. Reuse native operations. The generator may supply user-authored expressions, types, wiring and defaults, not implement node state, lifecycle or dispatch.
+- Check converter preparation before any input and after rate changes, not just numeric mode indices 2..4. Compare PMA and range `multi_parameter` pending delivery and per-voice state against native C++. Preserve XML poly guards; reject unverified configurations. Do not widen unrelated factory eligibility.
+
+### Acceptance
+
+- For every supported configuration compare native C++, handwritten SNEX and generated SNEX independently. Check values, delivery count/order, scaling, initialization, prepare/reset and applicable voice and instance isolation on interpreter, MIR and source-free reload. Keep these tests for future nodes. Update examples and documentation.
+- Delete `parseJitControl()`, `CableStage_*` generation and special `.targets` access. Inspect generated declarations and replay L5.2 cable fixtures. Preserve DLL goldens. Leave qualified eligibility and scaling queries to C4.1 and new modulation and table deployment cases to M4.1.
+
 ## M4.1 - Generate modulation connections and external table forwarding after R
 
 - Deferred coverage, not an entry criterion for R. Start with the [research and proposed regressions](reference/m4-1-research.md). After `snex#R` and `snex-scriptnode-metadata#C4.1`, recheck changed facts and resolve fixture and signature choices in the interview. Do not repeat the entire survey.
-- Coordinate with [snex-dsl-libraries L5.2](../snex-dsl-libraries/SPEC.md#l52-dsl-cable-test-decisions) before editing the shared JIT generator. Reuse its offline control, probe and linear xfader work where present; check landed coverage rather than assuming it is complete. [Metadata C4.1](../snex-scriptnode-metadata/FUTURE.md#c41---supply-qualified-headless-metadata-to-valuetreebuilder-after-r) owns replacing L5.2's temporary factory checks and legacy property lookups. Do not fork another eligibility list. L5.2 does not wait on this cleanup and its JIT tests do not replace M4.1 deployment proof.
-- Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices. Exercise linear xfader with multiple targets on one output. Prefer native template order if confirmed; reproduce compiler defects before fixes, never work around them.
+- Coordinate with [snex-dsl-libraries L5.2](../snex-dsl-libraries/SPEC.md#l52-dsl-cable-test-decisions) before editing the shared JIT generator. Reuse the parity-tested control bindings and L5.2 offline/probe fixtures. Check `wrap.mod` polling after reset and events against native C++ as well as block/frame processing. [Metadata C4.1](../snex-scriptnode-metadata/FUTURE.md#c41---supply-qualified-headless-metadata-to-valuetreebuilder-after-r) owns replacing L5.2's temporary factory checks and legacy property lookups. Do not fork another eligibility list. L5.2 does not wait on this cleanup and its JIT tests do not replace M4.1 deployment proof.
+- Retain M4 exporter safeguards. Cover single-output modulation, independently ranged fan-out, nested connections and multiple outputs with empty slots retaining their indices. Exercise linear xfader with multiple targets on one output. Keep the native xfader template order established in D.parity.1; reproduce compiler defects before fixes, never work around them.
 - Expose one external Table to `math.table` as a waveshaper LUT. Preserve host ownership. Leave other data modes out of scope.
 
 ### Acceptance
@@ -84,7 +104,7 @@
 
 ## D.library-parity - Independently verify and extend DSP library parity
 
-- Inventory nodes, wrappers and exclusions, distinguishing registered types, working callbacks and verified composition. Wide coverage is not a prerequisite for D0.
+- After M4.1, continue wider parity under this existing ID. Refresh the [inventory](../snex-scriptnode-metadata/reference/C4.1-catalogue.csv) as needed, distinguishing registered types, working callbacks and verified composition. Apply the D.parity.2 three-way checks before admitting new generated cases. Wide coverage is not a prerequisite for D0 or the nine-control repair.
 - Repair split with independent branch inputs, summed outputs and prepare-time scratch. Verify block and frame semantics before allowing generation.
 - Expand wrappers, routing, data and modulation in tested increments. In `tools/snex_compiler/examples/scriptnode_reimpl/`, compare suitable nodes such as `core::gain` for smoothing, automation, prepare/reset and voice behavior.
 
