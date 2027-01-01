@@ -1,6 +1,7 @@
 """Project node construction and loading with the Debug CLI."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -62,9 +63,46 @@ var Listeners = {onFinish: function(result) {
         self.check_audio(self.parent)
         self.expect_peak(0.25)
         self.check_audio(self.parent, '--poly')
-        self.publish(self.parent, '--poly')
-        self.check_audio(self.networks / 'Parent_poly.snob', '--js:' + str(self.script), '--poly')
+        info = self.publish(self.parent, '--poly')
+        self.assertEqual(info['projectDependencies'], [])
+        report = json.loads(self.cli('project', '--agent', '--verbose'))
+        self.assertEqual(report['project']['sourceLibraries'], ['nlib'])
+        self.assertEqual([node['id'] for node in report['nodes']], ['Parent'])
         self.assertFalse(self.child.with_suffix('.snob').exists())
+        self.assertEqual(sorted(p.name for p in self.root.rglob('*.snob')), ['Parent.snob', 'Parent_poly.snob'])
+        # Fresh CLI processes must load only the published artifacts, not recompile either source.
+        shutil.rmtree(libs)
+        self.parent.unlink()
+        self.check_audio(self.networks / 'Parent_poly.snob', '--js:' + str(self.script), '--poly')
+        self.expect_peak(0.125)
+        self.check_audio(self.parent.with_suffix('.snob'), '--js:' + str(self.script))
+
+    def test_library_dependency_freshness(self):
+        libs = self.root / 'DspNetworks/Libraries'
+        libs.mkdir(exist_ok=True)
+        (libs / 'nlib.snexlib').write_text('#include "Voice.snex"\n#lib\nimport Voice; export Voice;\n#endlib\n')
+        impl = libs / 'Voice.snex'
+        impl.write_text(self.child.read_text().replace('Child', 'Voice'))
+        consumer = self.parent.read_text().replace('Parent', 'Child').replace('project::Child', 'nlib::Voice')
+        self.child.write_text('#include <nlib>\n' + consumer)
+
+        def outdated():
+            return json.loads(self.cli('project', '--agent', '--outdated', '--status'))['nodes']
+
+        self.publish(self.parent)
+        self.check_audio(self.parent)
+        self.assertEqual(outdated(), [])
+        impl.write_text(impl.read_text().replace('0.125f', '0.375f'))
+        node, = outdated()
+        self.assertEqual(node['id'], 'Child')
+        self.assertIn('Changed linked source for mono SNOB', node['rebuildReasons'])
+        self.publish(self.parent)
+        self.expect_peak(0.375)
+        self.check_audio(self.parent)
+        self.assertEqual(outdated(), [])
+        impl.unlink()
+        self.assertTrue(outdated())
+        self.cli('compile', '--input:' + str(self.parent), fail=True)
 
     def test_instances(self):
         self.publish(self.child)

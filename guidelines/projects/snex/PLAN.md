@@ -93,5 +93,7 @@ This is an ongoing integration responsibility, not a new milestone or a transfer
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
-- [ ] Libraries - Verify project-local DSL and SNEX library reuse and publish examples
+- [ ] Libraries.verify - Verify integrated library correctness
+- [ ] Libraries.examples - Publish library examples and verify live use
+  Requires: #Libraries.verify
   Interview: pending

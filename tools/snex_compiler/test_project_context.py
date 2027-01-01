@@ -434,6 +434,39 @@ File.dumpCSV(TestSignal.data[0], "signal.csv");''', encoding='ascii')
         compare('OscProcessData', 'Oscillator', ['delta = 0.125', 'uptime = 1.5', 'data.referTo(samples, 2, 0)'],
                 ['$.uptime', '$.delta', '$.data.size()'], 'span<float, 2> samples = { 0.5f };')
 
+    def test_local_library_reductions(self):
+        # Keep raw export checking enabled. No library lookup or namespace is required to trigger these.
+        cases = {
+            'Frame': '''struct Gain {
+    void processFrame(span<float, 2>& frame) { for (auto& sample : frame) sample *= 2.0f; }
+};
+Gain a; Gain b;
+int test() { span<float, 2> f = { 1.0f, 2.0f }; a.processFrame(f); b.processFrame(f);
+             return (int)(f[0] + f[1]); }''',
+            'Copy': '''template <typename T> struct Stack {
+    span<T, 2> data;
+    void push(T value) { data[0] = value; }
+};
+Stack<span<float, 2>> stack;
+int test() { span<float, 2> f = { 1.0f, 2.0f }; stack.push(f); f[0] = 9.0f;
+             return (int)(stack.data[0][0] + stack.data[0][1]); }''',
+            'Clamp': '''template <typename T> struct Stack {
+    span<T, 2> data;
+    void push(T value) { index::clamped<2, false> i; i = 3; data[i] = value; }
+};
+Stack<int> stack;
+int test() { stack.push(3); return stack.data[1]; }''',
+        }
+        for name, code in cases.items():
+            file = self.root / (name + '.snex')
+            file.write_text(code)
+            for backend in ('interpreter', 'jit', 'snob'):
+                for level in ('O0', 'O3'):
+                    with self.subTest(case=name, backend=backend, level=level):
+                        result = self.cli('run', f'--input:{file}', '--function:test',
+                                          f'--backend:{backend}', f'--optimizations:{level}')
+                        self.assertIn('Output: ' + ('12' if name == 'Frame' else '3') + '\n', result)
+
     def test_native_namespaces(self):
         libs = self.root / 'DspNetworks/Libraries'
         libs.mkdir(parents=True)

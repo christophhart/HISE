@@ -142,13 +142,16 @@ struct Assignment : public Statement,
 		updateFunctions(this->f != nullptr ? OpFunctions::Data::getFunctionPtr(target->getTypeInfo()) :
 			OpFunctions::Data::Functions{})
 	{
-		// Struct expressions carry an address. Plain same-type assignment copies
+		// Struct and span expressions carry an address. Plain same-type assignment copies
 		// the object, not the address; reference initialisation still binds below.
 		if (assignmentType == OpFunctions::BinaryOp::Ops::SET)
 		{
 			auto* st = target->getTypeInfo().getTypedIfComplexType<StructType>();
 			if (st != nullptr && st == value->getTypeInfo().getTypedIfComplexType<StructType>())
-				structBytes = st->getRequiredByteSize();
+				copyBytes = st->getRequiredByteSize();
+			else if (target->getTypeInfo().getTypedIfComplexType<SpanType>() &&
+			         target->getTypeInfo() == value->getTypeInfo())
+				copyBytes = (size_t)(int)v.getProperty("NumBytesToCopy", 0);
 		}
 	}
 
@@ -164,8 +167,8 @@ struct Assignment : public Statement,
 		if (f == nullptr)
 		{
 			auto v = value->getResult(s);
-			if (structBytes != 0)
-				target->getLValue(s).copyComplexValue(v, structBytes);
+			if (copyBytes != 0)
+				target->getLValue(s).copyComplexValue(v, copyBytes);
 			else
 				target->assign(s, v);
 		}
@@ -238,7 +241,7 @@ struct Assignment : public Statement,
 	Expression::ExprPtr target;
 	const bool isDefinition;
 	bool isRef = false;
-	size_t structBytes = 0;
+	size_t copyBytes = 0;
 
 	OpFunctions::BinaryOp::Function f;
 	const OpFunctions::Data::Functions updateFunctions;

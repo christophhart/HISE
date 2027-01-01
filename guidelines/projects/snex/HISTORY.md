@@ -88,6 +88,9 @@ Historical criteria, not a request to reopen R:
 - Alias-loop input 0 returned 97 rather than 217 only in MIR O0 and reloaded SNOB O0. A call-site spill reinitialized the accumulator every iteration. Taking the local address directly retained identity. The reduced regression returned 2 instead of 5 before the fix. O0 now has an explicit smoke case.
 - All SNEX configurations returned the wrong stereo taps because dependent local constructor selection preceded specialization. Resolving the local type first restored the runtime cursor. Native comparison caught a shared front-end error.
 - BinaryOpOptimisation rewrote state = state * 2 + x as state += x. Only a direct variable operand on plain assignment now qualifies. The focused case returned 4 instead of 7 before the fix.
+- Sample-by-sample tanh comparisons cannot detect incorrect block splitting. A core::peak fixture reporting the last slice's peak distinguishes frame, event and fixed-block boundaries.
+- Generated compositions exposed three defects missed by handwritten fixtures: repeated frame and event wrappers resolved callbacks incorrectly, and nested fix_block wrappers reused the outer cursor, silently skipping audio after the first chunk. Permanent regressions cover all three.
+- Reduced repeated-wrapper regressions also exposed retained compiler types after execution. The runner now checks compiler type release for each configuration alongside output correctness.
 
 #### Dogfooding friction
 
@@ -97,6 +100,10 @@ Historical criteria, not a request to reopen R:
 #### Follow-ups
 
 - The source freshness check catches missing and newer headers, not backdated source or copied binaries. The fixed standard covering set targets Inlining and LoopOptimisation only.
+
+#### Dead ends
+
+- Per-node native adapters passed the initial wrapper tests but excluded handwritten children and whole chains. The original exporter fixtures missed this because the JIT eligibility gate excluded special containers despite existing generation logic.
 
 <!-- end implementation reflection -->
 
@@ -118,3 +125,20 @@ Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exp
 
 - Compare the same fixture against native C++ using SNEX types, the interpreter, MIR at O0 and O3, selected optimization combinations and reloaded SNOB. Check independent expected results for all three motivating defects, even when backends agree.
 - Demonstrate deterministic family, fixture and permutation selection. Report the failing input, configuration and expected versus actual behavior so a failure can be reduced to a standalone regression fixture. Keep extended runs opt-in.
+
+
+## Libraries.verify - Verify integrated library correctness
+
+### Implementation reflection
+
+#### Discoveries
+
+- Changing only a private library implementation left project --outdated empty and rendered 0.125 instead of 0.375. Comparing the existing SNOB source hash to the linked input fixes inspection and dependency reuse without a format change.
+- A dependent span subscript resolved after vector parsing and lost value-copy semantics. The generated index limit kept its callee ID while its scope moved to the caller. Local raw reductions exercise both without disabling C++ compatibility checks.
+- Four Windows definition tests exposed mismatched drive escaping between client document URIs and library navigation. Matching the client's drive separator restored all 73 LSP tests.
+
+#### Friction
+
+- The handoff removed the L7 delegation but the automatic merge retained C4.1's reference to retired L7. Retargeted it to Libraries.verify and kept the pending interview with Libraries.examples.
+
+<!-- end implementation reflection -->

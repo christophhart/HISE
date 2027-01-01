@@ -8,7 +8,7 @@ Enable HISE developers to reuse project-local graph DSL declarations, parameteri
 
 ## Handover
 
-Implementation is complete through L6.4. [snex#Libraries](../snex/FUTURE.md#libraries---verify-project-local-dsl-and-snex-library-reuse-and-publish-examples) owns the former L7 integration proof and examples. These remain open.
+Implementation is complete through L6.4. [snex#Libraries.verify](../snex/FUTURE.md#librariesverify---verify-integrated-library-correctness) and [snex#Libraries.examples](../snex/FUTURE.md#librariesexamples---publish-library-examples-and-verify-live-use) own the former L7 integration proof and examples. These remain open.
 
 ## Milestones
 
@@ -19,7 +19,7 @@ Implementation is complete through L6.4. [snex#Libraries](../snex/FUTURE.md#libr
   Status: accepted
   Requires: #L0
   Interview: Exact case, reject case clashes, localize malformed family errors, skip and diagnose symlinks.
-  Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit for integration under snex#Libraries.
+  Refinement: [Consumer checklist](reference/l0-resolution.md#consumer-checklist) - CLI ProjectContext, current HISE root, injectable memory sources. Revisit for integration under snex#Libraries.verify.
 - [x] L2 - Parse library blocks and bind imports, namespaces and exports
   Status: accepted
   Requires: #L0

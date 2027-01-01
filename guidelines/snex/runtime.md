@@ -69,6 +69,11 @@ For example, `index::wrapped<N, false> cursor(position)` must use the current me
 zero-initialized cursor. The [wrapped cursor regression](../../tools/snex_playground/test_files/regression/wrapped_member_cursor.h)
 checks the same source semantics on the interpreter and MIR.
 
+An assignment to a dependent span element such as `stack.data[i] = frame` copies the frame values,
+not its address. Initializing a reference still binds it. Generated inline locals (for example the
+limit used by `index::clamped`) keep their lexical scope and do not require a root instance. See
+`test_local_library_reductions` in the [CLI tests](../../tools/snex_compiler/test_project_context.py).
+
 Binary operation optimization may fold `x = x + y` into `x += y` only when the left operand is the
 variable itself. A [nested product](../../tools/snex_playground/test_files/regression/nested_self_assignment.h)
 such as `x = x * 2 + y` must retain the multiplication.

@@ -213,7 +213,14 @@ LspDocument::Json LspDocument::libraryLocation(const hise::UriLocation& location
 		session->definitionPath = path;
 		session->definitionOwner = owner.isEmpty() ? report->source.libraryOwner : owner;
 	}
-	return { { "uri", juce::URL(juce::File(path)).toString(false).toStdString() },
+	auto targetUri = juce::URL(juce::File(path)).toString(false);
+#if JUCE_WINDOWS
+	// Match the client's drive separator without decoding escaped characters in filenames.
+	if (targetUri.startsWith("file:///") && targetUri.substring(9, 13).equalsIgnoreCase("%3A/")
+	    && source.baseLocation.uri.startsWith("file:///") && source.baseLocation.uri.substring(9, 11) == ":/")
+		targetUri = targetUri.replaceSection(9, 3, ":");
+#endif
+	return { { "uri", targetUri.toStdString() },
 	         { "range", target.lspRange(range) } };
 }
 

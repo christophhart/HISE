@@ -503,8 +503,8 @@
     {
       "type": "requires",
       "from": "snex-scriptnode-metadata#C4.1",
-      "to": "snex-dsl-libraries#L7",
-      "description": "Finish L7, merge DSL libraries into `snex_fft`, verify with MIR, then merge `snex_fft` into `snex-exporter-refinements` before C4.1. Migrate the L5.2 `ValueTreeBuilder` control and scaling checks against that integrated baseline and replay the cable fixtures. C7 can proceed independently."
+      "to": "snex#Libraries.verify",
+      "description": "Verify integrated DSL libraries with MIR and source-free reload, then merge the verified `snex_fft` revision into `snex-exporter-refinements` before C4.1. Examples and live checks proceed independently. Migrate the L5.2 `ValueTreeBuilder` control and scaling checks against that integrated baseline and replay the cable fixtures. C7 can proceed independently."
     }
   ]
 }

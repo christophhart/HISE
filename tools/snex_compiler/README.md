@@ -167,6 +167,11 @@ from project source. No initial manual publication is necessary. A failed rebuil
 the previous artifact stays on disk but is not used as a fallback. Resolve conflicting inherited settings
 on a shared dependency by declaring them in that dependency's BuildConfig. ThirdParty is read-only.
 
+For SNEX dependencies with includes, both `project --status` and dependency builds compare the linked
+source against the published SNOB hash. Changing a private implementation or selecting a different
+release can invalidate a dependency without touching its consumer. Missing required includes must be
+resolved before rebuilding. Published binaries with no project source remain usable without library files.
+
 ### Using a project node
 
 With project context active, `project::Filter<NV>` selects the wrapped `Filter.snob` from the top level

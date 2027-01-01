@@ -6,7 +6,7 @@
 
 **Complete through L6.4.** The project delivered the North Star's source-level reuse model for graph DSL constructs and handwritten SNEX. Consumers can share parameterized definitions, retain earlier installed implementations and keep helpers private without publishing separate processors. PLAN.md and HISTORY.md explicitly record acceptance through L6.4.
 
-The original proposal's broader compatibility goal is only partly demonstrated. Structural relocation and version isolation have evidence; equivalent sound after asset transfer and source-free deployment remain integration questions. The former L7 was transferred, not accepted. `snex#Libraries` owns that remaining proof and publication work (both projects' FUTURE.md).
+The original proposal's broader compatibility goal is only partly demonstrated. Structural relocation and version isolation have evidence; equivalent sound after asset transfer and source-free deployment remain integration questions. The former L7 was transferred, not accepted. `snex#Libraries.verify` and `snex#Libraries.examples` split that remaining proof and publication work (both projects' FUTURE.md).
 
 ### Minimal usage
 
@@ -46,7 +46,7 @@ CLI friction was distinct from library semantics: `compile` treated globs litera
 - `test_project_context.py::test_library_network_transfer` compares converted XML across file-to-directory refactoring and project relocation. `testLibraryExpansion` checks independent placements, unused definitions and diagnostic frames. These support the original structural proof, not rendered-audio equivalence.
 - L5.2 records maintainer confirmation of four HISE probe checks and the cable fixture. L5.3 records 371 automated tests and the mixed fixture's 3/3 runs and 4/4 assertions. These are historical results, not fresh execution.
 - `fixtures/native_parity/README.md` and `test_native_parity` cover selected observable transitions for six builtin families at JIT O0/O3. They establish neither ABI nor performance equivalence. Generated-header inspection and JIT, interpreter and SNOB execution do not establish a native build of the generated project (`test_native_namespace_cpp_export`; HISTORY L5.1).
-- L6.4 acceptance explicitly includes confirmation of live probe nodes, not live original-source breakpoint filtering, stepping or resume. Automated mapped stops and probe identities do not validate editor presentation. `snex#Libraries` retains these checks alongside clean-project transfer, DSP comparisons including an older pin, private-helper exclusion, source-free exported reload and runnable examples.
+- L6.4 acceptance explicitly includes confirmation of live probe nodes, not live original-source breakpoint filtering, stepping or resume. Automated mapped stops and probe identities do not validate editor presentation. `snex#Libraries.examples` retains these checks alongside clean-project transfer, DSP comparisons including an older pin and runnable examples. `snex#Libraries.verify` owns private-helper exclusion and source-free exported reload.
 
 ### Ownership and remaining proposal disposition
 
@@ -58,7 +58,7 @@ The original selector and layout questions were settled. General graph-to-type g
 
 ### Knowledge transfer
 
-The handover to `snex#Libraries` is recorded. The source owner, `snex-dsl-libraries`, should carry its resolution, compatibility and verification boundaries into the parent's published examples and `guidelines/snex/graph-dsl.md`: especially installed-source pins, public versus friend access, conditional test isolation and the distinction between structural and audio proof. Preserve snapshot lifetime, per-diagnostic provenance and placement identity in `guidelines/snex/graph-pipeline.md` for downstream compiler and editor maintainers.
+The handover to `snex#Libraries.verify` and `snex#Libraries.examples` is recorded. The source owner, `snex-dsl-libraries`, should carry its resolution, compatibility and verification boundaries into the parent's published examples and `guidelines/snex/graph-dsl.md`: especially installed-source pins, public versus friend access, conditional test isolation and the distinction between structural and audio proof. Preserve snapshot lifetime, per-diagnostic provenance and placement identity in `guidelines/snex/graph-pipeline.md` for downstream compiler and editor maintainers.
 
 ### Possible follow-ups
 

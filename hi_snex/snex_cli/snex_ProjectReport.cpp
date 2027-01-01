@@ -162,7 +162,7 @@ int CommandLineRunner::inspectProject()
 				if (source.existsAsFile())
 				{
 					const auto config = inspectBuildConfig(*project, source);
-					if (status || outdatedOnly) reasons = rebuildReasons(node, source, config);
+					if (status || outdatedOnly) reasons = rebuildReasons(*project, node, source, config);
 					if (settings)
 					{
 						effective = config.settings.toJSON();
