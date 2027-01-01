@@ -2,7 +2,7 @@
 
 ## L0 selector and layout decisions
 
-Bare imports select the highest numeric triple or the sole unsuffixed entry. Reject mixed numbered and unsuffixed entries for one ID in one scope. Pins require exact triples. Use relative quoted includes for private implementation trees, without special version directories. See the [resolution contract](reference/l0-resolution.md) for ownership, interfaces and fixtures. These decisions do not imply compiler support.
+Bare imports select the highest numeric triple or the sole unsuffixed entry. Reject mixed numbered and unsuffixed entries for one ID in one scope. Pins require exact triples. Use relative quoted includes for private implementation trees, without special version directories. See the [resolution contract](reference/l0-resolution.md) for ownership, interfaces and fixtures. L1 implements these selection and layout rules.
 
 ## L1 discovery decisions
 
@@ -147,11 +147,11 @@ template <int NV> struct myNode
 
 ## L6 authoring and testing decisions
 
-These are interview decisions, not implemented syntax or acceptance evidence.
+These decisions define the L6-L6.4 authoring contract. See HISTORY.md for implementation, acceptance and deferred live debugger verification.
 
 ### Implementation approach for L6-L6.4
 
-Start with the smallest useful implementation and try it on real libraries before adding diagnostic or
+The original implementation strategy was to start with real libraries before adding diagnostic or
 navigation detail. Reuse compilation traces for errors. For runtime placement identity, first check whether
 existing node identities distinguish repeated placements within the running network. Do not retain a second
 DSL expansion hierarchy just to reconstruct a runtime callstack. Use concrete failures in authoring or
@@ -317,7 +317,7 @@ run {0.0, 0.5, 1.0}[sampleRate:48000] => { *= 0.5 } => {0.0, 0.25, 0.5}?;
 
 ### Source-level library model
 - Libraries supply declarations rather than running processors or compiled modules. Consumers compile the definitions they use into their own programs. Imports must not instantiate DSP, publish nodes in the scriptnode factory, register libraries as project processors or require a separate runtime SNOB.
-- Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). The examples below describe the target language, not necessarily executable compiler support.
+- Extend the existing templates, components and same-source node imports described in the [graph DSL reference](../../snex/graph-dsl.md). L2-L5 implement the core binding, expansion and wrapped-node model. Treat the examples below as illustrative; see the accepted milestone decisions for supported forms.
 
 ```snex
 // DspNetworks/Libraries/modulation.snexlib

@@ -414,3 +414,8 @@ using NewChain = current::myNode;
 
 - Trace an interpreter breakpoint into the original implementation file. Stop on any placement by default, identify the active placement and verify filtering to one placement.
 - Verify live `?` probes update `InplaceDebugValue` at the correct definition and placement via `UriErrorLogger`. Publish only the latest value through preallocated lock-free storage; format and log off the audio thread. Verify removal from production exports.
+
+
+## _lifecycle - Project transitions
+
+- 2027-01-01: Active -> Completed

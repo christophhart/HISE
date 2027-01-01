@@ -1,5 +1,7 @@
 # snex-dsl-libraries
 
+Project status: Completed
+
 North Star: Enable HISE developers to build and share reusable libraries of DSP building blocks using graph DSL and handwritten SNEX.
 
 Enable HISE developers to reuse project-local graph DSL declarations, parameterized components and handwritten SNEX nodes across processors without publishing every helper as a `project.*` node, changing consumers during refactoring or losing access to earlier implementations.
