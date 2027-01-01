@@ -93,7 +93,8 @@ This is an ongoing integration responsibility, not a new milestone or a transfer
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
-- [ ] Libraries.verify - Verify integrated library correctness
+- [x] Libraries.verify - Verify integrated library correctness
+  Status: accepted
 - [ ] Libraries.examples - Publish library examples and verify live use
   Requires: #Libraries.verify
   Interview: pending

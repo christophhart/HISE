@@ -144,6 +144,27 @@ Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exp
 <!-- end implementation reflection -->
 
 
+- accepted: Maintainer accepted integrated library verification. Verified snex_fft 06a2a311a was merged into snex-exporter-refinements at ce62e0f8c. The exporter checkout passed 1324 default and 1076 exhaustive Debug cases. Examples and live HISE checks remain separate.
+
+This project owns the former `snex-dsl-libraries#L7` directly. [L6.3 and L6.4](../snex-dsl-libraries/HISTORY.md) are accepted. Run the integrated checks on the main machine after merging into `snex_fft`. Revisit the [consumer checklist](../snex-dsl-libraries/reference/l0-resolution.md#consumer-checklist).
+
+### Acceptance
+
+- Establish playground and CLI baselines. Recheck repeated loops, templated span copies and generated clamped indices.
+- Compare version isolation, template specialization, wrapper composition, graph equivalence and shared MIR instance state. Run exhaustive system verification.
+- Record automated CLI evidence including exported consumer reload without library sources or a library SNOB. Verify private helpers do not appear in project node discovery. JIT alone is insufficient.
+
+### Verification evidence
+
+- Windows Debug, `snex_fft` at `8e2186ea7` with `5b2abcb4d` merged and local fixes. Baseline: 1320 playground cases and 25 CLI project-context tests passed.
+- Final playground: 1320 default, 289 standard, 1076 exhaustive and 96 stress passed. The [library family](../../../tools/snex_playground/system_tests/libraries/Tests.cpp) contributes 40 exhaustive cases. Graph parity checks tree identity and native nodes driven by lowered parameters against handwritten SNEX, not a live graph render.
+- Debug CLI: 194 passed, one Python 3.14-only zstd inspection skipped on Python 3.13. Suites: `test_project_context`, `test_project_nodes`, `test_project_report`, `test_project_build`, `test_project_dependencies`, `test_project_inventory`, `test_cli_additions`, `test_lsp`.
+- The repeated frame loop passed. Reduced span copy and clamped index regressions passed on interpreter, JIT and SNOB at O0/O3. Project tests verify linked-source invalidation, private helper exclusion and fresh-process mono/poly playback after removing the consumer and library sources.
+
+### Downstream handoff
+
+After verification, integrate the verified revision into the exporter branch before C4.1. Examples and live checks need not block it.
+
 ## Validation - Share strict JSON validation and schema conversion
 
 ### Implementation reflection
