@@ -66,8 +66,11 @@
 
 #include "hi_tools/SiTraNoConverter.cpp"
 #include "hi_tools/MiscToolClasses.cpp"
+#include "hi_tools/ValidatedJSON.cpp"
+#include "hi_tools/ValidatedSchema.cpp"
 
 #if HI_RUN_UNIT_TESTS
+#include "hi_tools/ValidatedSchemaTests.cpp"
 #include "hi_tools/FuzzySearcherTests.cpp"
 #include "hi_tools/SemanticVersionCheckerTests.cpp"
 #endif
