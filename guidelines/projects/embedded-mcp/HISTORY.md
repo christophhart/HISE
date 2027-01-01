@@ -62,6 +62,47 @@
 
 - The requested snex_compiler reference was absent from this checkout, so existing HISE and multipagecreator exporters supplied the VS2026 build flag references instead.
 
+#### Discoveries
+
+- The backend RestServer serialization lock provides mutual exclusion, not FIFO ordering. cpp-httplib stop() closes the listener but does not by itself bound active request shutdown; callbacks need cooperative cancellation and network waits need bounds.
+- JUCE's JSON parser accepts single-quoted strings, so successful parsing alone cannot establish strict JSON wire syntax.
+- Modern SDK discovery and tool listings need resultType, cacheScope and ttlMs. The legacy SDK worked without a session ID, so both clients used the same stateless endpoint.
+
+#### Friction
+
+- The existing generated Xcode project predates the new flags. The wrapper supplies them without regenerating the project; the .jucer now specifies them for both exporters.
+
+#### Follow-ups
+
+- Verify VS2026 x64 and the backend REST include path on a maintainer build. Cancellation is cooperative; no cross-client cancellation by bare request ID.
+
 <!-- end implementation reflection -->
 
 - archive: Added VS2026 x64 Debug and Release configurations with module paths and test flags matching macOS. Windows build verification remains pending.
+
+
+- accepted: Maintainer signed off on the standalone server and dual-era playground verification.
+
+- Create `tools/mcp_playground/` as a minimal Projucer console target using only `hi_tools` and its required
+  dependencies. Record reproducible build and launch instructions. No plugin, scripting, discovery or IPC.
+- Serve loopback Streamable HTTP with strict JSON POST responses, initialization and version/capability
+  negotiation, `notifications/initialized`, session IDs, `ping`, `tools/list` and `tools/call`. Return 405
+  for GET until SSE exists. Do not advertise catalog notifications yet.
+- Connect a real MCP client and record its version and transcript. List generated schemas and invoke a
+  fixed native tool. Verify malformed wire input, invalid envelopes and unknown tools separately from
+  indexed argument errors. Count callback entries to prove invalid input never dispatches.
+- Test a deliberately invalid result, detached structured/text responses, independent sessions, a blocking
+  dummy callback, deadline and bounded shutdown. Preserve the [protocol contract](SPEC.md#contracts-and-errors).
+
+
+- Sync progress: Client documentation and source review found mixed protocol adoption across Pi-Bolt, Claude Code, Codex, VS Code and the Python SDK. Live interoperability remains unverified.
+
+## M5 - Bind HiseScript tools and verify completion on the target
+
+### Implementation reflection
+
+#### Discoveries
+
+- The existing macro is HISE_GET_PREPROCESSOR, not HISE_CHECK_PREPROCESSOR. Its backend fallback uses the compiled value, which would incorrectly treat always-on backend MCP support as an exported project's opt-in.
+
+<!-- end implementation reflection -->

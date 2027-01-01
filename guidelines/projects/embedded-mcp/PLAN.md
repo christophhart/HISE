@@ -17,7 +17,8 @@ The original instruction to create the branch on a second machine is superseded 
 
 - [x] M0 - Verify the extracted validation baseline
   Interview: [Extraction contract](PROPOSAL.md#implementation-order) - keep the source files identical.
-- [ ] M1 - Prove a standalone hi_tools server with a real MCP client
+- [x] M1 - Prove a standalone hi_tools server with a real MCP client
+  Status: accepted
   Requires: #M0
   Interview: [Standalone playground](PROPOSAL.md#m1-standalone-mcp-playground) - fixed tools and JSON POST first.
 - [ ] M2 - Discover mounts and route session calls over local IPC

@@ -38,7 +38,9 @@ def build_command(config, no_build):
         project = BUILDS / "MacOSX/mcp_playground.xcodeproj"
         executable = project.parent / "build" / config / "mcp_playground"
         command = ["xcodebuild", "-project", str(project), "-target", "mcp_playground - ConsoleApp",
-                   "-configuration", config, f"CONFIGURATION_BUILD_DIR={executable.parent}", "build"]
+                   "-configuration", config, f"CONFIGURATION_BUILD_DIR={executable.parent}",
+                   "OTHER_CPLUSPLUSFLAGS=$(inherited) -DHISE_INCLUDE_MCP_SERVER=1 -DHISE_INCLUDE_EMBEDDED_AGENT=1",
+                   "build"]
     elif sys.platform == "win32":
         project = BUILDS / "VisualStudio2026/mcp_playground.sln"
         executable = project.parent / "x64" / config / "ConsoleApp/mcp_playground.exe"
@@ -95,6 +97,11 @@ def check(config, args):
             raise RuntimeError(f"Missing passing summary for {name}. See {log}")
     if "PASS" not in lines:
         raise RuntimeError(f"Missing PASS marker. See {log}")
+    if enabled:
+        command = [sys.executable, str(ROOT / 'check_server.py'), str(executable), *args.sdk_python]
+        results = run(command, LOGS / 'Debug-server.log', args.verbose, timeout=30 + 45 * len(args.sdk_python))
+        if not args.verbose:
+            print('\n'.join(results))
     print(f"{config}: PASS")
 
 
@@ -103,6 +110,8 @@ def main():
     parser.add_argument("--config", choices=("Debug", "Release", "both"), default="Debug")
     parser.add_argument("--no-build", action="store_true", help="Run an already current executable")
     parser.add_argument("--verbose", action="store_true", help="Print complete logs after each step")
+    parser.add_argument('--sdk-python', action='append', default=[],
+                        help='Debug: Python executable with mcp 1.26.0 or 2.4.1 installed (repeat for both)')
     args = parser.parse_args()
     try:
         LOGS.mkdir(parents=True, exist_ok=True)

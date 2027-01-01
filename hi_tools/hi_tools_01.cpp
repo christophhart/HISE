@@ -69,6 +69,12 @@
 #include "hi_tools/ValidatedJSON.cpp"
 #include "hi_tools/ValidatedSchema.cpp"
 
+#if HISE_INCLUDE_MCP_CORE
+#include "mcp/StrictJson.cpp"
+#include "mcp/Tools.cpp"
+#include "mcp/Server.cpp"
+#endif
+
 #if HI_RUN_UNIT_TESTS
 #include "hi_tools/ValidatedSchemaTests.cpp"
 #include "hi_tools/FuzzySearcherTests.cpp"

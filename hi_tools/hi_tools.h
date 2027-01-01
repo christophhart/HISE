@@ -238,6 +238,10 @@ will break compatibility with older projects / presets because the tempo indexes
 #include "hi_tools/VariantBuffer.h"
 #include "hi_tools/ValidatedJSON.h"
 #include "hi_tools/ValidatedSchema.h"
+#include "mcp/Config.h"
+#if HISE_INCLUDE_MCP_CORE
+#include "mcp/Mcp.h"
+#endif
 #include "hi_tools/Tables.h"
 
 #include "hi_tools/ValueTreeHelpers.h"

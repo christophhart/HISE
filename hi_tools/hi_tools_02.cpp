@@ -31,13 +31,12 @@
 */
 
 
-#if 0
+#include "mcp/Config.h"
 
-#include "hi_tools.h"
-#include <juce_product_unlocking/juce_product_unlocking.h>
-
-#if !HISE_NO_GUI_TOOLS
-#include "simple_css/simple_css.cpp"
-#include "hi_multipage/multipage.cpp"
-#endif
+#if HISE_INCLUDE_MCP_SERVER
+// Keep httplib's platform headers out of the GUI unity builds.
+#include <juce_core/juce_core.h>
+#include "mcp/Mcp.h"
+#include "third_party/httplib.h"
+#include "mcp/HttpTransport.cpp"
 #endif

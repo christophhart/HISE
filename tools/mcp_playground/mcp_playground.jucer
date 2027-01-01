@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="mCp7Jp" name="mcp_playground" projectType="consoleapp" cppLanguageStandard="17"
               version="1.0.0" bundleIdentifier="com.hise.mcpplayground" jucerFormatVersion="1"
-              defines="USE_BACKEND=0&#10;USE_FRONTEND=0&#10;HI_EXPORT_AS_PROJECT_DLL=0">
+              defines="USE_BACKEND=0&#10;USE_FRONTEND=0&#10;HI_EXPORT_AS_PROJECT_DLL=0&#10;HISE_INCLUDE_MCP_SERVER=1&#10;HISE_INCLUDE_EMBEDDED_AGENT=1">
   <MAINGROUP id="MpR7gt" name="mcp_playground">
     <GROUP id="jT4skG" name="Source">
       <FILE id="mP5wKc" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>

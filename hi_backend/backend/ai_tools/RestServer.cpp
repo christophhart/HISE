@@ -33,7 +33,7 @@
 // Prevent Windows.h min/max macros from interfering
 #define NOMINMAX
 
-#include "httplib.h"
+#include "../../../hi_tools/third_party/httplib.h"
 #include <regex>
 
 // Remove Windows GDI Rectangle to avoid conflict with juce::Rectangle

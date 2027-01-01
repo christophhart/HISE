@@ -69,3 +69,21 @@ See [implementation references](PROPOSAL.md#implementation-references) for sourc
 - M1: Support the playground on both macOS and Windows with Xcode and VS2026 exporters.
 
 - M1: Permit autonomous playground builds and tests as an exception to the repository's maintainer-only rule. Keep the exception limited to the MCP playground.
+
+- M1: Move the vendored cpp-httplib header into hi_tools, share it with the backend REST server and isolate MCP HTTP transport compilation in hi_tools_02.cpp.
+
+- Project: Guard MCP server code with HISE_INCLUDE_MCP_SERVER. Force it on for USE_BACKEND and default it off for USE_FRONTEND, with opt-in through Extra Definitions. Scripting API creation must report an error when support is disabled.
+
+- M1: Execute tool calls synchronously on HTTP workers rather than dedicated execution threads. Use deadline-aware per-instance serialization while keeping initialization, ping, catalog reads and cancellation independent of the execution lock.
+
+- M1: Support MCP 2026-07-28 and thin legacy adapters for 2025-11-25 and 2025-06-18 on one endpoint, sharing a stateless core. Replace mandatory session IDs and initialization with revision-specific lifecycle handling. Verify interoperability with official Python SDK v2 and v1 clients.
+
+- Project: Use explicit instance UUIDs on targeted requests in both protocol eras instead of session-based selection and implicit current-instance routing. This supersedes the session selection requirements in M2 and M3. Revisit M4 catalog discovery and notifications for stateless clients; the custom tool catalog design remains open.
+
+- M1: Keep MCP protocol handling transport-independent. The embedded agent can call the local MCP handler in-process without HTTP, using the same protocol as external agents rather than bypassing MCP through direct registry access.
+
+- Project: Develop the optional embedded agent alongside MCP in this project rather than as a separate downstream project. Guard agent-specific code with HISE_INCLUDE_EMBEDDED_AGENT, separate from HISE_INCLUDE_MCP_SERVER.
+
+- Project: Limit the embedded agent to one user prompt and one final result. Allow bounded internal inference and tool-call rounds instead of requiring a single inference request. Multi-turn user interaction belongs to external agents.
+
+- Project: Use two internal agent operations: do_inference calls the inference endpoint over HTTP, preferably with JUCE networking, and mcp_tool invokes the plugin's local MCP protocol handler.

@@ -17,21 +17,6 @@
 - M0 accepted on [macOS arm64 evidence](HISTORY.md#destination-verification---macos-arm64).
   Follow-up: verify Windows VS2026 x64 with `py -3 tools/mcp_playground/buildandtest.py --config both`.
 
-## M1 - Prove a standalone hi_tools server with a real MCP client
-
-- Create `tools/mcp_playground/` as a minimal Projucer console target using only `hi_tools` and its required
-  dependencies. Record reproducible build and launch instructions. No plugin, scripting, discovery or IPC.
-- Serve loopback Streamable HTTP with strict JSON POST responses, initialization and version/capability
-  negotiation, `notifications/initialized`, session IDs, `ping`, `tools/list` and `tools/call`. Return 405
-  for GET until SSE exists. Do not advertise catalog notifications yet.
-- Connect a real MCP client and record its version and transcript. List generated schemas and invoke a
-  fixed native tool. Verify malformed wire input, invalid envelopes and unknown tools separately from
-  indexed argument errors. Count callback entries to prove invalid input never dispatches.
-- Test a deliberately invalid result, detached structured/text responses, independent sessions, a blocking
-  dummy callback, deadline and bounded shutdown. Preserve the [protocol contract](SPEC.md#contracts-and-errors).
-
-- Sync progress: archive - [History](HISTORY.md#m1---prove-a-standalone-hi_tools-server-with-a-real-mcp-client)
-
 ## M2 - Discover mounts and route session calls over local IPC
 
 - Implement the [discovery design](PROPOSAL.md#local-discovery-and-routing). Keep JUCE LAN behavior by
