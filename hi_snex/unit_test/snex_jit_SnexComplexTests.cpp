@@ -6300,6 +6300,7 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 	Compiler compiler(memory);
 	LibraryBuilderBase::List libraries;
 	libraries.add(new RoutingNodeLibrary(compiler, 2));
+	libraries.add(new Types::WrapLibraryBuilder(compiler, 2));
 	Types::SnexObjectDatabase::registerObjects(compiler, 2, libraries);
 
 	scriptnode::NativeBuiltinFunctionMap nativeMap;
@@ -6314,7 +6315,8 @@ void SnexComplexTests::testNativeBuiltinFunctionMapParity()
 			!entry.label.startsWith("sdouble_") && !entry.label.startsWith("ExternalData_") &&
 			!entry.label.startsWith("MonoSample_") && !entry.label.startsWith("StereoSample_") &&
 			!entry.label.startsWith("ProcessDataDyn_") && !entry.label.startsWith("ExternalFunction_") &&
-			!entry.label.startsWith("RuntimeCable_") && !entry.label.startsWith("Math_"))
+			!entry.label.startsWith("BlockCursor") && !entry.label.startsWith("RuntimeCable_") &&
+			!entry.label.startsWith("Math_"))
 			continue;
 
 		auto inserted = expected.emplace(entry.label, entry.function);

@@ -84,12 +84,37 @@ Historical criteria, not a request to reopen R:
 - The specialization defect produced 3737 instead of 3753 across every tested backend. The incorrect constants were already present in the AST, showing why backend agreement alone cannot establish correctness.
 - The three defects escaped 1285 passing playground cases because they involved interacting features: coexisting specializations, repeated optimized expansion and namespaced construction. Higher-level DSP and library scenarios exposed combinations that isolated feature tests missed.
 - Native SNEX span initialization can differ from std::array initialization: a single supplied value fills the span rather than zero-initializing its remaining elements. Standard library substitutes can therefore introduce false reference expectations.
+- A deliberately wrong independent expectation failed even with native and MIR agreement. Loading two SNOB runtimes before interleaving stateful calls checks isolation after compiler destruction.
+- Alias-loop input 0 returned 97 rather than 217 only in MIR O0 and reloaded SNOB O0. A call-site spill reinitialized the accumulator every iteration. Taking the local address directly retained identity. The reduced regression returned 2 instead of 5 before the fix. O0 now has an explicit smoke case.
+- All SNEX configurations returned the wrong stereo taps because dependent local constructor selection preceded specialization. Resolving the local type first restored the runtime cursor. Native comparison caught a shared front-end error.
+- BinaryOpOptimisation rewrote state = state * 2 + x as state += x. Only a direct variable operand on plain assignment now qualifies. The focused case returned 4 instead of 7 before the fix.
 
 #### Dogfooding friction
 
 - The snex_compiler CLI aborted with a Visual Studio assertion on a valid repeated range loop at O3. Running the isolated playground fixture under CDB exposed a repeated MIR register declaration and narrowed the failure to Inlining combined with LoopOptimisation; inlining alone passed.
 - The CLI interpreter returned incorrect namespace values while ordinary namespaced variables passed in the playground. Focused playground constructor fixtures instead reported invalid native root storage, providing a more precise diagnostic than the CLI results.
 
+#### Follow-ups
+
+- The source freshness check catches missing and newer headers, not backdated source or copied binaries. The fixed standard covering set targets Inlining and LoopOptimisation only.
+
 <!-- end implementation reflection -->
 
 - archive: Fixed template specialization lookup, repeated unrolled MIR reference declarations and qualified interpreter root storage. All six regression fixtures passed 48/48 playground, CLI and reloaded SNOB checks. Three shared-storage and three MIR forwarding tests passed. Full playground suite not run. System test infrastructure remains separate.
+
+- accepted: Accepted the 25-source baseline across eight families: 7 smoke, 144 standard and 204 exhaustive cases passed. Three newly discovered compiler defects fixed with permanent regressions. Post-merge system verification continues under the standing snex_fft integration policy in PLAN.md.
+
+Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exporter workstreams. Use the [compiler correctness proposal](../../proposals/snex-compiler-correctness.md) as the design reference. Keep the existing compiler fixes and six regression fixtures separate from the new system suite.
+
+### Implementation checkpoints
+
+1. Review existing playground parity tests and reuse their compilation, execution and reporting helpers where practical.
+2. Add a C++ playground runner with single-source fixtures under `tools/snex_playground/system_tests/` and family-local `Tests.cpp` registration. Keep Python limited to the existing build launcher.
+3. Cover coexisting template specializations, qualified root construction and shared storage, and repeated range loops with inlining and loop optimization enabled together.
+4. Extend coverage to function dispatch and stateful DSP, preserving state across calls and isolating instances between runs.
+5. Provide smoke, standard and exhaustive coverage tiers, focused selection and reproducible failure reports. Document authoring and execution in `tools/snex_playground/system_tests/README.md`.
+
+### Acceptance
+
+- Compare the same fixture against native C++ using SNEX types, the interpreter, MIR at O0 and O3, selected optimization combinations and reloaded SNOB. Check independent expected results for all three motivating defects, even when backends agree.
+- Demonstrate deterministic family, fixture and permutation selection. Report the failing input, configuration and expected versus actual behavior so a failure can be reduced to a standalone regression fixture. Keep extended runs opt-in.

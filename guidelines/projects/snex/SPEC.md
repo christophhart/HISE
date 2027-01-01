@@ -121,3 +121,5 @@
 - Correctness: Compile shared fixture source natively and through SNEX, using native SNEX C++ types as the parity reference rather than standard library substitutes or separately maintained reference implementations. Retain independent expected results to catch shared defects.
 
 - Correctness: Register fixtures, permutations, inputs and expectations in each family's Tests.cpp rather than a central registration file. Keep execution machinery shared.
+
+- Correctness: Use smoke coverage by default, standard during compiler development and exhaustive before major integrations. Grow coverage through compiler regressions and significant feature interactions rather than continued synthetic expansion. The [bounded C++ composition matrix](../../../tools/snex_playground/system_tests/README.md#generated-compositions) pairs native template instantiations with generated SNEX. Keep deeper stress cases opt-in. Reserve open-ended fuzzing for a separate proposal.

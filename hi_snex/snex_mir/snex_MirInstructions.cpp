@@ -1325,6 +1325,7 @@ struct InstructionParsers
 				}
 			}
 
+			StringArray addressedInts;
 			for (int i = 0; i < sig.args.size(); i++)
 			{
 				auto isRef = sig.args[i].typeInfo.isRef();
@@ -1350,7 +1351,22 @@ struct InstructionParsers
 						auto rt = rm.getRegisterTypeForChild(i + argOffset);
 						auto tp = rm.getTypeForChild(i + argOffset);
 
-						if (rt == RegisterType::Value && tp != MIR_T_P)
+						if (rt == RegisterType::Value && tp != MIR_T_P &&
+						    state.getCurrentChild(i + argOffset).hasType(InstructionIds::VariableReference))
+						{
+							// Address the local itself. A spill at the call site would reinitialize it
+							// on every loop iteration or leave it uninitialized on a skipped branch.
+							auto name = rm.getOperandForChild(i + argOffset, RegisterType::Value);
+							TextLine address(&state, tp == MIR_T_I64 ? "addr32" : "addr");
+							auto pointer = address.addAnonymousReg(MIR_T_P, RegisterType::Pointer, false);
+							address.addRawOperand(pointer);
+							address.addRawOperand(name);
+							address.flush();
+							l.operands.add(pointer);
+							if (tp == MIR_T_I64)
+								addressedInts.addIfNotAlreadyThere(name);
+						}
+						else if (rt == RegisterType::Value && tp != MIR_T_P)
 						{
 							// We need to copy the value from the register to the stack
 
@@ -1417,6 +1433,15 @@ struct InstructionParsers
 				(state.input.isExternalFunction(fullSig) || state.input.isExternalFunction(sig.plainSignature));
 			const auto result = nativeInt ? l.operands[2] : String();
 			l.flush();
+
+			// An int& store updates only the low 32 bits of a MIR integer register.
+			for (const auto& name : addressedInts)
+			{
+				TextLine ext(&state, "ext32");
+				ext.addRawOperand(name);
+				ext.addRawOperand(name);
+				ext.flush();
+			}
 
 			if (nativeInt)
 			{

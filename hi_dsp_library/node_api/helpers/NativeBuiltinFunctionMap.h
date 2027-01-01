@@ -37,6 +37,108 @@ namespace scriptnode
 using namespace juce;
 using namespace hise;
 
+/** Stack-local iterator for compiled block wrappers. The child receiver stays in SNEX.
+    Advancing closes the current slice and restores any rebased timestamps before the next callback. */
+template <int Channels> struct NativeBlockCursor
+{
+	using Data = snex::Types::ProcessData<Channels>;
+	using Chunks = snex::Types::ChunkableProcessData<Data>;
+
+	static void construct(void* p) { new (p) NativeBlockCursor(); }
+	static void destroy(void* p) { static_cast<NativeBlockCursor*>(p)->~NativeBlockCursor(); }
+
+	static void start(void* p, Data* data, int size)
+	{
+		auto& it = *static_cast<NativeBlockCursor*>(p);
+		it.close();
+		it.blockSize = size;
+		it.source = data;
+		it.eventIndex = 0;
+		// Preserve the native unsplit path, including empty blocks and their side data.
+		it.whole = size > 0 ? data->getNumSamples() < size : data->getNumEvents() == 0;
+		if (it.whole)
+			return;
+		if (size > 0)
+			it.chunks.emplace(*data);
+		else
+		{
+			// ChunkableProcessData copies the channel pointers. Events are dispatched separately.
+			Data audio(data->getRawDataPointers(), data->getNumSamples());
+			it.chunks.emplace(audio);
+		}
+	}
+
+	// 0 = finished, 1 = audio, 2 = event. The previous chunk must close before advancing.
+	static int next(void* p)
+	{
+		auto& it = *static_cast<NativeBlockCursor*>(p);
+		it.slice.reset();
+		it.current = nullptr;
+		if (it.whole)
+		{
+			it.whole = false;
+			return 1;
+		}
+		if (!it.chunks)
+			return 0;
+		auto& chunks = *it.chunks;
+		int count = chunks.getNumLeft();
+		if (it.blockSize > 0)
+			count = jmin(count, it.blockSize);
+		else
+		{
+			auto events = it.source->toEventData();
+			while (it.eventIndex < events.size())
+			{
+				auto& e = events.begin()[it.eventIndex];
+				if (e.isIgnored())
+				{
+					++it.eventIndex;
+					continue;
+				}
+				// Leave the event queued until its preceding samples have been consumed.
+				count = jmin(count, e.getTimeStamp() - chunks.getNumProcessed());
+				if (count > 0)
+					break;
+				it.current = &e;
+				++it.eventIndex;
+				return 2;
+			}
+		}
+		if (count <= 0)
+			return 0;
+		it.slice.emplace(chunks, count);
+		return 1;
+	}
+
+	static Data* block(void* p)
+	{
+		auto& it = *static_cast<NativeBlockCursor*>(p);
+		return it.slice ? &it.slice->toData() : it.source;
+	}
+
+	~NativeBlockCursor() { close(); }
+	static HiseEvent* event(void* p) { return static_cast<NativeBlockCursor*>(p)->current; }
+
+private:
+	void close()
+	{
+		slice.reset();
+		// A cancelled interpreter call may leave the parent partially consumed.
+		if (chunks && chunks->getNumLeft() > 0)
+			chunks->getRemainder();
+		chunks.reset();
+	}
+
+	bool whole = false;
+	Data* source = nullptr;
+	HiseEvent* current = nullptr;
+	int blockSize = 0;
+	int eventIndex = 0;
+	std::optional<Chunks> chunks;
+	std::optional<typename Chunks::ScopedChunk> slice;
+};
+
 struct NativeRuntimeCable
 {
 	using Call = ::snex::SnexCallableObjectBase::FunctionCollection::ParameterCall;

@@ -56,6 +56,23 @@ if (auto entry = runtime.findFunction("test", "int(int)"))
 The caller must match the public signature. A successful reload or runtime destruction invalidates
 previous bindings. Do not retain the code address alone, including for parameter and cable delivery.
 
+A scalar local or by-value parameter passed by reference must retain its identity across calls, loop
+iterations and skipped branches. MIR takes the address of the variable, not a fresh copy at the call
+site. After an `int&` call the caller sign-extends the low 32 bits for subsequent register operations.
+See the [loop regression](../../tools/snex_playground/test_files/regression/reference_loop_accumulator.h)
+and [native-reference cases](../../tools/snex_playground/system_tests/functions/Tests.cpp).
+
+### Source semantics before lowering
+
+Resolve dependent local types against the enclosing specialization before selecting constructors.
+For example, `index::wrapped<N, false> cursor(position)` must use the current member value, not a
+zero-initialized cursor. The [wrapped cursor regression](../../tools/snex_playground/test_files/regression/wrapped_member_cursor.h)
+checks the same source semantics on the interpreter and MIR.
+
+Binary operation optimization may fold `x = x + y` into `x += y` only when the left operand is the
+variable itself. A [nested product](../../tools/snex_playground/test_files/regression/nested_self_assignment.h)
+such as `x = x * 2 + y` must retain the multiplication.
+
 ### Explicit MIR instances
 
 Copying `jit::JitObject` keeps the same state. To construct independent state from an eligible typed
@@ -244,6 +261,31 @@ constants such as `HiseEvent::NoteOff`. Test the event type rather than inferrin
 `ignoreEvent` sets the flag only; `delayEvent` adjusts the timestamp, not a host scheduler. Artificial ID
 allocation, MIDI output, host callbacks and HiseScript object/string operations are not standalone methods.
 Both aftertouch predicates use the same native event type. Invalid `setType` values leave the event unchanged.
+
+### Composable block wrappers
+
+`wrap::frame<C, T>` prepares the child for single samples and processes frames. `wrap::fix_block<N, T>`
+requires a positive size, preserves a parent block size of one, and otherwise prepares the child for `N`.
+It forwards short tails without padding and restores event timestamps after each chunk. `wrap::event<T>`
+splits at non-ignored events and dispatches them between slices. Preparation must not change caller specs.
+
+For mono and stereo `ProcessData`, the wrapper inliner calls the child's ordinary `process` and, for
+`event`, `handleHiseEvent` methods. The child can be a native node, handwritten SNEX, another wrapper or
+a whole `container::chain`. A chain can also contain wrappers. Each invocation has a stack-local cursor;
+SNOB reload resolves channel-specific cursor builtins, not per-node adapters or JIT callback addresses.
+
+When the same wrapper occurs inside and outside a chain, generated inline bodies need distinct local
+scopes even when their method identifiers match. Bind implicit members before attaching the caller's
+receiver and leave explicitly qualified child accesses intact. Otherwise an inner callback can target
+the outer chain, retain a receiver cycle or reuse the outer block cursor. The
+[composition matrix](../../tools/snex_playground/system_tests/README.md#generated-compositions) exercises
+these repeated wrappers across both channel widths.
+
+Order matters: `wrap::fix_block<8, wrap::event<T>>` dispatches an event at sample 8 at local time 0.
+`wrap::event<wrap::fix_block<8, T>>` dispatches it at time 8 and starts a fresh fixed-block sequence there.
+Event slices contain audio only, so nested children cannot process the same event twice. These are compiler
+semantics, not a change to the network exporter's eligibility rules. See the
+[wrapper system tests](../../tools/snex_playground/system_tests/README.md#block-wrapper-tests).
 
 ### Generated callback traps
 

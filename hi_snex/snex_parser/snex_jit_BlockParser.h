@@ -221,6 +221,7 @@ public:
 
 	Array<TemplateParameter> parseTemplateParameters(bool parseTemplateDefinition);
 
+	ComplexType::Ptr resolveDependentType(TemplatedComplexType& type);
 	StatementPtr parseComplexTypeDefinition(bool mustBeConstructor=false);
 
 	virtual StatementPtr addConstructorToComplexTypeDef(StatementPtr def, const Array<NamespacedIdentifier>& ids, bool matchSemicolon=true);

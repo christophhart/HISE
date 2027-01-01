@@ -957,15 +957,17 @@ bool BinaryOpOptimizer::processStatementInternal(BaseCompiler* compiler, BaseSco
 			if (simplifyOp(a->getSubExpr(1), a->getSubExpr(0), a->assignmentType, compiler, s))
 				return true;
 
-			if (a->getTargetType() == Assignment::TargetType::Variable)
+			if (a->assignmentType == JitTokens::assign_ && a->getTargetType() == Assignment::TargetType::Variable)
 			{
-				currentlyAssignedId = a->getTargetSymbolStatement()->getSymbol();
+				ScopedValueSetter<Symbol> target(currentlyAssignedId, a->getTargetSymbolStatement()->getSymbol());
 
 				a->getSubExpr(0)->process(compiler, s);
 
 				if (auto bOp = as<BinaryOp>(a->getSubExpr(0)))
 				{
-					if (isAssignedVariable(bOp->getSubExpr(0)))
+					// Only x = x op y can drop the left operand, not x = (x * k) op y.
+					auto left = as<VariableReference>(bOp->getSubExpr(0));
+					if (left != nullptr && left->id == currentlyAssignedId)
 					{
 						a->logOptimisationMessage("Replace " + juce::String(bOp->op) + " with self assignment");
 						a->assignmentType = bOp->op;
@@ -976,8 +978,6 @@ bool BinaryOpOptimizer::processStatementInternal(BaseCompiler* compiler, BaseSco
 						return true;
 					}
 				}
-
-				currentlyAssignedId = {};
 			}
 		}
 	}

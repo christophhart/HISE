@@ -153,7 +153,14 @@ python tools/snex_playground/buildandtest.py --test:snex_diagnostics
 python tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:callable-wrapper-usage-count
 python tools/snex_playground/buildandtest.py --category:snex_snob
 python tools/snex_playground/buildandtest.py --test:index_source_parity
+python tools/snex_playground/buildandtest.py --test:snex_system_tests --solo:standard
 ```
+
+[Native-reference compiler system tests](system_tests/README.md) run a small smoke selection by default.
+Use `--test:snex_system_tests --solo:iteration/repeated-frame/mir-inline-loop` to replay just the combined
+optimization case. This suite uses exact path segments rather than substring matching.
+For [generated DSP compositions](system_tests/README.md#generated-compositions), use `--solo:compositions`
+with `--test:snex_system_tests`. Deeper compositions run separately with `--solo:stress`.
 
 Pass `--no-cdb` alongside these options if desired. `--backend:JIT` and
 `--backend:interpreter` override the default backend for newly created compilers;

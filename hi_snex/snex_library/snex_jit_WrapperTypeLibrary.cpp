@@ -566,10 +566,39 @@ void WrapBuilder::Helpers::setNumChannelsFromObjectType(const TemplateObject::Co
 	}
 }
 
-void WrapBuilder::mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions)
+void WrapBuilder::inlineBlockSlices(bool fixedSize)
 {
-	requiredFunctions.addIfNotAlreadyThere(cb);
-	setInlinerForCallback(cb, requiredFunctions, Inliner::Native, {});
+	if (fixedSize)
+	{
+		addInitFunction([](const TemplateObject::ConstructData& cd, StructType*)
+		{
+			if (cd.tp[0].constant <= 0)
+				*cd.r = Result::fail("wrap::fix_block requires a positive block size");
+		});
+	}
+	setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, [fixedSize](InlineData* b)
+	{
+		auto d = b->toSyntaxTreeData();
+		auto st = d->object->getTypeInfo().getTypedComplexType<StructType>();
+		auto data = d->args[0]->getTypeInfo().getTypedIfComplexType<StructType>();
+		if (data == nullptr || data->id != NamespacedIdentifier("ProcessData"))
+			return Result::fail("Block slicing requires fixed-channel ProcessData");
+		const int channels = data->getTemplateInstanceParameters()[0].constant;
+		if (channels != 1 && channels != 2)
+			return Result::fail("Block slicing requires mono or stereo ProcessData");
+		const int size = fixedSize ? st->getTemplateInstanceParameters()[0].constant : 0;
+		cppgen::Base code(cppgen::Base::OutputType::WrapInBlock);
+		code << "BlockCursor" + String(channels) + " cursor;";
+		code << "cursor.start(data, " + String(size) + ");";
+		code << "int action = cursor.next();";
+		code << "while (action != 0) {";
+		if (!fixedSize)
+			code << "if (action == 2) this->obj.handleHiseEvent(cursor.event()); else";
+		code << "this->obj.process(cursor.block());";
+		code << "action = cursor.next();";
+		code << "}";
+		return SyntaxTreeInlineParser(b, { "data" }, code).flush();
+	});
 }
 
 }
@@ -661,8 +690,47 @@ void WrapLibraryBuilder::createDefaultInitialiser(const TemplateObject::Construc
 	st->setDefaultValue("initialiser", di);
 }
 
+template <int Channels> static void registerBlockCursor(Compiler& c)
+{
+	using Cursor = scriptnode::NativeBlockCursor<Channels>;
+	auto st = new StructType(NamespacedIdentifier("BlockCursor" + String(Channels)));
+	st->setInternalProperty("UseMirLabels", true);
+	auto install = [st](FunctionData f, void* pointer)
+	{
+		st->addJitCompiledMemberFunction(f);
+		st->injectMemberFunctionPointer(f, pointer);
+	};
+	for (auto symbol : { FunctionClass::Constructor, FunctionClass::Destructor })
+	{
+		FunctionData f;
+		f.id = st->id.getChildId(FunctionClass::getSpecialSymbol(st->id, symbol));
+		f.returnType = TypeInfo(Types::ID::Void);
+		install(f, symbol == FunctionClass::Constructor ? (void*)Cursor::construct : (void*)Cursor::destroy);
+	}
+	auto start = ScriptnodeCallbacks::getPrototype(&c, ScriptnodeCallbacks::ProcessFunction, Channels);
+	start.id = st->id.getChildId("start");
+	start.addArgs("blockSize", TypeInfo(Types::ID::Integer));
+	install(start, (void*)Cursor::start);
+	FunctionData next;
+	next.id = st->id.getChildId("next");
+	next.returnType = TypeInfo(Types::ID::Integer);
+	install(next, (void*)Cursor::next);
+	FunctionData block;
+	block.id = st->id.getChildId("block");
+	block.returnType = start.args[0].typeInfo;
+	install(block, (void*)Cursor::block);
+	FunctionData event;
+	event.id = st->id.getChildId("event");
+	event.returnType = TypeInfo(c.getComplexType(NamespacedIdentifier("HiseEvent")), false, true);
+	install(event, (void*)Cursor::event);
+	st->setSizeFromObjectSize(sizeof(Cursor));
+	c.registerExternalComplexType(st);
+}
+
 Result WrapLibraryBuilder::registerTypes()
 {
+	registerBlockCursor<1>(c);
+	registerBlockCursor<2>(c);
 	jit::fft_binding::registerFFT(c, numChannels);
 
 	{
@@ -764,7 +832,7 @@ Result WrapLibraryBuilder::registerTypes()
 	}
 
 	WrapBuilder event(c, "event", numChannels, WrapBuilder::ForwardToObj);
-	event.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, { ScriptnodeCallbacks::HandleEventFunction });
+	event.inlineBlockSlices(false);
 	SET_SNEX_DOCS(&event, wrappers::Event);
 	event.flush();
 
@@ -780,8 +848,21 @@ Result WrapLibraryBuilder::registerTypes()
 
 	WrapBuilder fb(c, "fix_block", "BlockSize", numChannels, WrapBuilder::ForwardToObj);
 	jit::fft_binding::addSourceForwarding(c, fb);
-	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
-	fb.mapToExternalTemplateFunction(ScriptnodeCallbacks::ProcessFunction, {});
+	auto prepareBlock = [](bool isFrame)
+	{
+		return [isFrame](InlineData* b)
+		{
+			auto st = b->toSyntaxTreeData()->object->getTypeInfo().getTypedComplexType<StructType>();
+			auto size = isFrame ? 1 : st->getTemplateInstanceParameters()[0].constant;
+			cppgen::Base code;
+			code << "PrepareSpecs adjusted = ps;";
+			code << "if (adjusted.blockSize != 1) adjusted.blockSize = " + String(size) + ";";
+			code << "this->obj.prepare(adjusted);";
+			return SyntaxTreeInlineParser(b, { "ps" }, code).flush();
+		};
+	};
+	fb.setInlinerForCallback(ScriptnodeCallbacks::PrepareFunction, {}, Inliner::HighLevel, prepareBlock(false));
+	fb.inlineBlockSlices(true);
 	SET_SNEX_DOCS(&fb, wrappers::FixBlock);
 	fb.flush();
 
@@ -792,7 +873,7 @@ Result WrapLibraryBuilder::registerTypes()
 	frame.addInitFunction(TemplateClassBuilder::Helpers::redirectProcessCallbacksToFixChannel);
 
 	frame.setInlinerForCallback(ScriptnodeCallbacks::ProcessFunction, {}, Inliner::HighLevel, Callbacks::frame::process);
-	frame.mapToExternalTemplateFunction(ScriptnodeCallbacks::PrepareFunction, {});
+	frame.setInlinerForCallback(ScriptnodeCallbacks::PrepareFunction, {}, Inliner::HighLevel, prepareBlock(true));
 
 	SET_SNEX_DOCS(&frame, wrappers::Frame);
 	frame.flush();
