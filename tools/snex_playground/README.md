@@ -150,6 +150,7 @@ registered test class, category, or matching subtest:
 ```text
 python tools/snex_playground/buildandtest.py --test:cpp_exporter
 python tools/snex_playground/buildandtest.py --test:snex_diagnostics
+python tools/snex_playground/buildandtest.py --no-cdb --test:validated_json
 python tools/snex_playground/buildandtest.py --test:snex_complex_tests --solo:callable-wrapper-usage-count
 python tools/snex_playground/buildandtest.py --category:snex_snob
 python tools/snex_playground/buildandtest.py --test:index_source_parity
@@ -157,6 +158,10 @@ python tools/snex_playground/buildandtest.py --test:snex_system_tests --solo:sta
 ```
 
 [Native-reference compiler system tests](system_tests/README.md) run a small smoke selection by default.
+`--test:validated_json` runs both the legacy `JSON Validator tests` and `JSON Schema tests` registered
+by `hi_tools`. Run it explicitly for shared metadata changes; the default SNEX selection does not
+include those two external suites. See [schema usage and extraction](../../hi_tools/hi_tools/ValidatedSchema.md).
+
 Use `--test:snex_system_tests --solo:iteration/repeated-frame/mir-inline-loop` to replay just the combined
 optimization case. This suite uses exact path segments rather than substring matching.
 For [generated DSP compositions](system_tests/README.md#generated-compositions), use `--solo:compositions`

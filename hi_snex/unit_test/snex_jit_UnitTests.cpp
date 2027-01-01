@@ -706,6 +706,15 @@ int SnexUnitTestRunner::run(const String& testName, const String& category, cons
 
 	}
 
+	// Exercise the shared metadata contract without making hi_tools depend on SNEX.
+	if (testName == "validated_json")
+	{
+		for (auto* test : UnitTest::getAllTests())
+			if (test->getName() == "JSON Validator tests" || test->getName() == "JSON Schema tests")
+				list.add(test);
+		if (list.size() != 2) return 1;
+	}
+
 	// The native storage fixture is registered in hi_dsp_library, not owned by the SNEX runner.
 	if (testName == "analysis_storage_tests")
 	{

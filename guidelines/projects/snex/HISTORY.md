@@ -142,3 +142,24 @@ Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exp
 - The handoff removed the L7 delegation but the automatic merge retained C4.1's reference to retired L7. Retargeted it to Libraries.verify and kept the pending interview with Libraries.examples.
 
 <!-- end implementation reflection -->
+
+
+## Validation - Share strict JSON validation and schema conversion
+
+### Implementation reflection
+
+#### Discoveries
+
+- Native setReturnType() uses returnType, unlike SNEX's $returnType. The base OpenAPI projection treated native returns as request arguments. Explicit native return metadata now distinguishes responses without reserving an argument name.
+
+#### Friction
+
+- The playground default runner only selects its own suites. Added an explicit validated_json selector that requires both registered hi_tools fixtures so missing registration cannot silently pass.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer signed off on the verified shared validation baseline.
+
+Independent hi_tools baseline. Preserve legacy SNEX validation and OpenAPI output. Test opt-in strict
+JSON values, indexed diagnostics, constraints, detached schema import/export and recursive OpenAPI
+fields. Keep transport, scripting and plugin code out. Record extraction files and verification evidence.

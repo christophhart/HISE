@@ -101,7 +101,13 @@ void ValidatedJSON::MetadataItem::parse(const std::pair<Key, var>& keyvalue)
 	case Key::id:
 		id = Identifier(keyvalue.second.toString());
 		break;
+	case Key::minimum: minimum = keyvalue.second; break;
+	case Key::maximum: maximum = keyvalue.second; break;
+	case Key::minItems: minItems = keyvalue.second; break;
+	case Key::maxItems: maxItems = keyvalue.second; break;
+	case Key::additionalProperties: additionalProperties = keyvalue.second; break;
 	case Key::defaultValue:
+		hasDefault = true;
 		defaultValue = keyvalue.second;
 		break;
 	case Key::type:
@@ -145,6 +151,7 @@ String ValidatedJSON::MetadataItem::getTypeString(const std::vector<DataType>& t
 		case DataType::Double:	s << "double"; break;
 		case DataType::String:	s << "String"; break;
 		case DataType::Enum:	s << "enum"; break;
+		case DataType::Boolean: s << "bool"; break;
 		case DataType::Function: s << "function"; break;
 		case DataType::Warning: s << "warning"; break;
 		case DataType::Hint: s << "hint"; break;
@@ -177,6 +184,7 @@ void ValidatedJSON::MetadataItem::parseType(String typeValue, bool parseElementT
 	for (auto token : StringArray::fromTokens(typeValue, "|", ""))
 	{
 		if (token == "int")           target.push_back(DataType::Integer);
+		else if (token == "bool")     target.push_back(DataType::Boolean);
 		else if (token == "void")     target.push_back(DataType::Void);
 		else if (token == "function") target.push_back(DataType::Function);
 		else if (token == "warning")  target.push_back(DataType::Warning);
@@ -212,6 +220,9 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluate(const var& value)
 
 	if (value.isUndefined() || value.isVoid())
 	{
+		if (strict)
+			return Error().withErrorType(Error::ErrorType::TypeMismatch).withParent(id.toString())
+				.withErrorMessage("Expected " + typeString + (value.isVoid() ? ", got null" : ", got undefined"));
 		if (matchesType(DataType::Void))
 			return Error::ok();
 
@@ -235,6 +246,11 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluate(const var& value)
 	}
 
 	auto ok = evaluateType(value, allowedTypes);
+	if (strict && ok.wasOk())
+	{
+		auto bounds = Schema::checkBounds(*this, value);
+		if (!bounds.wasOk()) return bounds;
+	}
 
 	if (matchesType(DataType::Nested) && value.getDynamicObject() != nullptr)
 	{
@@ -273,6 +289,13 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluate(const var& value)
 					}
 				}
 
+				if (!found && strict && (additionalProperties.isVoid() || (bool)additionalProperties))
+				{
+					auto extra = Schema::checkJSON(nv.value, nv.name.toString());
+					if (!extra.wasOk()) return extra.withParent(id.toString() + ".");
+					continue;
+				}
+
 				if (!found)
 					return Error().withErrorType(Error::ErrorType::UnregisteredProperty)
 					.withParent(nv.name.toString())
@@ -292,12 +315,16 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluate(const var& value)
 
 		if (ok.wasOk())
 		{
+			if (strict && children.size() != 1)
+				return Error().withErrorType(Error::ErrorType::InvalidValue).withParent(id.toString())
+					.withErrorMessage("Expected one item schema");
+
 			if (matchesElementType(DataType::Nested)
 			    && (children.size() != 1 || !children[0]->matchesType(DataType::Nested)))
 				return Error().withErrorType(Error::ErrorType::InvalidValue).withParent(id.toString())
 					.withErrorMessage("Array[JSON] requires one JSON element schema");
 
-			if (evaluatedValue.size() == 0 && !optional)
+			if (!strict && evaluatedValue.size() == 0 && !optional)
 				return Error().withErrorType(Error::ErrorType::InvalidValue)
 				.withParent(id.toString())
 				.withErrorMessage("Array must not be empty");
@@ -306,15 +333,17 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluate(const var& value)
 
 			for (const auto& element : *evaluatedValue.getArray())
 			{
-				auto result = evaluateType(element, allowedElementTypes);
-				if (result.wasOk() && matchesElementType(DataType::Nested))
+				auto result = strict ? children[0]->evaluate(element) : evaluateType(element, allowedElementTypes);
+				if (!strict && result.wasOk() && matchesElementType(DataType::Nested))
 					result = children[0]->evaluate(element);
 
 				if (!result.wasOk())
 				{
 					// Replace the schema's element name with the concrete array index.
 					auto& parent = result.path.back();
-					parent = id.toString() + "[" + String(idx) + "]" + (parent.endsWithChar('.') ? "." : "");
+					const auto suffix = strict ? parent.substring(children[0]->id.toString().length())
+					                           : String(parent.endsWithChar('.') ? "." : "");
+					parent = id.toString() + "[" + String(idx) + "]" + suffix;
 					return result;
 				}
 
@@ -357,6 +386,20 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::checkIfType(const String& pare
 
 ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluateType(const var& value, const std::vector<DataType>& expected) const
 {
+	if (value.isBool() && (strict || matchesTypeList(expected, DataType::Boolean)))
+		return checkIfType(id.toString(), expected, DataType::Boolean);
+
+	if (strict && (value.isInt() || value.isInt64() || value.isDouble()))
+	{
+		const double number = value;
+		if (!std::isfinite(number))
+			return Error().withErrorType(Error::ErrorType::InvalidValue).withParent(id.toString())
+				.withErrorMessage("Expected a finite number");
+		if (matchesTypeList(expected, DataType::Double) || std::trunc(number) == number)
+			return checkIfType(id.toString(), expected, matchesTypeList(expected, DataType::Double)
+			                   ? DataType::Double : DataType::Integer);
+	}
+
 	if (value.isString())
 	{
 		if (matchesTypeList(expected, DataType::Enum))
@@ -382,13 +425,8 @@ ValidatedJSON::Error ValidatedJSON::MetadataItem::evaluateType(const var& value,
 
 	if (value.getDynamicObject() != nullptr)
 	{
-		if (matchesTypeList(expected, DataType::Function))
-		{
-			// JUCE's FunctionObject is private. Its native typeof implementation needs no engine state.
-			static const auto typeOf = JavascriptEngine().getRootObjectProperties()["typeof"].getNativeFunction();
-			if (typeOf && typeOf({ var(), &value, 1 }).toString() == "function")
-				return Error::ok();
-		}
+		if ((strict || matchesTypeList(expected, DataType::Function)) && Schema::isFunction(value))
+			return checkIfType(id.toString(), expected, DataType::Function);
 		return checkIfType(id.toString(), expected, DataType::Nested);
 	}
 
@@ -694,6 +732,7 @@ ValidatedJSON::ValidatedJSON(MetadataItem::InitList && initValues) :
 ValidatedJSON& ValidatedJSON::operator=(const var & value)
 {
 	r = data->evaluate(value);
+	if (data->strict && !r.wasOk()) data->clearEvaluation();
 	evaluated = r.error != Error::ErrorType::InvalidFunctionAssignment;
 	return *this;
 }
@@ -740,6 +779,13 @@ String ValidatedJSON::createApiDocs(const Identifier& classId, DynamicObject* ob
 
 Result ValidatedJSON::evaluate(const NamedValueSet& rootObject)
 {
+	if (data->strict && !rootObject.contains(data->id))
+	{
+		data->clearEvaluation();
+		evaluated = true;
+		r = Error().withErrorType(Error::ErrorType::MissingProperty).withParent(data->id.toString());
+		return getResult();
+	}
 	*this = rootObject[data->id];
 	return getResult();
 }
@@ -1096,7 +1142,10 @@ ValidatedJSON ValidatedJSON::setReturnType(MetadataItem::InitList&& initList)
 
 	auto rv = data->addProperty(std::move(initList));
 	if (rv != nullptr)
+	{
+		rv->nativeReturn = true;
 		rv->id = Identifier("returnType");
+	}
 
 	return ValidatedJSON(rv);
 }

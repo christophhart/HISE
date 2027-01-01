@@ -66,13 +66,7 @@ protected:
 
 	virtual var fieldSchema(const Item& field) const
 	{
-		if (field.matchesType(Item::DataType::Integer))
-			return object({ { "type", "integer" }, { "format", "int32" } });
-		if (field.matchesType(Item::DataType::Double))
-			return object({ { "type", "number" }, { "format", "double" } });
-		if (field.matchesType(Item::DataType::String))
-			return object({ { "type", "string" } });
-		return object();
+		return Schema::write(field, field.id.toString(), true);
 	}
 
 	virtual Identifier schemaId(const Item& type) const { return type.id; }
@@ -118,7 +112,7 @@ private:
 			addAdmonitions(field, schema);
 			schema.getDynamicObject()->setProperty("description", field.description);
 			if (field.optional && !field.defaultValue.isVoid())
-				schema.getDynamicObject()->setProperty("default", field.defaultValue);
+				schema.getDynamicObject()->setProperty("default", field.defaultValue.clone());
 			addUnique(fields, field.id, schema);
 			if (!field.optional)
 				required.add(field.id.toString());
@@ -149,8 +143,9 @@ private:
 		var responses;
 		for (auto field : method.children)
 		{
-			if (field->id == Identifier("$returnType"))
+			if (field->id == Identifier("$returnType") || field->nativeReturn)
 			{
+				if (field->matchesType(Item::DataType::Void)) continue;
 				auto result = object({ { "description", field->description }, { "content", content(fieldSchema(*field)) } });
 				addAdmonitions(*field, result);
 				responses = object({ { "200", result } });

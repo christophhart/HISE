@@ -97,3 +97,5 @@ This is an ongoing integration responsibility, not a new milestone or a transfer
 - [ ] Libraries.examples - Publish library examples and verify live use
   Requires: #Libraries.verify
   Interview: pending
+- [x] Validation - Share strict JSON validation and schema conversion
+  Status: accepted

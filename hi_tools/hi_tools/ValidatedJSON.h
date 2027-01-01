@@ -77,8 +77,8 @@ DBG((int)scheme); // 5
 DBG(complexScheme["nestedProperty"][0].getBuffer()->size);
 ```
 
-// TODO: more tests: real metadata types, description
-// TODO: add ValidatedJSON::fromOpenAPI(const var& openAPIJSON)
+For JSON-only contracts use Schema::importSchema or Schema::fromMetadata. These create independent
+strict validators. Defaults are annotations, not replacements for missing keys. See ValidatedSchema.h.
 
 */
 struct ValidatedJSON
@@ -127,7 +127,8 @@ struct ValidatedJSON
 			optional,
 			badExample,
 			backend,
-			availability
+			availability,
+			minimum, maximum, minItems, maxItems, additionalProperties
 		};
 
 		enum class DataType
@@ -143,7 +144,8 @@ struct ValidatedJSON
 			Nested,
 			Function,
 			Warning,
-			Hint
+			Hint,
+			Boolean
 		};
 
 		struct FormattingOptions
@@ -188,6 +190,10 @@ struct ValidatedJSON
 
 		Identifier id;
 		var defaultValue;
+		var minimum, maximum, minItems, maxItems, additionalProperties;
+		bool nativeReturn = false;
+		bool hasDefault = false;
+		bool strict = false;
 
 		String description;
 		String example, badExample, backend, availability;
@@ -206,6 +212,7 @@ struct ValidatedJSON
 
 	/** Optional documentation exporter. Include ValidatedOpenAPI.h only in consumers. */
 	struct OpenAPI;
+	struct Schema;
 	static MetadataItem::Ptr create(MetadataItem::InitList&& initValues);
 
 	ValidatedJSON(MetadataItem::Ptr data_);
@@ -263,6 +270,7 @@ struct ValidatedJSON
 
 	Identifier getRootId() const;
 	Result getResult() const;
+	const Error& getError() const { return r; }
 	String toHelpString(bool printComments = true) const;
 
 	int size() const;
@@ -316,7 +324,11 @@ struct ValidatedJSON
 				ValidatedJSON cv(c);
 
 				if (evaluated)
+				{
+					if (data->strict && !data->evaluatedValue.hasProperty(id))
+						return ValidatedJSON(nullptr);
 					cv = data->evaluatedValue[id];
+				}
 
 				return cv;
 			}
