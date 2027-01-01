@@ -7,6 +7,7 @@ struct Trace
 	int attempts = 0, destroyed = 0, payloads = 0, failAt = 0;
 	bool valid = true;
 	juce::Array<void*> live;
+	void* expectedNext = nullptr; // Separate instances may be released in either order.
 	juce::String events;
 };
 
@@ -35,7 +36,8 @@ struct Owner
 	{
 		trace->events << "-";
 		++trace->destroyed;
-		trace->valid &= trace->live.getLast() == address;
+		trace->valid &= (trace->expectedNext != nullptr ? trace->expectedNext : trace->live.getLast()) == address;
+		trace->expectedNext = nullptr;
 		if (trace->live.contains(address))
 		{
 			trace->live.removeFirstMatchingValue(address);
@@ -184,6 +186,127 @@ void SnexFFTTest::testNativeRootLifetime()
 			     + wrapped.obj.member.serial() * 10 + wrapped.handle.serial();
 		}
 	)";
+
+	/** Setup: A live instance with four owners and a destination already holding a copy of A.
+	 *  Scenario: Fail on B's fourth placement, after completing the first member of its wrapper.
+	 *  Expected: Only B's three completed owners unwind. Both handles still refer to the original live A.
+	 */
+	{
+		Trace log;
+		juce::ScopedValueSetter<Trace*> active(trace, &log);
+		{
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(false);
+			registerOwner(compiler);
+			auto a = compiler.compileJitObject(code);
+			expect((bool)a, compiler.getCompileResult().getErrorMessage());
+			if (a)
+			{
+				auto destination = a;
+				auto original = log.live;
+				log.failAt = 8;
+				auto result = a.instantiate(destination);
+				expect(result.failed() && result.getErrorMessage().contains("Native owner initialisation failed"),
+				       result.getErrorMessage());
+				expectEquals(log.attempts, 8);
+				expectEquals(log.destroyed, 3);
+				expectEquals(log.payloads, 4);
+				expect(log.valid && log.live == original);
+				expect(destination.getFunctionCollection() == a.getFunctionCollection());
+				expectEquals(a["check"].call<int>(0), 1234);
+				a = {};
+				if (destination)
+					expectEquals(destination["check"].call<int>(0), 1234);
+			}
+		}
+		expectEquals(log.destroyed, 7);
+		expect(log.valid && log.live.isEmpty() && log.payloads == 0);
+	}
+
+	/** Setup: One MIR program with a scalar counter or a heap-backed counter and native owner.
+	 *  Scenario: Instantiate after mutating A, copy handles, then drop the compiler and either instance.
+	 *  Expected: Code is shared, state is fresh, and the last handle to each instance controls teardown.
+	 */
+	for (bool native : { false, true })
+	{
+		for (bool releaseA : { false, true })
+		{
+			Trace log;
+			juce::ScopedValueSetter<Trace*> active(trace, &log);
+			jit::JitObject a, b;
+			{
+				jit::GlobalScope scope;
+				jit::Compiler compiler(scope);
+				compiler.setUseInterpreter(false);
+				if (native)
+					registerOwner(compiler);
+				a = compiler.compileJitObject(native ? R"(
+					NativeOwner owner;
+					heap<int> values;
+					int serial() { return owner.serial(); }
+					int increment()
+					{
+						if (values.size() == 0)
+						{
+							values.setSize(1);
+							values[0] = 0;
+						}
+						values[0] = values[0] + 1;
+						return values[0];
+					}
+				)" : "int counter = 0; int increment() { return ++counter; }");
+				expect((bool)a, compiler.getCompileResult().getErrorMessage());
+				if (!a)
+					continue;
+
+				auto copy = a;
+				expectEquals(a["increment"].call<int>(), 1);
+				expectEquals(copy["increment"].call<int>(), 2);
+				auto result = copy.instantiate(b);
+				expect(result.wasOk() && b, result.getErrorMessage());
+				if (result.failed() || !b)
+					continue;
+
+				auto first = a["increment"];
+				auto second = b["increment"];
+				expect(first.function != nullptr && first.function == second.function);
+				expect(first.object != nullptr && second.object != nullptr && first.object != second.object);
+				expectEquals(second.call<int>(), 1);
+				if (native)
+				{
+					expectEquals(a["serial"].call<int>(), 1);
+					expectEquals(b["serial"].call<int>(), 2);
+					auto left = a.getVariablePtr<Types::HeapStorage>("values");
+					auto right = b.getVariablePtr<Types::HeapStorage>("values");
+					expect(left && right && left != right && left->data.get() != right->data.get());
+				}
+			}
+
+			auto& released = releaseA ? a : b;
+			auto& survivor = releaseA ? b : a;
+			auto lastHandle = released;
+			released = {};
+			expectEquals(log.destroyed, 0);
+			if (native)
+			{
+				expectEquals(log.payloads, 2);
+				expectEquals(lastHandle["serial"].call<int>(), releaseA ? 1 : 2);
+				log.expectedNext = log.live[releaseA ? 0 : 1];
+			}
+			lastHandle = {};
+			if (native)
+			{
+				expectEquals(log.destroyed, 1);
+				expectEquals(log.payloads, 1);
+				expectEquals(survivor["serial"].call<int>(), 1);
+			}
+			expectEquals(survivor["increment"].call<int>(), releaseA ? 2 : 3);
+			survivor = {};
+			expectEquals(log.destroyed, native ? 2 : 0);
+			expect(log.valid && log.live.isEmpty() && log.payloads == 0);
+		}
+	}
 
 	for (int scenario = 0; scenario < 4; ++scenario)
 	{

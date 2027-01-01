@@ -4,7 +4,7 @@ namespace snex::cli
 struct ProjectProvider final : public snex::ProjectNodeProvider,
                                public std::enable_shared_from_this<ProjectProvider>
 {
-	explicit ProjectProvider(std::shared_ptr<ProjectInventory> inventory) : inventory(std::move(inventory)) {}
+	explicit ProjectProvider(ProjectInventory::Ptr data) : inventory(std::move(data)) {}
 
 	StringArray ids() const override
 	{
@@ -109,7 +109,7 @@ private:
 		MemoryBlock bytes;
 	};
 
-	std::shared_ptr<ProjectInventory> inventory;
+	ProjectInventory::Ptr inventory;
 	std::map<File, Snapshot> snapshots;
 	StringArray constructing;
 };

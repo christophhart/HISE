@@ -38,7 +38,7 @@ using namespace juce;
 
 
 
-int Compiler::compileCount = 0;
+std::atomic<int> Compiler::compileCount { 0 };
 
  void Compiler::reset()
  {
@@ -59,6 +59,9 @@ int Compiler::compileCount = 0;
  snex::jit::FunctionClass::Map Compiler::getFunctionMap()
  {
 	 auto m = memory.getMap();
+	 // Scope registrations may be host supplied. Built-in and typed native registrations
+	 // below provide module-lifetime code, but a bound receiver still prevents sharing.
+	 const auto nativeStart = m.size();
 
 	 if (auto ifc = getInbuiltFunctionClass())
 		 m.addArray(ifc->getMap());
@@ -70,6 +73,11 @@ int Compiler::compileCount = 0;
 			 m.addArray(fc->getMap());
 	 }
 
+	 for (int i = nativeStart; i < m.size(); ++i)
+	 {
+		 auto& entry = m.getReference(i);
+		 entry.stableImport = entry.object == nullptr && entry.function != nullptr;
+	 }
 	 return m;
  }
 
@@ -194,6 +202,16 @@ StringArray Compiler::getUsedRuntimeSignatures() const
 	return compiler->usedRuntimeSignatures;
 }
 
+void Compiler::setLinkedNamespaces(const StringArray& names)
+{
+	compiler->linkedNamespaces = names;
+}
+
+int Compiler::getLinkedNamespaceEnd() const
+{
+	return compiler->linkedNamespaceEnd;
+}
+
 void Compiler::setContext(SnexCallableObjectBase::CreateData::Context context, bool exclusive)
 {
 	wrappedTemplateNode = context == SnexCallableObjectBase::CreateData::Context::WrappedTemplateNode;
@@ -210,12 +228,12 @@ JitObject Compiler::compileJitObject(const juce::String& code)
 	return compileSource(code, false);
 }
 
-JitObject Compiler::compilePreprocessedCode(const juce::String& code)
+JitObject Compiler::compilePreprocessedCode(const juce::String& code, UriLocationBuilder::Ptr locations)
 {
-	return compileSource(code, true);
+	return compileSource(code, true, locations);
 }
 
-JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreprocessed)
+JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreprocessed, UriLocationBuilder::Ptr locations)
 {
 	compileCount++;
 	lastCode = code;
@@ -258,7 +276,8 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 	
 	{
 		UriErrorLogger::SimpleProfiler sp("location mapping");
-		locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
+		locationBuilder = locations;
+		if (locationBuilder == nullptr) locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 		locationBuilder->baseLocation = uriBaseLocation;
 		compiler->setUriLocationBuilder(locationBuilder);
 	}
@@ -322,7 +341,7 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 		if (cr.wasOk() && mirObject)
 		{
 			UriErrorLogger::SimpleProfiler sp("native root initialization");
-			cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
+			cr = mc.initialise(compiler->nativeRoots, initialState);
 		}
 		if (cr.failed())
 			return {};
@@ -353,10 +372,11 @@ JitObject Compiler::compileSource(const juce::String& code, bool alreadyPreproce
 	
 }
 
-std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::String& code, int channels)
+std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::String& code, int channels,
+	std::vector<hise::UriLocation> sourceLines)
 {
 #if !SNEX_INTERPRETER_BACKEND
-	ignoreUnused(code);
+	ignoreUnused(code, channels, sourceLines);
 	cr = Result::fail("SNEX interpreter backend is not available");
 	return {};
 #else
@@ -376,12 +396,22 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	}
 	catch (ParserHelpers::Error& e)
 	{
+		// Preprocessing failed before the normal location builder was installed.
+		locationBuilder = new UriLocationBuilder(lastCode, lastCode);
+		locationBuilder->baseLocation = uriBaseLocation;
+		locationBuilder->sourceLines = std::move(sourceLines);
 		compiler->lastResult = Result::fail(e.toString());
 		cr = compiler->lastResult;
 		return {};
 	}
 	catch (UriError& e)
 	{
+		// prepareSource inspects the composed buffer without a map. Preserve foreign block errors.
+		if (e.uri.isEmpty() || e.uri == uriBaseLocation.uri)
+			UriLocationBuilder::mapSourceLine(e, sourceLines);
+		if (auto* logger = memory.getUriLogger())
+			logger->logUriError(UriError::Compilation, e);
+
 		String message;
 		message << "Line " << e.line << "(" << e.col << "): " << e.errorMessage;
 		cr = compiler->lastResult = Result::fail(message);
@@ -398,6 +428,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 		UriErrorLogger::SimpleProfiler sp("location mapping");
 		locationBuilder = new UriLocationBuilder(lastCode, preprocessedCode);
 		locationBuilder->baseLocation = uriBaseLocation;
+		locationBuilder->sourceLines = std::move(sourceLines);
 		compiler->setUriLocationBuilder(locationBuilder);
 		memory.setUriLocationBuilder(locationBuilder);
 	}
@@ -438,7 +469,7 @@ std::pair<JitObject, JitObject> Compiler::compileJitAndInterpreter(const juce::S
 	UriErrorLogger::SimpleProfiler roots("native root initialization");
 
 	// The interpreter borrows these addresses and holds the owning MIR collection alive.
-	cr = mirObject.getFunctionCollection()->initialiseNativeRoots(compiler->nativeRoots, initialState);
+	cr = mc.initialise(compiler->nativeRoots, initialState);
 	if (cr.failed())
 		return {};
 
@@ -499,7 +530,7 @@ Result Compiler::parsePreparedDeclarations(const String& code)
 }
 
 hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocation& base, int numChannels,
-                                        const SnexCallableObjectBase::RuntimeCallableList& callables)
+	const SnexCallableObjectBase::RuntimeCallableList& callables, const std::vector<hise::UriLocation>& sourceLines)
 {
 	GlobalScope scope;
 	scope.setUriClasses(nullptr, nullptr, base);
@@ -516,6 +547,7 @@ hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocat
 		validator.prepareSource(input, processed, numChannels, true);
 		locations = new UriLocationBuilder(code, processed);
 		locations->baseLocation = base;
+		locations->sourceLines = sourceLines;
 		validator.compiler->setUriLocationBuilder(locations);
 		scope.setUriLocationBuilder(locations);
 		validator.compiler->compileAndGetScope(processed, ClassCompiler::Mode::ValidateFunctions);
@@ -525,17 +557,19 @@ hise::UriError Compiler::validateSyntax(const String& code, const hise::UriLocat
 	{
 		auto issue = UriError::fail(e.errorMessage);
 		const int index = (int)CharacterFunctions::lengthUpTo(e.location.program, e.location.location);
-		if (locations != nullptr)
-			issue.fillLocation(locations->createLocation(index));
-		else
+		if (locations == nullptr)
 		{
-			issue.fillLocation(base);
-			issue.charIndex = index;
+			locations = new UriLocationBuilder(code, code);
+			locations->baseLocation = base;
+			locations->sourceLines = sourceLines;
 		}
+		issue.fillLocation(locations->createLocation(index));
 		return issue;
 	}
-	catch (const UriError& e)
+	catch (UriError& e)
 	{
+		if (locations == nullptr && (e.uri.isEmpty() || e.uri == base.uri))
+			UriLocationBuilder::mapSourceLine(e, sourceLines);
 		return e;
 	}
 	catch (const String& message)

@@ -112,7 +112,11 @@ private:
 		auto it = ast.declarations.find(path);
 		const auto count = it == ast.declarations.end() || formals.contains(path) ? 0 : it->second.formals.size();
 		if ((int)args.size() != count)
-			errors.push_back({ offset, path + " expects " + String(count) + " expression arguments" });
+		{
+			const auto& name = it != ast.declarations.end() && it->second.originalName.isNotEmpty()
+			                 ? it->second.originalName : path;
+			errors.push_back({ offset, name + " expects " + String(count) + " expression arguments" });
+		}
 		for (auto& arg : args) validateExpression(arg);
 	}
 

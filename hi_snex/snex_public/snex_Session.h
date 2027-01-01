@@ -8,6 +8,52 @@
 namespace snex
 {
 
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+namespace jit
+{
+/** Compile one disposable cable network and report all observations and failures synchronously. */
+using CableAssertion = std::function<void(const String&, const String&, const hise::UriLocation&)>;
+
+struct LibraryTestResult
+{
+	hise::UriError error = hise::UriError::ok();
+	bool assertionFailed = false;
+	String summary;
+	Array<hise::UriError> issues;
+};
+
+/** Compile and run the supplied library snapshot synchronously. */
+LibraryTestResult runLibraryTests(const Diagnostics::Source& source);
+
+/** Shared entry for the CLI and editor. A false return means the plan could not be compiled. */
+bool runSourceTests(const Diagnostics::Source& source, bool standalone,
+                    const ExternalPreprocessorDefinition::List& definitions, hise::UriErrorLogger& logger,
+                    const CableAssertion& record, int& passed, int& total);
+
+/** A standalone library's production source, including private handwritten node interfaces for DSL binding. */
+struct LibraryTestSource
+{
+	/** Resolve production includes before binding the original DSL blocks. */
+	bool prepare(const Diagnostics::Source& source, const ExternalPreprocessorDefinition::List& definitions,
+	             hise::UriErrorLogger& logger, bool suites = false);
+
+	/** Validate production, then execute the ordered plan in one fresh library instance. */
+	bool runLibraryTests(const std::vector<scriptnode::dsl::Compiler::CableTest>& runs,
+	                     hise::UriErrorLogger& logger, const CableAssertion& record, int& passed) const;
+
+	Diagnostics::Report::Ptr analysis;
+	Diagnostics::Source original;
+	ExternalPreprocessorDefinition::List scopeDefinitions;
+	String processed;
+	StringArray linked;
+	UriLocationBuilder::Ptr locations;
+	bool hasTests = false;
+};
+bool runCableTest(const scriptnode::dsl::Compiler::CableTest& test, hise::UriErrorLogger& logger,
+                  const CableAssertion& record);
+}
+#endif
+
 /** A stable source and compilation context. Scheduling and test execution live outside this class. */
 class SnexSession : public SnexCallableObjectBase,
 					public hise::UriBreakpoint::Owner
@@ -114,9 +160,16 @@ public:
 	const JitObject& getObject() const { return isUsingInterpreter() ? interpreterObject : jitObject; }
 	jit::ComplexType::Ptr getMainClassType() const { return mainClassType; }
 	const Result& getLastResult() const { return lastCompileResult; }
+	/** Retrieve the original diagnostic after a failed compilation. */
+	UriError getLastCompileError();
 	jit::GlobalScope& getGlobalScope() { return scope; }
 	CodeProvider& getCodeProvider() const { return *source; }
 	int getNumChannels() const noexcept { return cd.numChannels; }
+
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	/** Get a fresh source context for this analysis, independent of the session's script directory. */
+	virtual jit::SourceLibraries::Provider::Ptr getSourceLibraries() { return nullptr; }
+#endif
 
 	void addBackendSelectionListener(BackendSelectionListener* l)
 	{
@@ -156,12 +209,16 @@ public:
 	CreateData getCreateData() const { return cd; }
 	bool isSnexExclusive() const { return snexExclusive; }
 	const String& getExportSource() const { return exportSource; }
+	const String& getExportNamespaces() const { return exportNamespaces; }
 	const auto& getParameterEnums() const { return parameterEnums; }
 	const StringArray& getUsedRuntimeSignatures() const { return usedRuntimeSignatures; }
 	const auto& getCompiledNodeProperties() const { return scriptnodeFunctions.nodeProperties; }
 
 protected:
 	void registerCallbacks() override;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	void replaceSourceBreakpoints(const String& uri, const Array<hise::UriBreakpoint>& breakpoints);
+#endif
 
 private:
 
@@ -182,6 +239,10 @@ private:
 	Array<WeakReference<BackendSelectionListener>> backendListeners;
 	mutable juce::CriticalSection breakpointLock;
 	Array<hise::UriBreakpoint> requestedBreakpoints;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	// Owned by original documents, independently of this session's generated code editor.
+	Array<hise::UriBreakpoint> sourceBreakpoints;
+#endif
 
 	std::unique_ptr<CodeProvider> source;
 	bool useInterpreter;
@@ -193,7 +254,7 @@ private:
 #endif
 	jit::ComplexType::Ptr mainClassType;
 	bool snexExclusive = false;
-	String exportSource;
+	String exportSource, exportNamespaces;
 	std::map<String, StringArray> parameterEnums;
 	StringArray usedRuntimeSignatures;
 

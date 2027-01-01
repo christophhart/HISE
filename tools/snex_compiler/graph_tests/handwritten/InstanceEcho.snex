@@ -1,0 +1,73 @@
+#parameters <InstanceEcho>
+export { Feedback[0 .. 0.875, DefaultValue:0.5]; };
+#endparameters
+
+template <int Size> struct EchoLine
+{
+	span<float, Size> history = { 0.0f };
+	index::wrapped<Size> cursor;
+
+	void clear()
+	{
+		for (auto& sample : history)
+			sample = 0.0f;
+
+		cursor = 0;
+	}
+
+	float tick(float input, float feedback, float wet)
+	{
+		float delayed = history[cursor];
+		history[cursor] = input + delayed * feedback;
+		++cursor;
+		return input * 0.5f + wet * delayed;
+	}
+};
+
+template <int NV> struct InstanceEcho
+{
+	SNEX_NODE(InstanceEcho);
+	static constexpr int NumSliderPacks = 1;
+	EchoLine<37> left;
+	EchoLine<37> right;
+	float feedback = 0.5f;
+	float wetLeft = 0.0f;
+	float wetRight = 0.0f;
+
+	void prepare(PrepareSpecs ps) {}
+
+	void reset()
+	{
+		left.clear();
+		right.clear();
+	}
+
+	template <int P> void setParameter(double value)
+	{
+		feedback = (float)value;
+	}
+
+	void setExternalData(const ExternalData& ed, int index)
+	{
+		if (ed.dataType == 1 && index == 0 && ed.numSamples >= 2)
+		{
+			block levels;
+			ed.referBlockTo(levels, 0);
+			wetLeft = levels[0];
+			wetRight = levels[1];
+		}
+	}
+
+	void processFrame(span<float, 2>& frame)
+	{
+		frame[0] = left.tick(frame[0], feedback, wetLeft);
+		frame[1] = right.tick(frame[1], feedback, wetRight);
+	}
+
+	void process(ProcessData<2>& data)
+	{
+		auto frames = data.toFrameData();
+		while (frames.next())
+			processFrame(frames.toSpan());
+	}
+};

@@ -78,7 +78,8 @@ snex::jit::BaseScope* Operations::StatementBlock::createOrGetBlockScope(BaseScop
 		return parent;
 
 	if (blockScope == nullptr)
-		blockScope = new RegisterScope(parent, getPath());
+		// Inlined locals retain their callee-qualified IDs, even under a different receiver.
+		blockScope = new RegisterScope(parent, getPath(), isInlinedFunction);
 
 	return blockScope;
 }

@@ -1,5 +1,16 @@
 # History - snex
 
+### MIR instance isolation and live reuse - Windows x64 follow-up
+
+- Reviewed `snex-mir-instance-pointers` through `a384e5e39`. Eligible SNOB instances share code, not roots,
+  native lifetimes or runtime bindings. Automatic reuse lasts only while a matching program is live.
+  Providers, project dependencies, host declarations and compiler capture bypass automatic lookup.
+- [Windows M6 verification](../snex-mir-instance-pointers/M6-verification.md): 1285 playground cases,
+  four exact Windows M0 replays, three forwarding checks and 29 focused CLI passes (one Python-version skip).
+  InstanceEcho validated hits were 13.58x faster than independent repeated loads. Explicit siblings were
+  683.74x faster but skip artifact processing. Neither result measures plugin startup or historical M0
+  cold-load parity. The separate compilation baseline did not run without Git revision metadata.
+
 ### Source-reported history
 
 - Source: `hi_snex/development_plans/migration/drafts/snex.md`. Provenance, not dependencies: [original roadmap](../../../hi_snex/development_plans/migration_payload/SNEX_META_PLAN.md), [accepted landscape](../../../hi_snex/development_plans/migration/ARCHITECTURE.md), [inventory](../../../hi_snex/development_plans/migration/INVENTORY.md) and [claim checks](../../../hi_snex/development_plans/migration/CLAIM_RESEARCH.md). The original unchecked A and portable transport prerequisite are historical, not restart instructions.
@@ -62,3 +73,72 @@ Historical criteria, not a request to reopen R:
 - Document residual risks. Any remaining switch dependency requires a specific blocker and explicit agreement before hardening.
 
 - Sync progress: R7 reviewed 120 experimental conditional groups across 36 files, including seven explicit alternative branches. Removed blanket teardown from both script compilation and graph selection.
+
+
+## Correctness - Establish native-reference compiler system tests
+
+### Implementation reflection
+
+#### Discoveries
+
+- The specialization defect produced 3737 instead of 3753 across every tested backend. The incorrect constants were already present in the AST, showing why backend agreement alone cannot establish correctness.
+- The three defects escaped 1285 passing playground cases because they involved interacting features: coexisting specializations, repeated optimized expansion and namespaced construction. Higher-level DSP and library scenarios exposed combinations that isolated feature tests missed.
+- Native SNEX span initialization can differ from std::array initialization: a single supplied value fills the span rather than zero-initializing its remaining elements. Standard library substitutes can therefore introduce false reference expectations.
+- A deliberately wrong independent expectation failed even with native and MIR agreement. Loading two SNOB runtimes before interleaving stateful calls checks isolation after compiler destruction.
+- Alias-loop input 0 returned 97 rather than 217 only in MIR O0 and reloaded SNOB O0. A call-site spill reinitialized the accumulator every iteration. Taking the local address directly retained identity. The reduced regression returned 2 instead of 5 before the fix. O0 now has an explicit smoke case.
+- All SNEX configurations returned the wrong stereo taps because dependent local constructor selection preceded specialization. Resolving the local type first restored the runtime cursor. Native comparison caught a shared front-end error.
+- BinaryOpOptimisation rewrote state = state * 2 + x as state += x. Only a direct variable operand on plain assignment now qualifies. The focused case returned 4 instead of 7 before the fix.
+- Sample-by-sample tanh comparisons cannot detect incorrect block splitting. A core::peak fixture reporting the last slice's peak distinguishes frame, event and fixed-block boundaries.
+- Generated compositions exposed three defects missed by handwritten fixtures: repeated frame and event wrappers resolved callbacks incorrectly, and nested fix_block wrappers reused the outer cursor, silently skipping audio after the first chunk. Permanent regressions cover all three.
+- Reduced repeated-wrapper regressions also exposed retained compiler types after execution. The runner now checks compiler type release for each configuration alongside output correctness.
+
+#### Dogfooding friction
+
+- The snex_compiler CLI aborted with a Visual Studio assertion on a valid repeated range loop at O3. Running the isolated playground fixture under CDB exposed a repeated MIR register declaration and narrowed the failure to Inlining combined with LoopOptimisation; inlining alone passed.
+- The CLI interpreter returned incorrect namespace values while ordinary namespaced variables passed in the playground. Focused playground constructor fixtures instead reported invalid native root storage, providing a more precise diagnostic than the CLI results.
+
+#### Follow-ups
+
+- The source freshness check catches missing and newer headers, not backdated source or copied binaries. The fixed standard covering set targets Inlining and LoopOptimisation only.
+
+#### Dead ends
+
+- Per-node native adapters passed the initial wrapper tests but excluded handwritten children and whole chains. The original exporter fixtures missed this because the JIT eligibility gate excluded special containers despite existing generation logic.
+
+<!-- end implementation reflection -->
+
+- archive: Fixed template specialization lookup, repeated unrolled MIR reference declarations and qualified interpreter root storage. All six regression fixtures passed 48/48 playground, CLI and reloaded SNOB checks. Three shared-storage and three MIR forwarding tests passed. Full playground suite not run. System test infrastructure remains separate.
+
+- accepted: Accepted the 25-source baseline across eight families: 7 smoke, 144 standard and 204 exhaustive cases passed. Three newly discovered compiler defects fixed with permanent regressions. Post-merge system verification continues under the standing snex_fft integration policy in PLAN.md.
+
+Owned directly by `snex` on `snex_fft`, independent of the DSL libraries and exporter workstreams. Use the [compiler correctness proposal](../../proposals/snex-compiler-correctness.md) as the design reference. Keep the existing compiler fixes and six regression fixtures separate from the new system suite.
+
+### Implementation checkpoints
+
+1. Review existing playground parity tests and reuse their compilation, execution and reporting helpers where practical.
+2. Add a C++ playground runner with single-source fixtures under `tools/snex_playground/system_tests/` and family-local `Tests.cpp` registration. Keep Python limited to the existing build launcher.
+3. Cover coexisting template specializations, qualified root construction and shared storage, and repeated range loops with inlining and loop optimization enabled together.
+4. Extend coverage to function dispatch and stateful DSP, preserving state across calls and isolating instances between runs.
+5. Provide smoke, standard and exhaustive coverage tiers, focused selection and reproducible failure reports. Document authoring and execution in `tools/snex_playground/system_tests/README.md`.
+
+### Acceptance
+
+- Compare the same fixture against native C++ using SNEX types, the interpreter, MIR at O0 and O3, selected optimization combinations and reloaded SNOB. Check independent expected results for all three motivating defects, even when backends agree.
+- Demonstrate deterministic family, fixture and permutation selection. Report the failing input, configuration and expected versus actual behavior so a failure can be reduced to a standalone regression fixture. Keep extended runs opt-in.
+
+
+## Libraries.verify - Verify integrated library correctness
+
+### Implementation reflection
+
+#### Discoveries
+
+- Changing only a private library implementation left project --outdated empty and rendered 0.125 instead of 0.375. Comparing the existing SNOB source hash to the linked input fixes inspection and dependency reuse without a format change.
+- A dependent span subscript resolved after vector parsing and lost value-copy semantics. The generated index limit kept its callee ID while its scope moved to the caller. Local raw reductions exercise both without disabling C++ compatibility checks.
+- Four Windows definition tests exposed mismatched drive escaping between client document URIs and library navigation. Matching the client's drive separator restored all 73 LSP tests.
+
+#### Friction
+
+- The handoff removed the L7 delegation but the automatic merge retained C4.1's reference to retired L7. Retargeted it to Libraries.verify and kept the pending interview with Libraries.examples.
+
+<!-- end implementation reflection -->

@@ -103,7 +103,7 @@ struct InstructionParsers
 				if (state.functionManager.hasPrototype(std::get<0>(c), f))
 					continue;
 
-				state.functionManager.addPrototype(&state, std::get<0>(c), f, true);
+				state.functionManager.addPrototype(&state, std::get<0>(c), f, FunctionManager::Origin::Native, true);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
 			}
@@ -111,7 +111,7 @@ struct InstructionParsers
 			{
 				auto f = state.input.getFunction(std::get<1>(c));
 				const bool hasObject = state.input.getExternalObject(std::get<1>(c)) != nullptr;
-				state.functionManager.addPrototype(&state, {}, f, hasObject);
+				state.functionManager.addPrototype(&state, {}, f, FunctionManager::Origin::Native, hasObject);
 				auto label = TypeConverters::Function2MirTextLabel(std::get<0>(c), f);
 				state.emitSingleInstruction("import " + label);
 			}
@@ -145,11 +145,13 @@ struct InstructionParsers
         
 		if (state.functionManager.hasPrototype(classType, f))
 		{
-			line.label = state.functionManager.registerComplexTypeOverload(&state, classType, fullSig, addObjectPtr);
+			line.label = state.functionManager.registerComplexTypeOverload(&state, classType, fullSig,
+			                                                                addObjectPtr, returnBlockSize);
 		}
 		else
 		{
-			state.functionManager.addPrototype(&state, classType, f, addObjectPtr, returnBlockSize);
+			state.functionManager.addPrototype(&state, classType, f, FunctionManager::Origin::Generated,
+			                                   addObjectPtr, returnBlockSize);
 			line.label = state.functionManager.roots.getFunctionLabel(classType, f);
 		}
 		
@@ -162,6 +164,7 @@ struct InstructionParsers
 		if (op.isNotEmpty())
 			line.operands.add(op);
 
+		line.operands.add("i64:_instance_");
 		if (addObjectPtr)
 		{
 			line.operands.add("i64:_this_");
@@ -303,16 +306,18 @@ struct InstructionParsers
 				}
 			}
 
-			for (auto& t : rm.globalOperands)
+			if (auto it = state.rootLayout.entries.find(s.id.toString()); it != state.rootLayout.entries.end())
 			{
-				if (t.text == mvn)
-				{
-					auto copy = t;
-					copy.v = state.currentTree;
-					rm.globalOperands.add(copy);
-
-					return Result::ok();
-				}
+				// Materialize at the use, not in a sibling branch that may never execute.
+				TextLine address(&state, "add");
+				auto reg = address.addAnonymousReg(type, RegisterType::Pointer, false);
+				address.addRawOperand(reg);
+				address.addRawOperand("_instance_");
+				address.addRawOperand(String((int64)it->second.offset));
+				address.flush();
+				// Scalars are lvalues. A complex object already evaluates to its address.
+				rm.registerCurrentTextOperand(reg, type, type == MIR_T_P ? RegisterType::Value : RegisterType::Pointer);
+				return Result::ok();
 			}
 
 			auto isRef = s.typeInfo.isRef();
@@ -378,17 +383,14 @@ struct InstructionParsers
 	{
 		auto& state = *state_;
 
-		if (state.isParsingClass() && !state.isParsingFunction())
-		{
-			// Skip class definitions (they are redundant)...
+		// Root initializers were captured by the layout pass, not emitted as MIR data.
+		if (!state.isParsingFunction())
 			return Result::ok();
-		}
 
 		auto& rm = state.registerManager;
 		state.processChildTree(0);
 		state.processChildTree(1);
 
-		if (state.isParsingFunction())
 		{
 			auto opType = state[InstructionPropertyIds::AssignmentType];
 			
@@ -419,10 +421,16 @@ struct InstructionParsers
 
 					auto name = rm.getOperandForChild(1, RegisterType::Pointer);
 
-                    rm.registerCurrentTextOperand(name, t, RegisterType::Pointer);
-                    l.localDef << "i64:" << name;
+					rm.registerCurrentTextOperand(name, t, RegisterType::Pointer);
 
-                    
+					// Unrolled iterators become reference assignments. Declare the local only
+					// once per function, but rebind it on every inline expansion.
+					if (!state.functionManager.hasLocalVar(name))
+					{
+						l.localDef << "i64:" << name;
+						state.functionManager.addLocalVarDefinition(name);
+					}
+
 					l.instruction = "mov";
 
 					l.addSelfAsPointerOperand();
@@ -483,26 +491,6 @@ struct InstructionParsers
 			}
 
 			l.flush();
-		}
-		else
-		{
-            //state.dataManager.addGlobalData(s.id.toString(), state[InstructionPropertyIds::Type]);
-            
-			TextLine e(&state);
-			e.instruction = "export";
-			e.addOperands({ 1 }, { RegisterType::Raw });
-			e.flush();
-			TextLine l(&state);
-			l.label = rm.getOperandForChild(1, RegisterType::Raw);
-			l.instruction = TypeConverters::MirType2MirTextType(rm.getTypeForChild(1));
-			l.addOperands({ 0 });
-			l.appendComment("global def ");
-			l.flush();
-            
-            auto id = l.label;
-            auto type = Types::Helpers::getCppTypeName(TypeConverters::MirType2TypeId(rm.getTypeForChild(1)));
-            
-            state.dataManager.addGlobalData(id, type);
 		}
 
 		return Result::ok();
@@ -805,20 +793,12 @@ struct InstructionParsers
 	{
 		auto& state = *state_;
 
-		if (state.isParsingClass() && !state.isParsingFunction())
-		{
-			// Skip complex type definitions on the class level,
-			// they are embedded into the init values already
+		// Root and class member bytes are already part of the constructor-free image.
+		if (!state.isParsingFunction())
 			return Result::ok();
-		}
 
 		auto& rm = state.registerManager;
-        
-
-        // don't process child statements when not in a function
-        // (because there is no global constructor functionality yet)
-        if(state.isParsingFunction())
-            state.processAllChildren();
+		state.processAllChildren();
 
 		auto p = state.input.getType(state[InstructionPropertyIds::Type]);
 
@@ -854,81 +834,6 @@ struct InstructionParsers
             
             for(auto& id: ids)
             {
-                if (!state.isParsingFunction())
-                {
-                    // global definition
-
-                    LoweringSymbol s;
-                    s.typeInfo = LoweringType(Types::ID::Pointer, true, false);
-                    s.id =  NamespacedIdentifier::fromString(id.trim());
-
-                    state.dataManager.addGlobalData(s.id.toString(), state[InstructionPropertyIds::Type]);
-                    
-                    MemoryBlock mb;
-                    mb.fromBase64Encoding(state[InstructionPropertyIds::InitValuesB64]);
-
-                    // MIR's ordinary data syntax emits one item per 8 bytes. A large
-                    // uniform span can instead be materialized as one data item by the
-                    // scanner, including nonzero and nested element patterns.
-                    auto layout = state.dataManager.getDataObject(state[InstructionPropertyIds::Type]);
-                    const int count = (int)layout.getProperty(InstructionPropertyIds::NumElements, 0);
-                    const int logicalSize = (int)layout.getProperty("size", 0);
-                    const int elementSize = count > 0 && logicalSize % count == 0 ? logicalSize / count : 0;
-                    const auto* bytes = static_cast<const uint8*>(mb.getData());
-                    constexpr int kCompactSpanThreshold = 100;
-                    bool uniform = count >= kCompactSpanThreshold && elementSize > 0
-                        && (size_t)logicalSize <= mb.getSize();
-
-                    for (int i = 1; uniform && i < count; ++i)
-                        uniform = std::memcmp(bytes, bytes + (size_t)i * elementSize, (size_t)elementSize) == 0;
-
-                    if (uniform)
-                    {
-                        static const char hex[] = "0123456789abcdef";
-                        String pattern("\"");
-                        for (int i = 0; i < elementSize; ++i)
-                        {
-                            const auto byte = bytes[i];
-                            pattern << "\\x" << hex[byte >> 4] << hex[byte & 15];
-                        }
-                        pattern << '"';
-
-                        TextLine l(&state);
-                        l.label = s.id.toString();
-                        l.instruction = "repeat";
-                        l.addRawOperand(String(elementSize));
-                        l.addRawOperand(String(count));
-                        l.addRawOperand(pattern);
-                        l.flush();
-
-                        // Initializer buffers can have up to seven padding bytes.
-                        for (size_t i = (size_t)logicalSize; i < mb.getSize(); ++i)
-                        {
-                            TextLine padding(&state);
-                            padding.instruction = "i8";
-                            padding.addRawOperand(String((int)bytes[i]));
-                            padding.flush();
-                        }
-                        continue;
-                    }
-
-                    int numQuadWords = (int)mb.getSize() / (int)sizeof(int64);
-
-                    int64* d = reinterpret_cast<int64*>(mb.getData());
-
-                    for (int i = 0; i < numQuadWords; i++)
-                    {
-                        TextLine l(&state);
-
-                        if (i == 0)
-                            l.label = s.id.toString();
-
-                        l.instruction = "i64";
-                        l.addRawOperand(String(d[i]));
-                        l.flush();
-                    }
-                }
-                else
                 {
                     // stack definition
                     auto numBytes = (uint32)state[InstructionPropertyIds::NumBytes].getIntValue();
@@ -1370,6 +1275,10 @@ struct InstructionParsers
 				}
 			}
 
+			// The return operand precedes both hidden pointers; neither is a source argument.
+			if (state.functionManager.needsInstance(protoType))
+				l.operands.add("_instance_");
+
 			int argOffset = 0;
 
 			auto callType = state[InstructionPropertyIds::CallType];
@@ -1416,6 +1325,7 @@ struct InstructionParsers
 				}
 			}
 
+			StringArray addressedInts;
 			for (int i = 0; i < sig.args.size(); i++)
 			{
 				auto isRef = sig.args[i].typeInfo.isRef();
@@ -1441,7 +1351,22 @@ struct InstructionParsers
 						auto rt = rm.getRegisterTypeForChild(i + argOffset);
 						auto tp = rm.getTypeForChild(i + argOffset);
 
-						if (rt == RegisterType::Value && tp != MIR_T_P)
+						if (rt == RegisterType::Value && tp != MIR_T_P &&
+						    state.getCurrentChild(i + argOffset).hasType(InstructionIds::VariableReference))
+						{
+							// Address the local itself. A spill at the call site would reinitialize it
+							// on every loop iteration or leave it uninitialized on a skipped branch.
+							auto name = rm.getOperandForChild(i + argOffset, RegisterType::Value);
+							TextLine address(&state, tp == MIR_T_I64 ? "addr32" : "addr");
+							auto pointer = address.addAnonymousReg(MIR_T_P, RegisterType::Pointer, false);
+							address.addRawOperand(pointer);
+							address.addRawOperand(name);
+							address.flush();
+							l.operands.add(pointer);
+							if (tp == MIR_T_I64)
+								addressedInts.addIfNotAlreadyThere(name);
+						}
+						else if (rt == RegisterType::Value && tp != MIR_T_P)
 						{
 							// We need to copy the value from the register to the stack
 
@@ -1508,6 +1433,15 @@ struct InstructionParsers
 				(state.input.isExternalFunction(fullSig) || state.input.isExternalFunction(sig.plainSignature));
 			const auto result = nativeInt ? l.operands[2] : String();
 			l.flush();
+
+			// An int& store updates only the low 32 bits of a MIR integer register.
+			for (const auto& name : addressedInts)
+			{
+				TextLine ext(&state, "ext32");
+				ext.addRawOperand(name);
+				ext.addRawOperand(name);
+				ext.flush();
+			}
 
 			if (nativeInt)
 			{

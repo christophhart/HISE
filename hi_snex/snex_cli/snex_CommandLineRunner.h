@@ -57,6 +57,8 @@ struct CommandLineRunner : public UriErrorLogger,
 		Debug,
 		Lsp,
 		ExpandGraph,
+		TestCables,
+		TestLibrary,
 		Convert,
 		Project,
 		numActions
@@ -159,7 +161,7 @@ struct CommandLineRunner : public UriErrorLogger,
 
 	static OptionData getHelp(Options o, Action a=Action::Unknown);
 
-	explicit CommandLineRunner(const File& directory, const ProjectContext* inherited = nullptr);
+	explicit CommandLineRunner(const File& directory, ProjectContext::Ptr inherited = nullptr);
 	InvocationResult finish(int code);
 
 	String getUriProcessorId() const override;
@@ -174,7 +176,7 @@ struct CommandLineRunner : public UriErrorLogger,
 private:
 
 	File workingDirectory;
-	ProjectContext project;
+	ProjectContext::Ptr project;
 	bool nestedInvocation;
 	BuildConfig buildConfig;
 	var buildOverrides { new DynamicObject() };
@@ -229,6 +231,7 @@ private:
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 	int expandGraph();
+	int runSourceTests(bool standalone);
 	bool prepareGraphFile(const File& source, String& text, bool singleNetwork);
 #endif
 	int validateInternal(const File& f);
@@ -240,7 +243,7 @@ private:
 	String getInputUri() const;
 	JavascriptSource getJavascriptSource() const;
 	JavascriptSource launchSource;
-	SnexCallableObjectBase::CreateData makeCreateData(const String& uri);
+	SnexCallableObjectBase::CreateData makeCreateData(const String& uri, String* resolved = nullptr);
 	File getProcessOutputFile(PrepareSpecs ps, const String& wildcard) const;
 	std::unique_ptr<CommandLineSession> createCompiler();
 	std::unique_ptr<MetadataProviderBase> createMetadataProvider();

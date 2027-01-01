@@ -91,8 +91,8 @@ struct WrapBuilder : public TemplateClassBuilder
 		flush();
 	}
 
-	/** Mark a callback for native MIR lowering and retain the child callbacks it may invoke. */
-	void mapToExternalTemplateFunction(Types::ScriptnodeCallbacks::ID cb, CallbackList requiredFunctions);
+	/** Split the caller's block and dispatch ordinary callbacks on the wrapped object. */
+	void inlineBlockSlices(bool fixedSize);
 
 
 	/** Call this with function pointers to a function that you want to use instead.

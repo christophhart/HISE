@@ -69,6 +69,20 @@ void NativeBuiltinFunctionMap::registerStandardFunctions()
 		jassert(result.second || result.first->second == pointer);
 	};
 
+	auto addCursor = [&](auto* cursor, const String& channels)
+	{
+		using Cursor = std::remove_pointer_t<decltype(cursor)>;
+		auto id = "BlockCursor" + channels;
+		add(id + "_" + id + "_v", (void*)Cursor::construct);
+		add(id + "__dest" + id + "_v", (void*)Cursor::destroy);
+		add(id + "_start_vp_ProcessData_" + channels + "__i", (void*)Cursor::start);
+		add(id + "_next_i", (void*)Cursor::next);
+		add(id + "_block_p", (void*)Cursor::block);
+		add(id + "_event_p", (void*)Cursor::event);
+	};
+	addCursor(static_cast<NativeBlockCursor<1>*>(nullptr), "1");
+	addCursor(static_cast<NativeBlockCursor<2>*>(nullptr), "2");
+
 	add("RuntimeCable_RuntimeCable_v", (void*)NativeRuntimeCable::construct);
 	add("RuntimeCable__destRuntimeCable_v", (void*)NativeRuntimeCable::destroy);
 	add("RuntimeCable_bind_vp_CableBinding", (void*)NativeRuntimeCable::bind);

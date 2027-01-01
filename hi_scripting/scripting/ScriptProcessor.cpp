@@ -447,8 +447,7 @@ ExternalScriptFile::Ptr FileChangeListener::addFileWatcher(const File &file)
 	auto p = dynamic_cast<Processor*>(this)->getMainController()->getExternalScriptFile(file, true);
 
 #if USE_BACKEND
-	if(reloader == nullptr)
-		reloader = new ExternalReloader(*this);
+	ensureExternalReloader();
 #endif
 
 	watchers.addIfNotAlreadyThere(p);
@@ -697,12 +696,29 @@ ValueTree FileChangeListener::collectAllScriptFiles(ModulatorSynthChain *chainTo
 	return externalScriptFiles;
 }
 
+#if USE_BACKEND
+void FileChangeListener::ensureExternalReloader()
+{
+	if (reloader == nullptr)
+		reloader = new ExternalReloader(*this);
+}
+#endif
+
 void FileChangeListener::ExternalReloader::timerCallback()
 {
+#if USE_BACKEND
+	// Library edits refresh the project snapshot, not the running processor.
+	if (auto p = dynamic_cast<Processor*>(&parent))
+		p->getMainController()->checkLibraryFiles();
+#endif
 	auto changed = false;
 
 	for(auto w: parent.watchers)
 	{
+#if USE_BACKEND
+		if (auto jp = dynamic_cast<JavascriptProcessor*>(&parent))
+			if (jp->watchesLibrary(w->getFile())) continue;
+#endif
 		changed |= w->reloadIfChanged();
 	}
 
@@ -935,6 +951,9 @@ JavascriptProcessor::GraphDebugSession::GraphDebugSession(const CreateData& data
 	            std::make_unique<RawStringProvider>(source, data.getUri(), Identifier(data.getInstanceId()))),
 	graphPath(data.getUri().upToLastOccurrenceOf("/", false, false)), voiceState(std::move(voices))
 {
+	// Keep full paths: private implementations in different releases can share a basename.
+	for (const auto& origin : cd.sourceLines)
+		if (origin.uri.isNotEmpty()) sourceFiles.addIfNotAlreadyThere(origin.uri);
 	setSessionType(SessionType::DebugInstance);
 	getGlobalScope().getPolyHandler()->setEnabled(voiceState->isEnabled());
 	setUseInterpreter(true);
@@ -961,6 +980,13 @@ CodeDocument& JavascriptProcessor::GraphDebugSession::getDocument()
 		document->clearUndoHistory();
 	}
 	return *document;
+}
+
+void JavascriptProcessor::GraphDebugSession::setSourceBreakpoints(const File& file,
+                                                                 const Array<UriBreakpoint>& breakpoints)
+{
+	if (usesSourceFile(file))
+		replaceSourceBreakpoints(file.getFullPathName(), breakpoints);
 }
 
 ReferenceCountedArray<JavascriptProcessor::GraphDebugSession> JavascriptProcessor::getGraphDebugSessions() const
@@ -1230,7 +1256,66 @@ void JavascriptProcessor::clearExternalWindows()
 	}
 }
 
-UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
+#if USE_BACKEND
+JavascriptProcessor::LibraryCompilation::LibraryCompilation(JavascriptProcessor& processor, const String& graphId) :
+	owner(processor), id(graphId)
+{
+	auto& watches = *owner.libraryWatches;
+	const ScopedLock sl(watches.lock);
+	watches.active.push_back(this);
+}
+
+JavascriptProcessor::LibraryCompilation::~LibraryCompilation()
+{
+	ReferenceCountedArray<ExternalScriptFile> dependencies;
+	if (!files->isEmpty()) owner.ensureExternalReloader();
+	for (const auto& file : *files)
+		dependencies.add(owner.mainController->getExternalScriptFile(file, true));
+
+	auto& watches = *owner.libraryWatches;
+	const ScopedLock sl(watches.lock);
+	watches.active.erase(std::find(watches.active.begin(), watches.active.end(), this));
+	// Failed resolution may not have reached all previously imported files.
+	if (succeeded) watches.roots.erase(id);
+	for (auto* dependency : dependencies)
+		if (dependency) watches.roots[id].addIfNotAlreadyThere(dependency);
+}
+
+std::function<void(const File&)> JavascriptProcessor::LibraryWatches::dependencyCallback()
+{
+	const ScopedLock sl(lock);
+	// A session also creates providers for background editor analysis. Only a synchronous
+	// provider created inside this thread's innermost consumer compile owns an attempt.
+	for (auto it = active.rbegin(); it != active.rend(); ++it)
+	{
+		if ((*it)->thread != Thread::getCurrentThreadId()) continue;
+		std::weak_ptr<Array<File>> target = (*it)->files;
+		return [target](const File& file)
+		{
+			if (auto files = target.lock()) files->addIfNotAlreadyThere(file);
+		};
+	}
+	return {};
+}
+
+bool JavascriptProcessor::watchesLibrary(const File& file) const
+{
+	const ScopedLock sl(libraryWatches->lock);
+	for (const auto& root : libraryWatches->roots)
+		for (auto* dependency : root.second)
+			if (dependency->getFile() == file) return true;
+	return false;
+}
+
+void JavascriptProcessor::clearGraphLibraryWatches()
+{
+	const ScopedLock sl(libraryWatches->lock);
+	auto& roots = libraryWatches->roots;
+	roots.erase(roots.upper_bound(String()), roots.end());
+}
+#endif
+
+UriError JavascriptProcessor::compileInternal(bool rebuildGraphs, const UriError& libraryError)
 {
 	compileProfile.setPrefix(dynamic_cast<Processor*>(this)->getId() + ".");
 
@@ -1243,6 +1328,8 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
 
 	Array<UriError> diagnosticErrors;
 
+	// A failed standalone validation must not rebuild the include tree or run onInit.
+	if (libraryError.wasOk())
 	{
 		initialiseEngine();
 
@@ -1311,12 +1398,37 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
 
 	thisAsScriptBaseProcessor->allowObjectConstructors = true;
 
-#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-	if (rebuildGraphs) recompileGraphs();
-#else
-	ignoreUnused(rebuildGraphs);
+#if USE_BACKEND
+	auto sourceError = libraryError;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (sourceError.wasOk() && rebuildGraphs) sourceError = recompileGraphs();
+#endif
+	if (sourceError.failed())
+	{
+		lastCompileWasOK = false;
+		lastResult = sourceError;
+		lastResult.sourceType = UriError::SourceType::None;
+		if (lastResult.processorId.isEmpty()) lastResult.processorId = getUriProcessorId();
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		stopGraphsForRetry();
+#endif
+		for (auto* session : snexSessions)
+			if (session->getSessionType() == SnexSession::SessionType::Default)
+				session->clearRuntimeCallables();
+
+		content->endInitialization();
+		scriptEngine->setIsInitialising(false);
+		thisAsScriptBaseProcessor->allowObjectConstructors = false;
+		scriptEngine->rebuildDebugInformation();
+		errorProvider.logUriError(UriErrorLogger::SourceType::Compilation, lastResult, sendNotificationAsync);
+		debugError(thisAsProcessor, lastResult.toConsoleMessage());
+		return lastResult;
+	}
 #endif
 
+#if USE_BACKEND
+	LibraryCompilation scriptLibraries(*this);
+#endif
 	const static Identifier onInit("onInit");
 
 #if HISE_INCLUDE_PROFILING_TOOLKIT
@@ -1378,9 +1490,7 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
 
 				lastCompileWasOK = false;
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-				if (rebuildGraphs)
-					for (auto network : networks)
-						if (network->hasGraphSource()) network->stopGraph();
+				if (rebuildGraphs) stopGraphsForRetry();
 #endif
 
 				scriptEngine->rebuildDebugInformation();
@@ -1434,6 +1544,10 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs)
 
 	thisAsScriptBaseProcessor->allowObjectConstructors = false;
 
+#if USE_BACKEND
+	scriptLibraries.succeeded = true;
+#endif
+	lastResult = UriError::ok(); // A dropdown-only graph retry may not execute any snippets.
 	lastCompileWasOK = true;
 
 	if (thisAsProcessor->getMainController()->getScriptComponentEditBroadcaster()->isBeingEdited(thisAsProcessor))
@@ -1513,7 +1627,15 @@ void JavascriptProcessor::compileFromF5(const ResultFunction& rf)
 	scheduleCompilation(rf, true);
 }
 
-void JavascriptProcessor::scheduleCompilation(const ResultFunction& rf, bool rebuildGraphs)
+#if USE_BACKEND
+void JavascriptProcessor::failLibraryCompilation(const UriError& error)
+{
+	if (!error.wasOk()) scheduleCompilation({}, true, error);
+}
+#endif
+
+void JavascriptProcessor::scheduleCompilation(const ResultFunction& rf, bool rebuildGraphs,
+                                              const UriError& libraryError)
 {
 	bool stopAfterCompilation = false;
 
@@ -1526,13 +1648,11 @@ void JavascriptProcessor::scheduleCompilation(const ResultFunction& rf, bool reb
 	}
 #endif
 
-	clearCallableObjects();
-    
-	auto f = [rf, stopAfterCompilation, rebuildGraphs](Processor* p)
+	auto f = [rf, stopAfterCompilation, rebuildGraphs, libraryError](Processor* p)
 	{
 		auto jp = dynamic_cast<JavascriptProcessor*>(p);
-
-		auto result = jp->compileInternal(rebuildGraphs);
+		jp->clearCallableObjects();
+		auto result = jp->compileInternal(rebuildGraphs, libraryError);
 
 		auto postCompile = [result, rf, stopAfterCompilation](Dispatchable* obj)
 		{

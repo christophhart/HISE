@@ -66,6 +66,20 @@ struct RoutingNodeLibrary : public LibraryBuilderBase
 	Result registerTypes() override;
 };
 
+struct ControlNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("control"); }
+	Result registerTypes() override;
+};
+
+struct AnalyseNodeLibrary : public LibraryBuilderBase
+{
+	using LibraryBuilderBase::LibraryBuilderBase;
+	Identifier getFactoryId() const override { RETURN_STATIC_IDENTIFIER("analyse"); }
+	Result registerTypes() override;
+};
+
 struct CoreNodeLibrary : public LibraryBuilderBase
 {
 	CoreNodeLibrary(Compiler& c_, int numChannels_) :

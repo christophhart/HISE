@@ -210,6 +210,24 @@ struct LoweringInput
 	std::map<String, void*> externalObjects;
 };
 
+/** Constructor-free image and typed slots in declaration order, indexed by canonical qualified name. */
+struct RootLayout
+{
+	struct Entry
+	{
+		String id, type;
+		size_t offset = 0, size = 0, alignment = 1;
+	};
+
+	/** Builds the layout before instruction selection. Throws a String for invalid declarations. */
+	void build(const LoweringInput& input);
+
+	std::map<String, Entry> entries;
+	MemoryBlock initialBytes;
+	size_t alignment = 1;
+	bool shareable = true;
+};
+
 /** Derived from one finalized lowering input. Never copied with a transformed or decoded AST. */
 struct RootFunctionIndex
 {

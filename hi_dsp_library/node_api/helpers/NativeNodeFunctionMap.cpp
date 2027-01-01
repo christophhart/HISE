@@ -114,6 +114,17 @@ struct NativeNodeFunctionMap::Helpers
 			add("set" + name.removeCharacters("& ") + "_vd", pointer);
 		}
 
+		if constexpr (std::is_same_v<T, analyse::cable_probe>)
+		{
+			info.harnessParameters = {
+				{ "Tolerance", (void*)T::template setParameterStatic<1>, 1 },
+				{ "TestIndex", (void*)T::template setParameterStatic<2>, 2 },
+				{ "Expected", (void*)T::template setParameterStatic<3>, 3 }
+			};
+			for (const auto& p : info.harnessParameters)
+				add("set" + p.name + "_vd", p.function);
+		}
+
 		// Match the registered void(void*) signature rather than calling T*(void*) as void.
 		add(T::getStaticId().toString() + "_v", (void*)info.construct);
 		add("_dest" + T::getStaticId().toString() + "_v", (void*)static_wrappers<T>::destruct);
@@ -193,6 +204,7 @@ struct NativeNodeFunctionMap::Helpers
 			REGISTER_NATIVE_MONO(core, mono2stereo, NativeNodeFunctionMap::Stereo)
 			REGISTER_NATIVE_MONO(core, peak, StereoMono)
 			REGISTER_NATIVE_MONO(core, peak_unscaled, StereoMono)
+			REGISTER_NATIVE_MONO(analyse, cable_probe, StereoMono)
 
 			REGISTER_NATIVE_POLY(math, mul, StereoMono)
 			REGISTER_NATIVE_POLY(math, add, StereoMono)

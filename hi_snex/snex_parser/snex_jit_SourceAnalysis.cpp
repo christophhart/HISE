@@ -140,6 +140,25 @@ static void describe(Tree& scope, Node& node)
 }
 }
 
+std::pair<Range<int>, String> Diagnostics::Report::testHelpAt(int offset) const
+{
+	for (const auto& graph : graphs)
+	{
+		for (const auto& test : graph.testHelp)
+		{
+			if (!test.range.contains(offset)) continue;
+			auto label = test.description;
+			if (label.isEmpty() && rootScope)
+				for (auto* child : *rootScope)
+					if (child->category == Identifier("function") && child->id.toString() == test.suiteName)
+						label = child->data->getProperty("documentation").toString();
+			if (label.isEmpty()) label = test.suiteName + "()";
+			return { test.range, label };
+		}
+	}
+	return {};
+}
+
 void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& processed, bool expand)
 {
 	using namespace source_analysis;
@@ -182,9 +201,16 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		blockIssues.addArray(output.errors);
 		blockIssues.addArray(output.warnings);
 	};
+	const bool author = !expand && source.sourceLibraries && source.libraryOwner.endsWith(".snexlib") &&
+	                    source.baseLocation.uri.endsWith(".snexlib");
 	StringArray declared;
 	for (const auto& block : pp.blocksFound)
 	{
+		if (block.library)
+		{
+			if (!author) issue(block.header, "Unresolved #lib block");
+			continue;
+		}
 		if (!block.parameters) continue;
 		auto input = makeInput(block);
 		const auto& id = input.graphId;
@@ -283,7 +309,7 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 	if (source.singleNetwork)
 	{
 		for (const auto& block : pp.blocksFound)
-			if (!block.parameters && ++graphCount == 2)
+			if (!block.parameters && !block.library && ++graphCount == 2)
 				issue(block.header, "Multiple active #graph blocks; expected exactly one");
 		if (graphCount == 0) issue(0, "No active #graph block");
 	}
@@ -292,8 +318,10 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
 	for (const auto& block : pp.blocksFound)
 	{
-		if (block.parameters || (source.singleNetwork && graphCount != 1)) continue;
+		if (block.parameters || (block.library && !author) || (source.singleNetwork && graphCount != 1)) continue;
 		auto input = makeInput(block);
+		if (block.library && block.name.isEmpty())
+			input.graphId = source.sourceLibraries->getOrCreate()->libraryRoot(source.libraryOwner).id;
 		input.available = &embeddedNodes;
 		if (!ids.addIfNotAlreadyThere(input.graphId)) issue(block.header, "Duplicate graph ID: " + input.graphId);
 		if (!catalogue)
@@ -305,8 +333,20 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 				break;
 			}
 		}
-		auto result = (expand || source.singleNetwork) ? Graph::compile(input, *catalogue)
-		                                               : Graph::analyse(input, *catalogue);
+		if (block.library)
+		{
+			// Authoring only: bind declarations and imports without expanding a network or executing runs.
+			auto libraries = source.sourceLibraries->getOrCreate();
+			auto bound = libraries->bindAuthor(input, *catalogue, pp.getScopeDefinitions());
+			blockIssues.addArray(bound.consumer.errors);
+			auto model = Graph::authorModel(bound.consumer);
+			model.block = { block.header, input.locationAt(input.source.length()).charIndex + 1 };
+			graphs.push_back(std::move(model));
+			continue;
+		}
+		auto result = SourceLibraries::processGraph(source.sourceLibraries, input, *catalogue,
+		                                            !expand && !source.singleNetwork, &pp);
+
 		if (source.singleNetwork)
 			network = result.network;
 		else if (expand && result.errors.isEmpty())
@@ -317,11 +357,21 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		collect(result);
 	}
 	if (!expand) source_analysis::checkGraphDocumentation(*this, catalogue.get());
+	auto locate = [&](hise::UriLocation& location)
+	{
+		if (location.uri != source.baseLocation.uri && location.uri.isNotEmpty())
+			return;
+
+		const auto prefix = source.code.substring(0, location.charIndex);
+		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		UriLocationBuilder::mapSourceLine(location, source.sourceLines);
+	};
 	for (auto& e : blockIssues)
 	{
-		const auto prefix = source.code.substring(0, e.charIndex);
-		e.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-		e.col = prefix.length() - prefix.lastIndexOfChar('\n');
+		locate(e);
+		for (auto& frame : e.callstack)
+			locate(frame.second);
 	}
 	errors.addArray(blockIssues);
 }

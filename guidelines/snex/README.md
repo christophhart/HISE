@@ -41,6 +41,8 @@ Portable MIR results in older library notes are historical. Use the SNOB page fo
 - [Playground guide](../../tools/snex_playground/README.md) - backend comparisons, focused regressions and
   profiling. Its worker prototype and `nested_inline.h` failure example are historical observations, not
   current live editor verification.
+- [Compiler system tests](../../tools/snex_playground/system_tests/README.md) - native C++ references,
+  execution tiers and individual interpreter, MIR and reloaded SNOB replays.
 - [Writing SNEX API documentation](../style/snex-api-documentation.md) - fluent registrations, overloads,
   hints, warnings and example review. The exported OpenAPI operations describe code, not HTTP endpoints.
 

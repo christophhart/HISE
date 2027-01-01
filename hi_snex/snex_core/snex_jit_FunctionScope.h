@@ -40,12 +40,12 @@ using namespace juce;
 
 struct RegisterScope : public BaseScope
 {
-	RegisterScope(BaseScope* parentScope, const NamespacedIdentifier& id) :
+	RegisterScope(BaseScope* parentScope, const NamespacedIdentifier& id, bool keepLexicalId = false) :
 		BaseScope({}, parentScope)
 	{
 		jassert(id.isValid());
 
-		if (!(parentScope->getScopeSymbol() == id.getParent()))
+		if (!keepLexicalId && !(parentScope->getScopeSymbol() == id.getParent()))
 			scopeId = parentScope->getScopeSymbol().getChildId(id.getIdentifier());
 		else
 			scopeId = id;
@@ -66,10 +66,8 @@ class FunctionScope : public RegisterScope
 {
 public:
 	FunctionScope(BaseScope* parent, const NamespacedIdentifier& functionName, bool allowDifferentParentId=false) :
-		RegisterScope(parent, functionName)
+		RegisterScope(parent, functionName, allowDifferentParentId)
 	{
-		if (allowDifferentParentId)
-			scopeId = functionName;
 
 		scopeType = BaseScope::Function;
 	}

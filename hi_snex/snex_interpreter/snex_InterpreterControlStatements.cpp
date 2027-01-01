@@ -81,7 +81,10 @@ struct StatementBlock : public Statement,
 
 	Scope::Ptr createScope(Scope* scopeToUse) override
 	{
-		return new Scope(Scope::ScopeType::Block, scopeToUse, scopeToUse->engine, blockId);
+		using Type = Scope::ScopeType;
+		const auto parentType = scopeToUse->scopeType;
+		const bool isNamespace = parentType == Type::Root || parentType == Type::Namespace;
+		return new Scope(isNamespace ? Type::Namespace : Type::Block, scopeToUse, scopeToUse->engine, blockId);
 	}
 
 	Result allocateInScope(Scope* scopeToUse) override

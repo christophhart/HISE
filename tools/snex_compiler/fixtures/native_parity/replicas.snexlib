@@ -1,0 +1,132 @@
+// Test-only equivalents of the public, source-expressible builtin APIs.
+namespace replicas
+{
+	template <typename T> struct Ramp
+	{
+		T value = 0;
+		T target = 0;
+		T delta = 0;
+		T divider = 0;
+		int steps = 0;
+		int remaining = 0;
+
+		void prepare(double rate, double ms)
+		{
+			steps = 0;
+			if (rate > 0.0)
+			{
+				double count = ms / (1000.0 / rate);
+				steps = (int)count;
+				double fraction = count - (double)steps;
+				if (fraction > 0.5 || (fraction == 0.5 && steps % 2 != 0))
+					steps++;
+			}
+			divider = (T)0;
+			if (steps > 0)
+				divider = (T)(1.0 / (double)steps);
+		}
+
+		void reset()
+		{
+			remaining = 0;
+			value = target;
+			delta = (T)0;
+		}
+
+		void set(T next)
+		{
+			target = next;
+			if (steps == 0)
+				reset();
+			else
+			{
+				delta = (target - value) * divider;
+				remaining = steps;
+			}
+		}
+
+		int isActive() const { return remaining > 0; }
+		T get() const { return value; }
+
+		T advance()
+		{
+			T previous = value;
+			if (remaining > 0)
+			{
+				value += delta;
+				remaining--;
+			}
+			return previous;
+		}
+	};
+
+	struct Modulation
+	{
+		int changed = 0;
+		float modValue = 0.0f;
+
+		double getModValue() const { return (double)modValue; }
+
+		void setModValue(double next)
+		{
+			modValue = (float)next;
+			changed = 1;
+		}
+
+		void setModValueIfChanged(double next)
+		{
+			if (modValue != (float)next)
+				setModValue(next);
+		}
+
+		int getChangedValue(double& result)
+		{
+			if (changed == 0)
+				return 0;
+			changed = 0;
+			result = (double)modValue;
+			return 1;
+		}
+	};
+
+	struct Spectrum
+	{
+		int fftSize = 0;
+		int numBins = 0;
+		int hopSize = 0;
+		int frameIndex = 0;
+		double sampleRate = 0.0;
+		double inputPosition = 0.0;
+		double outputPosition = 0.0;
+		double inputDelta = 0.0;
+		double outputDelta = 0.0;
+
+		double getFrequencyResolution() const { return fftSize > 0 ? sampleRate / (double)fftSize : 0.0; }
+		double getBinFrequency(int bin) const { return (double)bin * getFrequencyResolution(); }
+		double getBinIndex(double hz) const { return sampleRate > 0.0 ? hz * (double)fftSize / sampleRate : 0.0; }
+		double getInputTime() const { return sampleRate > 0.0 ? inputPosition / sampleRate : 0.0; }
+		double getOutputTime() const { return sampleRate > 0.0 ? outputPosition / sampleRate : 0.0; }
+		double getExpectedPhaseAdvance(int bin) const
+		{
+			return fftSize > 0 ? 2.0 * Math.PI * (double)bin * inputDelta / (double)fftSize : 0.0;
+		}
+	};
+
+	struct Specs
+	{
+		double sampleRate = 0.0;
+		int blockSize = 0;
+		int numChannels = 0;
+	};
+
+	struct Oscillator
+	{
+		block data;
+		double uptime = 0.0;
+		double delta = 0.0;
+	};
+}
+
+#lib
+export namespace replicas;
+#endlib

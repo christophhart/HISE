@@ -88,7 +88,8 @@ Result FunctionCollectionBase::initialiseNativeRoots(const Array<NativeRoot>& ro
 		initial->globals.clear();
 		for (const auto& symbol : getAllVariables())
 		{
-			auto id = symbol.id.getIdentifier();
+			// A namespace is part of the storage identity, even when leaf names coincide.
+			Identifier id(symbol.id.toString());
 			auto storage = getRootStorage(id);
 			if (storage.address == nullptr || storage.size == 0)
 				return Result::fail("Cannot capture initial storage for " + id.toString());

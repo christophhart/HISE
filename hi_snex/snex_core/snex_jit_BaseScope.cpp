@@ -186,9 +186,13 @@ BaseScope* BaseScope::getScopeForSymbol(const NamespacedIdentifier& s)
 			return this;
 	}
 
-	auto bs = getRootClassScope()->findScopeWithId(s.getParent());
+	// Specializations share a lexical name. Prefer the enclosing specialization over
+	// the first sibling with that name in the root's depth-first search.
+	auto owner = s.getParent();
+	if (auto* enclosing = getParentWithPath(owner))
+		return enclosing;
 
-	return bs;
+	return getRootClassScope()->findScopeWithId(owner);
 }
 
 
@@ -377,6 +381,7 @@ static Result scheduleRootLifetime(Array<FunctionCollectionBase::NativeRoot>& ro
 		step.id = id;
 		step.offset = offset;
 		step.size = st.getRequiredByteSize();
+		step.boundPlacement = st.hasBoundPlacement();
 		step.construct = std::move(placement);
 		step.destruct = reinterpret_cast<Hook>(dtor.function);
 		roots.add(std::move(step));
@@ -413,7 +418,7 @@ juce::Result RootClassData::callRootConstructors(Array<FunctionCollectionBase::N
 				if (deferred != nullptr && !ts.s.typeInfo.isRef())
 				{
 					auto count = deferred->size();
-					r = scheduleRootLifetime(*deferred, ts.s.id.getIdentifier(), ts.s.typeInfo);
+					r = scheduleRootLifetime(*deferred, Identifier(ts.s.id.toString()), ts.s.typeInfo);
 					if (r.failed())
 						return r;
 					if (count != deferred->size())

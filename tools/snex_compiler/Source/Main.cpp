@@ -45,6 +45,9 @@
 #include "JavadocChecks.cpp"
 #endif
 #include "../../../hi_snex/snex_cli/snex_Cli.cpp"
+#if !JUCE_DEBUG && (JUCE_MAC || JUCE_WINDOWS)
+#include "InstanceBenchmark.cpp"
+#endif
 
 using namespace juce;
 using namespace hise;
@@ -75,6 +78,11 @@ int main(int argc, char* argv[])
 	StringArray tokens;
 	for (int i = 1; i < argc; ++i)
 		tokens.add(String::fromUTF8(argv[i]));
+
+#if !JUCE_DEBUG && (JUCE_MAC || JUCE_WINDOWS)
+	if (tokens.size() == 3 && tokens[0] == "--benchmark-instances")
+		return shutdownMessageLoop(snex::instanceBenchmark::run(tokens[1], tokens[2]));
+#endif
 
 	if (tokens.contains("--lsp"))
 	{

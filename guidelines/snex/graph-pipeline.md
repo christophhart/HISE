@@ -23,6 +23,158 @@ Neither the tree nor reconstructed graph text is executable SNEX. Keep authoring
   tree and source mappings after `NetworkWriter`. Only `convert()` reads a tree back into DSL. Source analysis
   rejects executable expansion of active graphs until SNEX generation is connected.
 
+### Standalone library runs
+
+The library preprocessor masks `#test` through `#endtest` before resolving includes or collecting namespaces.
+`test-library` binds the active `#lib` blocks in order and validates production SNEX without the test API.
+Only the requested library's second pass enables `compileLibrarySuites`. The conditional stack includes
+active test code in its original scope. There is no namespace wrapper. The linker masks test regions in
+imported source before composition, including inside native namespaces. `UriLocationBuilder` maps composed
+lines back to quoted source files.
+
+`Output::cableTests` is an ordered plan. A nonempty `suiteName` selects a handwritten method rather than a
+network. `jit::LibraryTestSource::prepare` resolves private nodes before binding the DSL, and `runLibraryTests`
+validates all selected root function signatures before execution. Without active test sections, production
+functions can run directly. With test sections, the interpreter retains one instance across calls, records
+`Console.expect` locations at runtime and looks up descriptions in host metadata. Cable statements still get independent JIT networks. `test-cables` ignores method calls.
+
+### Cable test lowering
+
+`Compiler::Input::compileCableTests` selects disposable single-parameter test trees instead of the exported
+network. `Output::cableTests` retains the input sweep, sample rate, locations and probe expectations per tree.
+The linker detaches measurement targets before scaling; the normalizer attaches them after cable type resolution
+when requested. `enableCableProbes` enables observations independently on ordinary compilation. Neither flag
+executes the trees. `test-cables` passes each tree to `jit::runCableTest`, which uses the production
+`ValueTreeBuilder` JIT path. Offline controls use native conversion, range, arithmetic and linear fader logic
+and SNEX-compiled expressions. The harness resolves each native probe by node ID and compiled member offsets,
+arms after prepare/reset and updates expectations before injecting the network parameter. Delivery counters
+detect missing callbacks. See [cable syntax](graph-dsl.md#cable-tests-and-observations).
+
+The temporary JIT factory and scaling checks are tracked in `snex-scriptnode-metadata#C4.1`. These JIT
+bindings are not a standalone SNOB deployment guarantee (`snex-network-to-snob#M4.1`).
+
+## Library editor queries
+
+`Diagnostics::createReport` overlays the current library buffer on the project snapshot. Only the active
+file has unsaved edits. A save invalidates project editor snapshots rather than tracking other open buffers.
+`SourceLibraries::getOwners` follows quoted
+includes in reverse to distinguish a unique owner from a choice of releases. A chosen owner applies only
+when it actually includes that private document. `bindAuthor` resolves an entry or private block in that
+release without executing `run` or instantiating a consumer network.
+
+`Model::libraryScope` holds visible bindings and their import and export routes. Keep route documentation
+separate from shared declaration identity: aliases can give the same target different public help.
+`GraphCompletion` uses these bindings and can recover imports while the current expression is unfinished.
+For handwritten queries, `HandwrittenCompletion` uses the ordinary linker and its original-line map in a
+separate view. It requests test visibility only at preprocessor-reported test offsets. Embedded and LSP
+navigation consume the same token locations and owner context. Never use foreign offsets in the current
+editor document or offer private generated implementation names as public completions.
+
+## Library refresh and explicit recompilation
+
+A compile-scoped `SourceLibraries::Provider` callback records each resolved entry and private include before
+parsing. `JavascriptProcessor` keeps `ExternalScriptFile` references separately for script and graph roots so
+HiseScript shadow parsing cannot discard them. A successful attempt replaces its watch set. A failed one
+keeps the previous set and adds newly reached files. Existing external reload checks notify open editors;
+they do not schedule tests or graph replacement. The language server compares saved project snapshots on
+save notifications and editor queries, including newly resolvable imports and same-version edits.
+
+Library F5 and CLI `test-library` share `jit::runSourceTests`. The HISE adapter validates off the audio
+thread, then routes success through `compileFromF5()` on one actual consumer. Assertion-only failures
+report authored locations and skip the rebuild. Compilation errors use the processor's suspended root
+failure path, stopping graphs without losing the source IDs needed for retry. An editor with no matching
+consumer only reports standalone results. See [F5 recovery](graph-dsl.md#f5-in-a-library-editor).
+
+## Source library binding
+
+Call [`SourceLibraries::bind`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) with a consumer
+input, catalogue and optional preprocessor definitions. Each call builds a fresh composition for
+that snapshot. `readBlocks` extracts active blocks once per reached document. Duplicate blocks and
+missing entries fail the document. Resolve same-file blocks before private siblings and project
+entries. A relative pin selects the matching block in the enclosing file family. Record import ranges
+and retain one binding per document and block. Only revisiting an active block is a cycle.
+
+`Compiler::bindImports` requests interfaces during binding. A pinned friend edge can also borrow the
+defining block's locals. Never merge those into the shared public namespace. Symbols retain the
+original block, version, URI and range, including through explicit exports. Use `isStale` with the
+composition's dependencies and a replacement snapshot to check file changes, even for pinned releases.
+Rebind when the catalogue or preprocessing inputs change.
+
+For graph compilation and analysis use `SourceLibraries::processGraph`. Standalone graphs and
+same-source wrapped imports keep the local path. For library imports `Compiler::expand` consumes
+the bound syntax. After expansion, `Model::libraryUses` retains consumer spellings and original use ranges
+with references to their bound symbols, without retaining the binding AST. Two calls to the same template
+have separate use ranges but share the original declaration. [LibraryExpansion](../../hi_dsp_library/dsl/dsl_LibraryExpansion.cpp) links each
+referenced prototype once by original symbol identity. It assigns disjoint offset ranges per block
+so `Input::locationAt` can recover the original document and recursion checks distinguish identical
+offsets in different files. Do not expose library literals or invocation sites as consumer edits.
+The normalizer still binds arguments in the caller and creates fresh placements. The output's
+`templateExpansions` counts actual template body expansions, not imported symbols or elapsed time.
+The result is a network tree for `convert`, not generated SNEX code.
+
+### Private wrapped implementations
+
+`SourceLibraries::Traversal` collects active quoted includes per release. It checks the active
+path before deduplicating files and records nested lookups in the composition's dependency list.
+`Diagnostics::prepare` discovers wrapped nodes, validates parameter callbacks and builds metadata
+just as for same-source nodes. The library imports these types locally. An exported symbol retains
+its defining wrapped ID even when a later release renames or forwards it.
+
+For graphs, the model carries implementation source for instantiated wrapped IDs only. The backend
+uses it instead of the consumer document when creating network-local factories. Repeated placements
+get independent state. The XML alone does not include that code. Do not publish these internal
+factory keys to the project inventory.
+
+For handwritten consumers, `SourceLibraries::prepareHandwritten` uses the same resolver for active
+angle includes. It links qualified type tokens through the public interface and gives implementation
+structs release-local names before ordinary compilation. `HiseLib_` is reserved for these generated
+names. This is not a general C++ header system: use wrapped structs, not macros to manufacture type
+names. `SourceLibraries::SourceLines` records original file and line for linked handwritten code, including
+copied native namespaces and nested private includes. `Model::wrappedSourceLines` travels with graph-local
+implementations into the compiler. These are authoring locations, not editable graph literals or SNOB data.
+Renaming types can move columns. Use the original declaration for navigation, not a generated character offset.
+
+### Native SNEX source linking
+
+`export namespace name;` records a local name and declaration offset in `Bindings::nativeExports`,
+not a graph symbol. `SourceLibraries::readBlocks` tracks active top-level namespace ranges in the
+original entry. Quoted includes inside these blocks are expanded in place, not loaded as standalone
+wrapped nodes. `Traversal` collects transitive native dependencies before their consumers, preserves
+source order and rejects conflicting providers per compilation. A graph factory gets its defining
+release's source; handwritten consumers share a single collection across includes. Only wrapped types
+are renamed. Native namespace names and type identities survive unchanged. MIR keeps the outer
+namespace when matching a template method definition to its calls.
+
+The linker passes its ordered namespace names with the source. The root class parser checks that
+prefix, rejects namespace storage declarations and records the last closing brace after preprocessing.
+The session separates that prefix from the raw body before C++ conversion. Emit the converted prefix
+inside `snex2cpp::<processor>` before `RawProgram`, not as members of the adapter. Raw namespace
+declarations after the prefix still fail C++ compatibility checks. Embedded CLI exports carry both
+the resolved source and the ordered names so source backends do not need the original library tree.
+
+See the [namespace example](graph-dsl.md#native-snex-namespace-exports) and the
+[builtin parity gate](../../tools/snex_compiler/fixtures/native_parity/README.md).
+
+### Isolated binding
+
+For isolated callers, pass each block to [`Compiler::bind`](../../hi_dsp_library/dsl/dsl_LibraryBinder.cpp) with a map of
+already bound public interfaces and the caller's `const metadata::Catalogue&`. Use `library=true`
+for a declaration block and `false` for a graph.
+The caller supplies each requested spelling (including any pin) and reuses one interface per resolved
+block in the snapshot. Aliases and wildcard forwarding retain the same symbol pointers. Keep the
+returned bindings for each block: use ranges belong to the referencing input, while the target carries
+its defining document, block and declaration range. Ranges are half-open JUCE character offsets.
+Invalid bindings do not publish an interface.
+
+Binding shares factory lookup and wrapper eligibility with validation. Factory roots come from
+`Catalogue::entries()`, not a second registry. Resolve `.` and `::` by root and store factory paths
+with dots. Reserve factory roots when importing namespaces, not when discovering files, so an alias
+can recover a pre-existing package. Factories must exist in the catalogue unless they are DSL syntax. Bare names prefer declarations and imports before
+wrapper shorthand. For example, `oversample` needs `wrap.oversample` metadata, while `frame` is
+structural. An empty catalogue works for declaration-only fixtures without native references.
+Binding does not validate properties, expand templates or generate DSP.
+See [memory fixtures](../../hi_snex/unit_test/snex_LibraryBlockTests.cpp) for staged binding and errors.
+
 ## Structural catalogue
 
 `HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR` includes structure. Keep optional
@@ -326,6 +478,15 @@ only by a Script FX should not appear in the Interface processor's selector.
   share definitions, not state. Local entries shadow disk entries only here; reject DLL collisions. Debug mode
   instead creates a read-only interpreter session per placement. Rebind callbacks under voice suspension.
   Keep UI edits and undo on the message thread; queue only the DSP callback while debugging.
+- The original library editor attaches breakpoints to the active graph's matching interpreter sessions
+  by full source URI and line. The concrete node ID distinguishes placements. The sleeping session owns
+  stepping, evaluation and resume; the library tab does not compile another DSP instance.
+- IDE graph compilation sets `enableCableProbes` independently of interpreter selection. Retain the
+  generated probe node ID, authored `?` offset and concrete placement ID. The message thread samples
+  `getLatestValue()` under a nonblocking network read lock. Resolve the offset in the original document,
+  group readings by line and replace an editor-local `UriErrorLogger` snapshot for `InplaceDebugValue`.
+  No editor, formatting or logging work runs in the cable callback. Strip probes from serialized graph
+  copies as well as export trees. See [live cable values](graph-dsl.md#live-cable-values-in-hise).
 - [Writer bindings](../../hi_dsp_library/dsl/dsl_NetworkWriter.cpp) are transient. Edit unambiguous effective
   literals or direct formula bodies. Insert missing fields at the most specific unique authored site for DSP
   or presentation separately; ID alone does not count. Fall back to a safe local invocation or skip. Move

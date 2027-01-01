@@ -426,13 +426,15 @@ struct Operations::Assignment : public Expression,
 		t.setProperty("First", isFirstAssignment, nullptr);
 		t.setProperty("AssignmentType", assignmentType, nullptr);
 
-        auto targetTypeInfo = getSubExpr(1)->getTypeInfo();
-        
-        
-        if(targetTypeInfo.isComplexType() && !targetTypeInfo.isRef())
-        {
-            t.setProperty("NumBytesToCopy", targetTypeInfo.getRequiredByteSizeNonZero(), nullptr);
-        }
+		const auto destination = getSubExpr(1)->getTypeInfo();
+		const auto* span = destination.getTypedIfComplexType<SpanType>();
+		// A dependent subscript can resolve to a span after vector-op parsing. Copy its elements,
+		// not the address or trailing alignment padding. Reference declarations still bind.
+		if (span && !isFirstAssignment && assignmentType == JitTokens::assign_ &&
+		    destination == getSubExpr(0)->getTypeInfo())
+			t.setProperty("NumBytesToCopy", (int)(span->getNumElements() * span->getElementSize()), nullptr);
+		else if (destination.isComplexType() && !destination.isRef())
+			t.setProperty("NumBytesToCopy", destination.getRequiredByteSizeNonZero(), nullptr);
         
 		return t;
 	}

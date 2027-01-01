@@ -468,12 +468,6 @@
       "description": "Use shared records for graph and handwritten SNEX intelligence. `snex_GraphCompletion.cpp` currently creates a builtin catalogue; handwritten `project::` also needs the diagnostic type path."
     },
     {
-      "type": "delegates",
-      "from": "snex#Libraries",
-      "to": "snex-dsl-libraries#L7",
-      "reason": "Track the end-to-end library proof under its implementation owner."
-    },
-    {
       "type": "references",
       "from": "snex-dsl-libraries",
       "to": "guidelines/snex/graph-dsl.md",
@@ -505,6 +499,12 @@
       "to": "snex-external-editor",
       "description": "Coordinate L6 library symbol navigation and project-scoped language services.",
       "reason": "Keep external editor presentation with its owner."
+    },
+    {
+      "type": "requires",
+      "from": "snex-scriptnode-metadata#C4.1",
+      "to": "snex#Libraries.verify",
+      "description": "Verify integrated DSL libraries with MIR and source-free reload, then merge the verified `snex_fft` revision into `snex-exporter-refinements` before C4.1. Examples and live checks proceed independently. Migrate the L5.2 `ValueTreeBuilder` control and scaling checks against that integrated baseline and replay the cable fixtures. C7 can proceed independently."
     }
   ]
 }

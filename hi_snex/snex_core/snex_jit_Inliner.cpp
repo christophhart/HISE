@@ -128,11 +128,8 @@ struct SyntaxTreeInlineData : public InlineData
 		if (object != nullptr)
 		{
 			auto thisSymbol = Symbol("this");
-			auto e = object->clone(location);
-
-			cs->addInlinedParameter(-1, thisSymbol, e);
-
-			e = new InlinedParameter(location, thisSymbol, e);
+			auto receiver = object->clone(location);
+			Statement::Ptr e = new InlinedParameter(location, thisSymbol, receiver);
 
 			if (auto b = as<StatementBlock>(e))
 			{
@@ -181,21 +178,19 @@ struct SyntaxTreeInlineData : public InlineData
 
 							if (hasMember)
 							{
-								Statement::Ptr newParent = e->clone(v->location);
-								Statement::Ptr newChild = v->clone(v->location);
-								Statement::Ptr newDot = new Operations::DotOperator(v->location, newParent, newChild);
-
 								Operations::Statement::Ptr statementToReplace = v;
 
 								if (auto dot = as<DotOperator>(v->parent.get()))
 								{
-									if (auto tp = as<ThisPointer>(dot->getDotParent()))
-									{
+									if (as<ThisPointer>(dot->getDotParent()))
 										statementToReplace = dot;
-									}
+									else if (dot->getDotChild().get() == v)
+										return false; // Already qualified by a different receiver.
 								}
 
-								statementToReplace->replaceInParent(newDot);
+								auto newParent = e->clone(v->location);
+								auto newChild = v->clone(v->location);
+								statementToReplace->replaceInParent(new DotOperator(v->location, newParent, newChild));
 							}
 						}
 
@@ -203,6 +198,10 @@ struct SyntaxTreeInlineData : public InlineData
 					}, IterationType::AllChildStatements);
 				}
 			}
+
+			// The receiver belongs to the caller. Never rewrite its member accesses as
+			// references to the callee when both have the same template class name.
+			cs->addInlinedParameter(-1, thisSymbol, receiver);
 		}
 
 		if (fc != nullptr)

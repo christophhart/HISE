@@ -306,8 +306,7 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
         self.assertEqual(self.diagnostics(uri, 5), [])
         self.stop_documents()
 
-    def complete_at(self, marked, trigger=None):
-        uri = "untitled:completion"
+    def complete_at(self, marked, trigger=None, uri="untitled:completion"):
         prefix, suffix = marked.split("|")
         line = prefix.count("\n")
         column = len(prefix.split("\n")[-1].encode("utf-16-le")) // 2
@@ -325,6 +324,240 @@ template <int NV> struct Child: public Base<NV> { SNEX_NODE(Child); };
             params['position'] = dict(line=line, character=column)
         self.server.send(message('textDocument/' + method, id=method, params=params))
         return self.reply(method, error)
+
+    def test_library_import_completion(self):
+        with tempfile.TemporaryDirectory(prefix='SNEX workspace ') as temp:
+            root = Path(temp).resolve()
+            (root / 'project_info.xml').touch()
+            libs = root / 'DspNetworks/Libraries'
+            libs.mkdir(parents=True)
+            for version in [2, 10]:
+                (libs / f'analog.{version}.0.0.snexlib').write_text(
+                    f'/** Filters release {version}. */\n#lib\nusing Gain = core.gain; export Gain;\n#endlib\n')
+            uri = (root / 'Main.snex').as_uri()
+            self.start_server()
+            self.server.send(message('initialize', id=1, params={'rootUri': root.as_uri(), 'capabilities': {}})
+                             + message('initialized', params={}))
+            self.reply(1)
+            for text in ['#graph\nimport ana|;\n#endgraph', '#lib\nimport ana|;\n#endlib', '#include <ana|>']:
+                items = self.complete_at(text, uri=uri)
+                item, = [i for i in items if i['label'] == 'analog']
+                self.assertFalse(any(':' in i['label'] for i in items))
+                self.assertIn('analog:10.0.0', str(item['documentation']))
+                self.assertIn('Filters release 10.', str(item['documentation']))
+            pins = self.complete_at('#graph\nimport analog:|;\n#endgraph', ':', uri)
+            self.assertEqual({i['label'] for i in pins}, {'2.0.0', '10.0.0'})
+            old, = self.complete_at('#graph\nimport analog:2.|;\n#endgraph', '.', uri)
+            self.assertIn('Filters release 2.', str(old['documentation']))
+            self.assertEqual(old['textEdit']['range']['start']['character'], len('import analog:'))
+            outside = (root.parent / 'Outside.snex').as_uri()
+            self.assertFalse(self.complete_at('#graph\nimport ana|;\n#endgraph', uri=outside))
+            self.stop_documents()
+
+    def library_project(self, files):
+        temp = tempfile.TemporaryDirectory(prefix='SNEX workspace ')
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        libs = root / 'DspNetworks/Libraries'
+        (root / 'project_info.xml').touch()
+        for path, code in files.items():
+            target = libs / path
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_text(code, encoding='ascii')
+        self.start_server()
+        self.server.send(message('initialize', id=1, params={'rootUri': root.as_uri(), 'capabilities': {}})
+                         + message('initialized', params={}))
+        self.reply(1)
+        return (root / 'Main.snex').as_uri(), libs
+
+    def library_target(self, uri, line, col, path, target_line, name):
+        target = self.navigation('definition', uri, line, col)
+        if isinstance(target, list):
+            target, = target
+        self.assertIsNotNone(target)
+        self.assertEqual(target['uri'], path.as_uri())
+        start = target['range']['start']
+        self.assertEqual(start['line'], target_line)
+        self.assertEqual(start['character'], path.read_text().splitlines()[target_line].index(name))
+
+    def test_saved_library_refresh_is_project_scoped(self):
+        entry = '#lib\nusing Drive = math.tanh;\nexport Drive;\n#endlib\n'
+        uri, libs = self.library_project({'tone.1.0.0.snexlib': entry})
+        path = libs / 'tone.1.0.0.snexlib'
+        graph = '#graph\nimport tone:1.0.0 as t;\nexport t::Drive;\n#endgraph\n'
+        outside = (libs.parents[2] / 'Outside.snex').as_uri()
+        self.server.send(open_document(outside, 2, 'int x = 1;\n'))
+        self.diagnostics(outside, 2)
+        self.server.send(open_document(uri, 7, graph))
+        self.assertFalse([d for d in self.diagnostics(uri, 7) if d['severity'] == 1])
+
+        # An unsaved library buffer must never become the consumer's project snapshot.
+        renamed = entry.replace('Drive', 'Boost')
+        self.server.send(open_document(path.as_uri(), 1, renamed))
+        self.diagnostics(path.as_uri(), 1)
+        self.assertIn('Drive', self.navigation('hover', uri, 2, 12)['contents']['value'])
+        path.write_text(renamed, encoding='ascii')
+        self.server.send(save(path.as_uri()))
+        self.diagnostics(path.as_uri(), 1)
+        self.assertTrue([d for d in self.diagnostics(uri, 7) if d['severity'] == 1])
+        self.server.send(close_document(path.as_uri()))
+        self.assertEqual(self.diagnostics(path.as_uri(), 1), [])
+
+        # A watched-file notification repairs the same consumer version without a request.
+        path.write_text(entry, encoding='ascii')
+        self.server.send(message('workspace/didChangeWatchedFiles', params={
+            'changes': [{'uri': path.as_uri(), 'type': 2}]}))
+        self.assertFalse([d for d in self.diagnostics(uri, 7) if d['severity'] == 1])
+        # The outside document must not publish again during either refresh.
+        self.stop_documents()
+
+    def test_external_implementation_refresh_on_request(self):
+        implementation = ('struct Value {\n/** Original help. */\nint read() { return 7; }\n'
+                          'int before() { return 0; }\n};\n')
+        uri, libs = self.library_project({
+            'containers.snexlib': 'namespace util {\n#include "Value.snex"\n}\n'
+                                  '#lib\nexport namespace util;\n#endlib\n',
+            'Value.snex': implementation})
+        code = '#include <containers>\nutil::Value value;\nint f() { return value.read(); }\n'
+        column = code.splitlines()[2].index('read')
+        self.server.send(open_document(uri, 4, code))
+        self.diagnostics(uri, 4)
+
+        def labels():
+            self.server.send(completion(uri, 2, column))
+            return {item['label'] for item in self.reply(10)}
+
+        self.assertIn('before', labels())
+        self.assertIn('Original help.', self.navigation('hover', uri, 2, column + 1)['contents']['value'])
+        # No client notification or consumer edit. Even same-length transitive edits invalidate tokens.
+        updated = implementation.replace('Original', 'Revised!').replace('before', 'afterX')
+        (libs / 'Value.snex').write_text(updated, encoding='ascii')
+        self.assertIn('Revised! help.', self.navigation('hover', uri, 2, column + 1)['contents']['value'])
+        self.diagnostics(uri, 4)
+        refreshed = labels()
+        self.assertIn('afterX', refreshed)
+        self.assertNotIn('before', refreshed)
+        self.stop_documents()
+
+    def test_library_test_hover(self):
+        text = ('#test\n/** Method note. */\nvoid check() {}\n#endtest\n#lib\n'
+                'run check();\n/** Override. */\nrun check();\nrun 0.0 => ? => ?;\n#endlib\n')
+        _, libs = self.library_project({'tone.snexlib': text})
+        uri = (libs / 'tone.snexlib').as_uri()
+        self.server.send(open_document(uri, 1, text))
+        def help_at(row, col):
+            return self.navigation('hover', uri, row, col)['contents']['value']
+        self.assertEqual(help_at(5, 1), 'Method note.')
+        self.assertEqual(help_at(7, 5), 'Override.')
+        self.assertIn('probe 1', help_at(8, 11))
+        self.assertIn('probe 2', help_at(8, 16))
+        self.stop_documents()
+
+    def test_library_graph_symbols(self):
+        uri, libs = self.library_project({
+            'tone.1.0.0.snexlib': '#lib\n/** Original help. */\nusing Drive = math.tanh;\n'
+                                 'using Secret = math.clear;\nexport Drive;\n#endlib\n',
+            'tone.2.0.0.snexlib': '#lib\nimport :1.0.0 as prev;\n/** Public help. */\n'
+                                 'export prev::Drive as Saturator;\n#endlib\n'})
+        graph = '#graph\nimport tone as t;\nexport t::Saturator;\n#endgraph\n'
+        items = self.complete_at(graph.replace('Saturator', 'S|'), uri=uri)
+        self.assertEqual([item['label'] for item in items], ['Saturator'])
+        hidden = self.complete_at(graph.replace('t::Saturator', 'Sat|'), uri=uri)
+        self.assertNotIn('Saturator', [item['label'] for item in hidden])
+        pinned = '#graph\nimport tone:1.0.0;\nexport tone::|;\n#endgraph'
+        self.assertEqual([i['label'] for i in self.complete_at(pinned, uri=uri)], ['Drive'])
+        self.server.send(open_document(uri, 1, graph))
+        value = self.navigation('hover', uri, 2, 12)['contents']['value']
+        self.assertIn('Public help.', value)
+        self.assertNotIn('Original help.', value)
+        self.assertIn('1.0.0', value)
+        self.assertIn('Drive', value)
+        self.library_target(uri, 2, 12, libs / 'tone.1.0.0.snexlib', 2, 'Drive')
+        self.library_target(uri, 1, 9, libs / 'tone.2.0.0.snexlib', 0, '#lib')
+        self.stop_documents()
+
+    def test_library_native_symbols(self):
+        uri, libs = self.library_project({
+            'containers.snexlib': 'namespace util {\n#include "Value.snex"\n}\n'
+                                  'namespace hidden { struct Private {}; }\n#lib\nexport namespace util;\n#endlib\n',
+            'Value.snex': 'struct Value {\n/** Read a value. */\nint read() { return 7; }\n'
+                          '#test\nint inspect() { return 42; }\n#endtest\n};\n'})
+        code = '#include <containers>\nutil::Value value;\nint f() { return value.read(); }\n'
+        items = self.complete_at(code.replace('Value', 'Val|'), uri=uri)
+        self.assertIn('Value', [i['label'] for i in items])
+        items = self.complete_at(code.replace('read()', '|'), uri=uri)
+        labels = [i['label'] for i in items]
+        self.assertIn('read', labels)
+        self.assertNotIn('inspect', labels)
+        hidden = self.complete_at('#include <containers>\nhidden::|', uri=uri)
+        self.assertNotIn('Private', [i['label'] for i in hidden])
+        self.server.send(open_document(uri, 1, code))
+        column = code.splitlines()[2].index('read') + 1
+        self.assertIn('Read a value.', self.navigation('hover', uri, 2, column)['contents']['value'])
+        self.library_target(uri, 2, column, libs / 'Value.snex', 2, 'read')
+        self.library_target(uri, 1, 7, libs / 'Value.snex', 0, 'Value')
+        self.stop_documents()
+
+    def test_library_private_navigation_context(self):
+        shared = 'struct Voice {\nint get() { return 7; }\n};\n'
+        entries = {'Voice.snex': shared}
+        for version in [1, 2]:
+            entries[f'tone.{version}.0.0.snexlib'] = (
+                'namespace audio {\nstruct Release' + str(version) + ' {};\n#include "Voice.snex"\n}\n'
+                '#lib\nexport namespace audio;\n#endlib\n')
+        uri, libs = self.library_project(entries)
+        private = libs / 'Voice.snex'
+        self.server.send(open_document(uri, 1, '#include <tone>\naudio::Voice voice;\n'))
+        self.library_target(uri, 1, 8, private, 0, 'Voice')
+        self.server.send(close_document(uri))
+        self.assertEqual(self.diagnostics(uri, 1), [])
+        # Navigation carries the selected release into the private buffer without guessing on direct open.
+        text = shared.replace('return 7', 'Rel|; return 7')
+        labels = [i['label'] for i in self.complete_at(text, uri=private.as_uri())]
+        self.assertIn('Release2', labels)
+        self.assertNotIn('Release1', labels)
+        direct = [i['label'] for i in self.complete_at(text, uri=private.as_uri())]
+        self.assertNotIn('Release2', direct)
+        self.stop_documents()
+
+    def test_library_wrapped_symbols(self):
+        fixture = (Path(__file__).parent / 'graph_tests/Imports.snex').read_text()
+        implementation = fixture.split('#endgraph')[1].lstrip()
+        uri, libs = self.library_project({
+            'trim/trim.snexlib': '#include "Trimmer.snex"\n#lib\nimport Trimmer;\n'
+                                 '/** Public level. */\nexport Trimmer as Level;\n#endlib\n',
+            'trim/Trimmer.snex': implementation})
+        author = libs / 'trim/trim.snexlib'
+        partial = author.read_text().replace('import Trimmer;', 'import Tri|;')
+        self.assertIn('Trimmer', [i['label'] for i in self.complete_at(partial, uri=author.as_uri())])
+        code = '#include <trim>\ntrim::Level<1> unit;\nvoid test() { unit.reset(); }\n'
+        items = self.complete_at(code.replace('Level', '|'), uri=uri)
+        self.assertIn('Level', [i['label'] for i in items])
+        self.assertNotIn('Trimmer', [i['label'] for i in items])
+        items = self.complete_at(code.replace('reset()', 'res|'), uri=uri)
+        self.assertIn('reset', [i['label'] for i in items])
+        self.server.send(open_document(uri, 1, code))
+        self.assertIn('Public level.', self.navigation('hover', uri, 1, 7)['contents']['value'])
+        self.library_target(uri, 1, 7, libs / 'trim/Trimmer.snex', 0, 'Trimmer')
+        reset_line = next(i for i, line in enumerate(implementation.splitlines()) if 'void reset(' in line)
+        self.library_target(uri, 2, 20, libs / 'trim/Trimmer.snex', reset_line, 'reset')
+        self.stop_documents()
+
+    def test_library_author_symbols(self):
+        entry = '#lib <detail>\nusing Gain = core.gain; export Gain;\n#endlib\n#lib\nimport detail as d;\nexport d::Gain;\n#endlib\n'
+        _, libs = self.library_project({'tone/tone.snexlib': entry,
+                                        'tone/helper.snexlib': '#lib\nusing A = math.add; export A;\n#endlib\n'})
+        uri = (libs / 'tone/tone.snexlib').as_uri()
+        sibling = entry.replace('import detail as d;', 'import hel|;')
+        self.assertEqual([i['label'] for i in self.complete_at(sibling, uri=uri)], ['helper'])
+        changed = entry.replace('Gain', 'Level')
+        items = self.complete_at(changed.replace('d::Level', 'd::L|'), uri=uri)
+        self.assertEqual([i['label'] for i in items], ['Level'])
+        suite = '#test\nint inspectLevel() { return 1; }\nint f() { return insp|; }\n#endtest\n' + entry
+        self.assertIn('inspectLevel', [i['label'] for i in self.complete_at(suite, uri=uri)])
+        production = '#test\nint inspectLevel() { return 1; }\n#endtest\nint f() { return insp|; }\n' + entry
+        self.assertNotIn('inspectLevel', [i['label'] for i in self.complete_at(production, uri=uri)])
+        self.stop_documents()
 
     def test_graph_inspection(self):
         self.start_documents()

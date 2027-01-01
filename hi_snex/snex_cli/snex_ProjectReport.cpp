@@ -72,7 +72,7 @@ static StringArray graphDiagnostics(const ProjectInventory& inventory, const Pro
 
 int CommandLineRunner::inspectProject()
 {
-	if (!project.active() || !project.inventory)
+	if (!project->active() || !project->inventory)
 	{
 		auto cwd = getFile("");
 		String error = "No HISE project (project_info.xml) in " + cwd.getFullPathName();
@@ -89,8 +89,8 @@ int CommandLineRunner::inspectProject()
 		return 1;
 	}
 
-	const auto& inventory = *project.inventory;
-	const auto networks = project.root.getChildFile("DspNetworks");
+	const auto& inventory = *project->inventory;
+	const auto networks = project->root.getChildFile("DspNetworks");
 	const auto pattern = getOption(Options::Filter).replaceCharacter('\\', '/');
 	const bool verbose = hasOption(Options::Verbose);
 	const bool status = verbose || hasOption(Options::Status);
@@ -100,8 +100,8 @@ int CommandLineRunner::inspectProject()
 	const bool outdatedOnly = hasOption(Options::Outdated);
 	const bool human = !hasOption(Options::Agent);
 
-	String name = project.root.getFileName(), version;
-	if (auto xml = XmlDocument::parse(project.root.getChildFile("project_info.xml")))
+	String name = project->root.getFileName(), version;
+	if (auto xml = XmlDocument::parse(project->root.getChildFile("project_info.xml")))
 	{
 		if (auto* field = xml->getChildByName("Name")) name = field->getStringAttribute("value", name);
 		if (auto* field = xml->getChildByName("Version")) version = field->getStringAttribute("value");
@@ -113,10 +113,30 @@ int CommandLineRunner::inspectProject()
 	if (human)
 	{
 		consoleOutput << name << " (version " << (version.isEmpty() ? "unknown" : version) << ")\n"
-		              << project.root.getFullPathName() << "\n";
+		              << project->root.getFullPathName() << "\n";
 		if (status)
 			consoleOutput << "Cache: " << inventory.hits << " hits, " << inventory.misses << " misses\n";
 	}
+
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (verbose && project->sourceLibraries != nullptr)
+	{
+		if (auto libraries = project->sourceLibraries->getOrCreate())
+		{
+			const auto ids = libraries->getPublicIds();
+			info.getDynamicObject()->setProperty("sourceLibraries", var(ids));
+			info.getDynamicObject()->setProperty("sourceLibraryIssues", var(libraries->getIssues()));
+
+			if (human)
+			{
+				consoleOutput << "Source libraries: " << ids.joinIntoString(", ") << "\n";
+
+				for (const auto& issue : libraries->getIssues())
+					consoleOutput << "  " << issue << "\n";
+			}
+		}
+	}
+#endif
 
 	Array<var> nodes;
 	for (const auto& entry : inventory.nodes)
@@ -138,11 +158,11 @@ int CommandLineRunner::inspectProject()
 		{
 			try
 			{
-				source = projectSource(project, node.id);
+				source = projectSource(*project, node.id);
 				if (source.existsAsFile())
 				{
-					const auto config = inspectBuildConfig(project, source);
-					if (status || outdatedOnly) reasons = rebuildReasons(node, source, config);
+					const auto config = inspectBuildConfig(*project, source);
+					if (status || outdatedOnly) reasons = rebuildReasons(*project, node, source, config);
 					if (settings)
 					{
 						effective = config.settings.toJSON();

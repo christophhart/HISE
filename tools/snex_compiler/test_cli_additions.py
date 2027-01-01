@@ -327,6 +327,28 @@ var Listeners = {
     # Timestamp 641 aligns to the standard 8-sample raster.
     drive_gains = {0: (6, -6), 640: (12, -6), 1280: (12, -12)}
 
+    def test_instance_echo_deployment(self):
+        folder = Path(__file__).parent / 'graph_tests/handwritten'
+        for name in ('InstanceEcho.js', 'InstanceEcho.snex'):
+            source = self.write(name, (folder / name).read_text(encoding='ascii'))
+        options = ['--wrap-node', '--optimizations:O3']
+        original = self.render_chain(source.name, 2, 'jit', 64, *options)
+        self.cli('compile', '--input:' + source.name, *options)
+        source.unlink()
+        for block in (1, 64, 128):
+            self.assertEqual(self.render_chain('InstanceEcho.snob', 2, 'snob', block), original)
+
+        # Independent delay recurrence, including feedback changes between block boundaries.
+        for channel, (delay, wet) in enumerate(((37, 0.25), (37, 0.125))):
+            history = [0.0] * delay
+            for i in range(self.frames):
+                feedback = 0.5 if i < 656 else 0.25 if i < 1280 else 0.75
+                dry = self.inputs[i % len(self.inputs)][channel] / 32768
+                delayed = history[i % delay]
+                history[i % delay] = dry + delayed * feedback
+                self.assertAlmostEqual(original[2 * i + channel], dry * 0.5 + wet * delayed,
+                                       delta=3 / 8388608, msg=f'frame {i}, channel {channel}')
+
     def test_drive_volume_deployment(self):
         fixture = Path(__file__).parent / 'graph_tests/handwritten/DriveVolume.snex'
         source = self.write(fixture.name, fixture.read_text(encoding='ascii'))
@@ -650,6 +672,9 @@ template <int NV> struct Derived: public Base<NV>
         target = source.with_suffix('.xml')
         xml = self.cli(*args, '--stdout', '--agent')
         self.assertEqual(ET.fromstring(xml).get('ID'), 'Original')
+        source.write_text(graph.replace('math.mul', 'math::mul'))
+        self.assertEqual(self.cli(*args, '--stdout', '--agent'), xml)
+        source.write_text(graph)
         self.assertFalse(target.exists())
         self.cli(*args)
         self.assertEqual(target.read_text(), xml)

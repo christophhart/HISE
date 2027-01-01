@@ -1,11 +1,11 @@
 // Opt-in unity implementation. Include after the application's JUCE module headers.
+#if !SNEX_CLI_EMBEDDED
+#include "snex_ProjectInventory.h"
+#endif
 #include "snex_Cli.h"
 #include "snex_TestSignalGenerator.h"
 #include "snex_CommandLineHelpers.h"
 #include "snex_BuildConfig.h"
-#if !SNEX_CLI_EMBEDDED
-#include "snex_ProjectInventory.h"
-#endif
 #include "snex_CommandLineRunner.h"
 #include "snex_TestSignalGenerator.cpp"
 #include "snex_CommandLineHelpers.cpp"

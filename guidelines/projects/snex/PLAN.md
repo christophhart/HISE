@@ -25,6 +25,24 @@ stay with the owning projects. The goal is to test real networks in HISE without
    when its consumers have migrated and equivalent behavior is verified.
 7. Return to intensive language testing and refinement in HISE using real visual and handwritten processors.
 
+## Standing policy: post-merge system tests
+
+Workstreams own feature correctness and direct integration tests. After each substantial workstream merge,
+`snex_fft` independently checks how the new behavior interacts with previously integrated features.
+This is an ongoing integration responsibility, not a new milestone or a transfer of feature acceptance.
+
+1. Review the merged changes for new compiler paths, runtime behavior and assumptions. Identify interactions
+   a consumer could encounter, including combinations the workstream did not need to exercise.
+2. Aim for 3-5 meaningful fixtures covering distinct risks. Reuse existing coverage where it suffices.
+   Documentation, tooling and trivial changes have no fixture quota.
+3. Compare observable results with native references and independent expectations across applicable backends,
+   including reloaded SNOB where relevant. Use the appropriate integration harness when scalar tests cannot
+   express the behavior. Extend the runner only for demonstrated needs.
+4. Reduce and fix failures. Keep both the interaction test and a minimal regression for each compiler defect.
+5. Run the [exhaustive system tier](../../../tools/snex_playground/system_tests/README.md) on the merged branch
+   before calling integration complete. Record the cases, results and any unverified paths in the merge review.
+   This tier is distinct from the full playground suite.
+
 ## Milestones
 
 - [ ] D0 - Prove handwritten standalone network execution
@@ -48,6 +66,9 @@ stay with the owning projects. The goal is to test real networks in HISE without
   Proxy: true
 - [ ] MIR.reuse - Reuse eligible live programs
   Proxy: true
+- [x] Correctness - Establish native-reference compiler system tests
+  Status: accepted
+  Interview: [Compiler correctness proposal](../../proposals/snex-compiler-correctness.md) - shared C++/SNEX fixtures, family-local registration and independent expectations.
 - [ ] B.host - Verify backend host and target acceptance
   Proxy: true
 - [ ] B.replace - Replace processors safely
@@ -72,5 +93,7 @@ stay with the owning projects. The goal is to test real networks in HISE without
   Proxy: true
 - [ ] API - Cover optional data policies
   Proxy: true
-- [ ] Libraries - Verify project-local DSL and SNEX library reuse
-  Proxy: true
+- [ ] Libraries.verify - Verify integrated library correctness
+- [ ] Libraries.examples - Publish library examples and verify live use
+  Requires: #Libraries.verify
+  Interview: pending

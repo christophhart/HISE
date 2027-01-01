@@ -131,10 +131,26 @@ struct BackendSnexObjectFactory : public SnexCallableObjectBase::Factory
 			auto jp = dynamic_cast<JavascriptProcessor*>(cd.owner);
 			setExternalDataHolder(jp);
 			jp->addSnexSession(this);
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			libraryWatches = jp->getLibraryWatches();
+#endif
 
 			auto& provider = static_cast<BackendCodeProvider&>(getCodeProvider());
 			jp->addFileWatcher(provider.file->getFile());
 		}
+
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		std::weak_ptr<JavascriptProcessor::LibraryWatches> libraryWatches;
+
+		snex::jit::SourceLibraries::Provider::Ptr getSourceLibraries() override
+		{
+			// Sessions can outlive a project switch. Resolve the host root for each analysis.
+			const auto root = getMainController()->getCurrentFileHandler().getRootFolder();
+			if (root == File()) return nullptr;
+			auto watches = libraryWatches.lock();
+			return new snex::jit::SourceLibraries::Provider(root, watches ? watches->dependencyCallback() : nullptr);
+		}
+#endif
 
 		void onUriBreakpointEvent(const UriBreakpoint& knownBreakpoint, const UriError& breakpointEvent)
 		{

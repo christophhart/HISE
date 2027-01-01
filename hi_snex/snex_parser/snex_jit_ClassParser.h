@@ -48,6 +48,12 @@ public:
 	TemplateParameter::List templateArguments;
 	NamespacedIdentifier enclosingTemplate;
 
+	// Only the root parser receives a linker-provided prefix. A later declaration with
+	// the same name is still user source, not a continuation of that prefix.
+	StringArray linkedNamespaces;
+	int numLinked = 0, linkedNamespaceEnd = 0;
+	bool inLinkedNamespace = false;
+
 	void registerTemplateArguments(TemplateParameter::List& templateList, const NamespacedIdentifier& scopeId);
 
 	StatementPtr addConstructorToComplexTypeDef(StatementPtr def, const Array<NamespacedIdentifier>& ids, bool matchSemicolon) override;

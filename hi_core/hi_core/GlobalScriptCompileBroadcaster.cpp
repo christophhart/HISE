@@ -42,6 +42,9 @@ GlobalScriptCompileBroadcaster::GlobalScriptCompileBroadcaster() :
 
 GlobalScriptCompileBroadcaster::~GlobalScriptCompileBroadcaster()
 {
+#if USE_BACKEND
+	libraryValidation.reset();
+#endif
 	dummyLibraryLoader = nullptr;
 	globalEditBroadcaster = nullptr;
     
@@ -219,6 +222,32 @@ void GlobalScriptCompileBroadcaster::setWebViewRoot(File newRoot)
 {
 	webViewRoot = newRoot;
 }
+
+#if USE_BACKEND
+void GlobalScriptCompileBroadcaster::enqueueLibraryValidation(std::function<void()> job)
+{
+	// Serialize F5 requests without a script compilation ticket (which suspends audio).
+	if (!libraryValidation) libraryValidation = std::make_unique<juce::ThreadPool>(1);
+	libraryValidation->addJob(std::move(job));
+}
+
+void GlobalScriptCompileBroadcaster::checkLibraryFiles()
+{
+	const auto root = dynamic_cast<MainController*>(this)->getCurrentFileHandler().getRootFolder();
+	if (root == File()) return;
+
+	const auto directory = root.getChildFile("DspNetworks/Libraries");
+	bool changed = false;
+	for (auto* script : includedFiles)
+	{
+		const auto file = script->getFile();
+		if (file.hasFileExtension("snex;snexlib") && file.isAChildOf(directory))
+			changed |= script->reloadIfChanged();
+	}
+
+	if (changed) libraryFilesChanged.sendMessage(sendNotificationAsync, root);
+}
+#endif
 
 void GlobalScriptCompileBroadcaster::saveAllExternalFiles()
 {

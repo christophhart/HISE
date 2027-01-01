@@ -236,32 +236,53 @@ struct Operations::ComplexTypeDefinition : public Expression,
 
 		t.setProperty("Ids", names, nullptr);
 
-		t.setProperty("NumBytes", (int)type.getRequiredByteSize(), nullptr);
+		const auto size = type.getRequiredByteSize();
+		// The interpreter also requires SIMD alignment for objects of at least 16 bytes.
+		const auto alignment = jmax(type.getRequiredAlignment(), size >= 16 ? size_t(16) : size_t(1));
+		if (size > (size_t)std::numeric_limits<int>::max() - 7 || alignment > (size_t)std::numeric_limits<int>::max()
+		    || (alignment & (alignment - 1)) != 0)
+			throw String("Invalid storage layout for ") + names;
+
+		t.setProperty("NumBytes", (int)size, nullptr);
+		t.setProperty("Alignment", (int)alignment, nullptr);
 
 		if (initValues != nullptr)
 		{
-			auto numBytes = type.getRequiredByteSizeNonZero();
-
-			if (numBytes % 8 != 0)
-				numBytes += 8 - (numBytes % 8);
-
-			MemoryBlock mb(numBytes);
-
-			memset(mb.getData(), 0, numBytes);
+			// Keep the padded encoding for stack copies, but initialise at the target alignment.
+			const auto numBytes = (jmax(size, size_t(1)) + 7) & ~size_t(7);
+			MemoryBlock mb(numBytes + alignment - 1, true);
+			auto address = reinterpret_cast<uintptr_t>(mb.getData());
+			auto* data = reinterpret_cast<void*>((address + alignment - 1) & ~(alignment - 1));
 
 			ComplexType::InitData d;
 			d.callConstructor = false;
-			d.dataPointer = mb.getData();
+			d.dataPointer = data;
 			d.initValues = initValues;
 
 			auto initResult = type.getComplexType()->initialise(d);
-			ignoreUnused(initResult);
+			if (data != mb.getData())
+				std::memmove(mb.getData(), data, numBytes);
+			mb.setSize(numBytes);
 
-			auto x = mb.toBase64Encoding();
+			// Audit typed values before the textual adapter drops pointer fields or encodes
+			// expression indices as pointers. A deferred constructor can leave an incomplete image.
+			const bool uncertain = initResult.failed() || initValues->forEach([](InitialiserList::ChildBase* child)
+			{
+				if (auto* e = dynamic_cast<InitialiserList::ExpressionChild*>(child))
+					if (!e->expression->isConstExpr())
+						return true;
 
+				VariableStorage value;
+				if (!child->getValue(value))
+					return true;
+				if (value.getType() == Types::ID::Pointer)
+					return value.getDataPointer() != nullptr;
+				return !Types::Helpers::isNumeric(value.getType());
+			});
 
+			t.setProperty("InitShareable", !uncertain, nullptr);
 			t.setProperty("InitValues", initValues->toString(), nullptr);
-			t.setProperty("InitValuesB64", x, nullptr);
+			t.setProperty("InitValuesB64", mb.toBase64Encoding(), nullptr);
 		}
 			
 

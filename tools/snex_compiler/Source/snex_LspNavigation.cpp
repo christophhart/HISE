@@ -54,9 +54,28 @@ LspDocument::Json LspDocument::references(int index, bool includeDeclaration)
 
 LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& session, bool definition, bool markdown)
 {
+	if (definition)
+	{
+		session.definitionPath.clear();
+		session.definitionOwner.clear();
+	}
+	else
+	{
+		auto help = analyse()->testHelpAt(index);
+		if (help.second.isNotEmpty())
+			return { { "contents", { { "kind", "plaintext" }, { "value", help.second.toStdString() } } },
+			         { "range", lspRange(help.first) } };
+	}
+	bool imported = false;
 	for (const auto& model : analyse()->graphs)
 	{
 		if (!model.block.contains(index)) continue;
+		// Imported aliases can also have a local symbol or cable. Prefer the shared exact token.
+		imported = std::any_of(model.libraryUses.begin(), model.libraryUses.end(), [this, index](const auto& use)
+		{
+			return use.range.contains(index) && use.target && !isCurrentFile(use.target->location);
+		});
+		if (imported) break;
 		if (definition)
 		{
 			if (const auto* s = model.symbolAt(index))
@@ -105,22 +124,32 @@ LspDocument::Json LspDocument::navigate(int line, int index, CompletionSession& 
 	const auto input = context.previousExpression + context.input;
 	juce::StringArray descriptions;
 	Json targets = Json::array();
-	bool foundSource = false;
+	int bestRank = 0;
 	for (auto token : candidates)
 	{
 		// Completion uses case-insensitive substring matching and may include a parameter list.
 		const auto insertion = token->getCodeToInsert(input);
-		if (insertion.upToFirstOccurrenceOf("(", false, false).upToFirstOccurrenceOf("<", false, false)
+		if (!session.graphCompletion.active() && token->tokenContent != context.input &&
+			insertion.upToFirstOccurrenceOf("(", false, false).upToFirstOccurrenceOf("<", false, false)
 			!= context.input) continue;
-		const bool local = token->location.charIndex >= 0;
-		if (!local && foundSource) continue;
-		if (local && !foundSource)
+		// Keep overloads at the best rank: imported binding, source declaration, builtin.
+		const int rank = imported && !isCurrentFile(token->location) ? 2 : (token->location.charIndex >= 0 ? 1 : 0);
+		if (rank < bestRank) continue;
+		if (rank > bestRank)
 		{
 			descriptions.clear();
-			foundSource = true;
+			targets.clear();
+			bestRank = rank;
 		}
 		if (definition)
 		{
+			if (token->location.uri.isNotEmpty() && (token->location.uri != source.baseLocation.uri ||
+			    (session.graphCompletion.active() && report->source.libraryOwner.isNotEmpty())))
+			{
+				auto target = libraryLocation(token->location, &session, token->declarationContext);
+				if (!target.is_null()) targets.push_back(std::move(target));
+				continue;
+			}
 			const auto range = declarationName(*this, token->location, context.input);
 			if (range.isEmpty()) continue;
 			if (range.contains(index)) return Json{ { "uri", uri }, { "range", lspRange(range) } };

@@ -37,13 +37,25 @@ For SNEX performance work, agents may run the following from the repository root
 python3 tools/snex_compiler/buildandtest.py --benchmark networks
 python3 tools/snex_compiler/buildandtest.py --benchmark depth
 python3 tools/snex_compiler/buildandtest.py --benchmark baseline
+python3 tools/snex_compiler/buildandtest.py --benchmark instances
 ```
 
 Each invocation incrementally builds the existing Release compiler target and runs one suite
 using the explicit executable path (`Release` instead of `Debug` in the paths above). Run suites
-serially. The script skips Zed deployment and prints the temporary report directory. Add `--dry-run`
+serially. The script skips Zed deployment. Compilation suites print a temporary report directory;
+`instances` prints results to stdout and removes its temporary fixture. Add `--dry-run`
 to inspect both commands without building or benchmarking. See [measurements](compile_baseline.md).
 `--benchmark` cannot be combined with `--test` or `--build-only`. Debug remains the default.
+
+`instances` exports InstanceEcho once, removes the source and checks two simultaneous runtimes against
+independent delay histories in both destruction orders for explicit siblings and automatic hits.
+It runs six fresh processes per mode in all six orderings of independent loads (reuse disabled), explicit
+instantiation and automatic reuse. Each process holds 16 live objects and checks code and root identity.
+The report includes load and destruction times (ms), RSS, peak and MIR code storage (bytes), block and
+frame processing (ns per stereo frame) and parameter calls (ns). See the [M0 baseline](../../guidelines/projects/snex-mir-instance-pointers/M0-performance.md)
+and [M5 Windows replay](../../guidelines/projects/snex-mir-instance-pointers/M5-verification.md).
+The [M6 results](../../guidelines/projects/snex-mir-instance-pointers/M6-verification.md) distinguish
+fully validated automatic hits from explicit construction without parsing an artifact.
 
 ## Optional HISE project context
 
@@ -102,6 +114,11 @@ snex_compiler project --filter:'Networks/F*' --dependencies --status
 snex_compiler project --filter:'ThirdParty/*' --public-interface --agent
 ```
 
+`snex_compiler project --verbose --agent` also reports `project.sourceLibraries` (valid public IDs)
+and `project.sourceLibraryIssues` (discovery errors) for the selected project's `DspNetworks/Libraries`.
+This lists source files by library ID without parsing bodies, publishing nodes or checking imports.
+Private siblings are not public IDs. Node filters do not restrict this project-wide summary.
+
 Filters do not remove edges to unselected nodes. The only inspection write is the discovery cache,
 `DspNetworks/Tests/.snex-cache.json`. Project commands refresh changed records on success. Use
 `--clear-cache` to discard the cached metadata and discover again without forcing compilation.
@@ -150,6 +167,11 @@ from project source. No initial manual publication is necessary. A failed rebuil
 the previous artifact stays on disk but is not used as a fallback. Resolve conflicting inherited settings
 on a shared dependency by declaring them in that dependency's BuildConfig. ThirdParty is read-only.
 
+For SNEX dependencies with includes, both `project --status` and dependency builds compare the linked
+source against the published SNOB hash. Changing a private implementation or selecting a different
+release can invalidate a dependency without touching its consumer. Missing required includes must be
+resolved before rebuilding. Published binaries with no project source remain usable without library files.
+
 ### Using a project node
 
 With project context active, `project::Filter<NV>` selects the wrapped `Filter.snob` from the top level
@@ -169,6 +191,46 @@ void process(ProcessData<2>& data) { filter.process(data); }
 
 The host supplies opaque instances. The standalone compiler does not load project DLLs. A parent SNOB
 contains direct logical dependency IDs, not the child artifacts. Keep those artifacts available when loading it.
+
+## Validate and test a standalone library
+
+```sh
+snex_compiler test-library --input:tools/snex_compiler/fixtures/LibraryTests.snexlib
+```
+
+The [example](fixtures/LibraryTests.snexlib) reports `Library tests passed: 3/3; assertions: 4/4`.
+No consumer, audio export or JavaScript metadata is needed. With no runs, validation alone succeeds.
+A compile error or failed assertion returns a nonzero exit code. Use `-DNAME=1` for conditional compilation.
+
+Write `run name();` in `#lib` to invoke a root `void name()` function, including production functions.
+`#test` / `#endtest` conditionally includes code without adding a scope. Calls share state and execute
+in declaration order alongside cable runs. Imported tests are excluded. The old cable statement keyword
+`test` has been replaced by `run` in both `#lib` and `#graph`. See
+[standalone library tests](../../guidelines/snex/graph-dsl.md#standalone-library-tests).
+
+## Test scalar cable chains
+
+Run the [included example](fixtures/Cables.snex) from the repository root:
+
+```sh
+snex_compiler test-cables --input:tools/snex_compiler/fixtures/Cables.snex
+```
+
+You can also pass your own `.snexlib` file. No audio export or JavaScript metadata is needed:
+
+```cpp
+#graph <Cables>
+const sweep normal {0.0, 0.5, 1.0};
+using Inverter = { 1.0 - input };
+/** Check both the linear and decibel values. */
+run normal => Inverter => {1.0, 0.5, 0.0}? => { $gain -> $db } => {0.0, -6.02, -100.0} ~0.01?;
+run normal => Inverter => ?;
+#endgraph
+```
+
+The JIT compiles one network per active cable `run` statement. Bare `?` prints the observed sweep, without increasing the
+assertion count. Failures report the measurement location and return a nonzero exit code, as does a file
+with no active cable runs. This command ignores handwritten suites. Use `-DNAME=1` for conditional tests. See [cable tests](../../guidelines/snex/graph-dsl.md#cable-tests-and-observations).
 
 ## Convert between graph DSL and network XML
 
@@ -280,6 +342,26 @@ This checks the XML against structural expectations from `StaticNodeWrappers.cpp
 DSL through `convert` again and compares parsed network trees, not source text or audio. Templates expand
 away before serialization. `Imports.snex` is checked only in the forward direction because XML does not
 carry embedded SNEX declarations. The clone draft is not yet a supported fixture.
+
+Run `convert` in a HISE project to expand [DSL library imports](../../guidelines/snex/graph-dsl.md#source-libraries)
+from `DspNetworks/Libraries/` into network XML. For example, `snex_compiler convert --input:Main.snex --stdout`
+uses the project at the current working directory. A `--cwd` project also works. The XML contains fresh node
+placements, not the import statements, reusable templates or implementation source for wrapped nodes.
+
+For [wrapped library nodes](../../guidelines/snex/graph-dsl.md#wrapped-snex-nodes-in-source-libraries),
+use `#include <nlib>` and `nlib::N1<NV>` in handwritten source. The project-aware CLI resolves the public
+interface before compilation. Use a DSL compatibility entry for exact pins or renamed types, not a
+versioned angle include. `expand` on handwritten source writes the linked implementation as well.
+For example, an error in a private `Value.snex` included inside an exported namespace should point to
+`Value.snex`, not the consumer line where the compiler inserted the namespace. Use the file and line;
+columns can shift when linking rewrites type names.
+See [library lookup tests](test_project_context.py) and [voice processing tests](test_project_nodes.py).
+
+For [native namespace exports](../../guidelines/snex/graph-dsl.md#native-snex-namespace-exports),
+run the raw example with `snex_compiler run --input:Test.snex --function:test --backend:jit`
+from the project root (expected output: `3`). Add `--dump-cpp` to inspect the linked namespaces
+before `struct RawProgram`. The include by itself does not require `#pragma snexclusive`.
+The [native parity fixture](fixtures/native_parity/README.md) compares included types to builtins.
 
 Use `convert` to inspect the network XML or explicitly convert XML back to structural DSL. Normal graph
 compilation returns a network tree and source mappings, not executable SNEX. For active graphs, `expand`
@@ -503,6 +585,12 @@ The playground also loads two independent DriveVolume instances from the same ge
 and interleaves their frames with different gain settings. The CLI tests above cover source-free reload.
 
 ### Handwritten DriveVolume deployment check
+
+From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_instance_echo_deployment`
+for the [InstanceEcho](graph_tests/handwritten/InstanceEcho.snex) stateful stereo fixture. The test generates a
+48 kHz input, supplies two wet levels from a slider pack and automates feedback at samples 656 and 1280.
+It checks the O3 JIT against an independent delay recurrence and compares source-free SNOB renders at
+block sizes 1, 64 and 128. This checks sequential deployment, not concurrent program sharing.
 
 From `tools/snex_compiler`, run `python3 -B -m unittest test_cli_additions.CliAdditions.test_drive_volume_deployment`.
 The test uses the [handwritten chain](graph_tests/handwritten/DriveVolume.snex), not generated SNEX.
@@ -804,6 +892,19 @@ strict error without discarding the recoverable symbol tree.
 Validation stops before function compilation and root constructors. It uses two channels and the stock CLI
 callable signatures. Fixture scripts are not executed, so names supplied only by JavaScript (such as `Probe`
 in `Timeline.snex`) may be unresolved.
+
+When the client's `initialize.rootUri` points to a local folder containing `project_info.xml`, files under
+that root can complete public project library names in DSL `import` and SNEX `#include <...>` positions.
+For example, request completion after `import analog:` for exact pins. Angle includes use the latest release.
+The server does not search parent folders or assign the project to untitled or out-of-root documents.
+Hover and definition use the selected release for graph exports, wrapped types and native members. See
+[the two-release example](../../guidelines/snex/graph-dsl.md#try-library-navigation-in-hise).
+Open an ambiguous private file via definition to carry the owning release. Direct opens do not guess.
+Only the document being queried overlays saved library sources. `textDocument/didSave` and
+`workspace/didChangeWatchedFiles` refresh saved project libraries. Without a notification the next editor
+query or pending diagnostics check picks up changes. This includes transitive edits to the same release;
+no language-server notification executes library tests. The standalone strict syntax pass is
+skipped for author and linked documents that require project resolution; use the compiler for validation.
 
 Request completion explicitly or type `.` or `::`. Completion uses the recoverable parser even after strict
 validation fails. Clients supporting snippets can tab through function arguments and template parameters.

@@ -39,6 +39,74 @@ using namespace hise;
 namespace analyse
 {
 
+/** Passive cable target. The test harness owns the setter sequence and reads reports synchronously.
+    Only the latest scalar crosses from the processing thread to the live display. */
+struct cable_probe : public mothernode, public control::pimpl::no_processing
+{
+	SN_GET_SELF_AS_OBJECT(cable_probe);
+	SN_NODE_ID("cable_probe");
+	SN_DESCRIPTION("Displays the latest unscaled cable value without modifying the signal.");
+
+	cable_probe() : control::pimpl::no_processing(getStaticId())
+	{
+		cppgen::CustomNodeProperties::addUnscaledParameter(getStaticId(), "Value");
+	}
+
+	static constexpr bool isProcessingHiseEvent() { return false; }
+
+	struct Report
+	{
+		double value = 0.0;
+		double tolerance = 0.001;
+		int testIndex = -1;
+		double expected = 0.0;
+		uint64 sequence = 0;
+	};
+
+	DEFINE_PARAMETERS
+	{
+		auto& probe = *static_cast<cable_probe*>(obj);
+		if constexpr (P == 0)
+		{
+			probe.latest.store(value, std::memory_order_relaxed);
+			probe.tolerance.store(probe.pending.tolerance, std::memory_order_relaxed);
+			probe.testIndex.store(probe.pending.testIndex, std::memory_order_relaxed);
+			probe.expected.store(probe.pending.expected, std::memory_order_relaxed);
+			probe.sequence.fetch_add(1, std::memory_order_relaxed);
+		}
+		if constexpr (P == 1) probe.pending.tolerance = value;
+		if constexpr (P == 2) probe.pending.testIndex = (int)value;
+		if constexpr (P == 3) probe.pending.expected = value;
+	}
+	SN_PARAMETER_MEMBER_FUNCTION;
+
+	void createParameters(ParameterDataList& parameters)
+	{
+		parameter::data p("Value");
+		registerCallback<0>(p);
+		parameters.add(std::move(p));
+	}
+
+	/** Read only from the synchronous injection thread, never concurrently with setters. */
+	Report getLastReport() const
+	{
+		return { getLatestValue(), tolerance.load(), testIndex.load(), expected.load(), sequence.load() };
+	}
+
+	/** Lock-free display read, independent of the test harness. */
+	double getLatestValue() const { return latest.load(std::memory_order_relaxed); }
+
+private:
+	static_assert(std::atomic<double>::is_always_lock_free);
+	std::atomic<double> latest { 0.0 };
+	static_assert(std::atomic<int>::is_always_lock_free && std::atomic<uint64>::is_always_lock_free);
+	Report pending;
+	std::atomic<double> tolerance { 0.001 }, expected { 0.0 };
+	std::atomic<int> testIndex { -1 };
+	std::atomic<uint64> sequence { 0 };
+	JUCE_DECLARE_WEAK_REFERENCEABLE(cable_probe);
+};
+
 struct Helpers
 {
 	struct AnalyserDataProvider: public data::display_buffer_base<true>

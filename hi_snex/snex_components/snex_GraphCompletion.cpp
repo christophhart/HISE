@@ -23,9 +23,28 @@ mcl::CompletionContext GraphCompletion::parse(const String& code, const String& 
 	context.replacementRange = cursor.word - start;
 	input = line.substring(context.replacementRange.getStart(), exact ? context.replacementRange.getEnd() : index - start);
 	context.input = input;
-	context.triggerCompletion = (index > start && String(".[:$>@<").containsChar(line[index - start - 1])) ||
+	context.triggerCompletion = (cursor.angleInclude && input.isEmpty()) ||
+	                            (index > start && String(".[:$>@<").containsChar(line[index - start - 1])) ||
 	                            (cursor.kind == Graph::Cursor::ConstantType && input.isEmpty());
 	return context;
+}
+
+static String releaseHelp(const jit::SourceLibraries& libraries, const jit::SourceLibraries::Target& target,
+                          const jit::SourceLibraries::Document& document)
+{
+	String help = target.id;
+	if (target.version.isNotEmpty()) help << ":" << target.version;
+	const auto* text = libraries.read(target);
+	if (!text) return help;
+
+	// Look at the selected entry block, not a private block that happens to come first.
+	auto entry = document.blocks.find(target.id);
+	if (entry == document.blocks.end()) return help;
+	auto before = text->substring(0, entry->second.origin.charIndex).trimEnd();
+	const int start = before.lastIndexOf("/**");
+	if (start < 0 || !before.endsWith("*/") || before.indexOf(start, "*/") != before.length() - 2) return help;
+	auto doc = hise::JavadocParser::parse(before.substring(start), [](int) { return hise::UriLocation(); });
+	return help << "\n\n" << doc.data[hise::javadoc::Keys::description].toString();
 }
 
 mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Report* report) const
@@ -56,12 +75,15 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 	if (report != nullptr && compatible(report->source.code))
 		for (const auto& candidate : report->graphs)
 			if (candidate.block.contains(cursor.word.getStart())) model = &candidate;
-	auto add = [&](const juce::String& name, Kind kind, const juce::String& description = {})
+	auto add = [&](const juce::String& name, Kind kind, const juce::String& description = {},
+	               const hise::UriLocation& location = {}, const String& owner = {})
 	{
 		if (exact ? name != input : !name.startsWithIgnoreCase(input)) return;
 		auto token = new Token(name);
 		token->kind = kind;
 		token->markdownDescription = description;
+		token->location = location;
+		token->declarationContext = owner;
 		matches.add(token);
 	};
 	auto keyword = [&](const juce::String& name)
@@ -92,9 +114,74 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		}
 		return matches;
 	}
-	if (cursor.importing)
+	if (cursor.importing || cursor.angleInclude)
 	{
-		if (model) for (const auto& name : model->availableImports) add(name, Kind::Class);
+		const bool pin = cursor.pin;
+		const auto builtins = Types::SnexObjectDatabase::getAvailableLibraryList();
+		if (cursor.angleInclude)
+		{
+			for (const auto& name : builtins) add(name.toString(), Kind::Class);
+		}
+		else if (model && !pin)
+		{
+			for (const auto& name : model->availableImports) add(name, Kind::Class);
+		}
+
+		if (!report || !report->source.sourceLibraries) return matches;
+		auto libraries = report->source.sourceLibraries->getOrCreate();
+		if (!libraries) return matches;
+		const auto root = libraries->libraryRoot(report->source.baseLocation.uri);
+		const auto family = cursor.owner.isEmpty() ? root.id : cursor.owner;
+		if (pin && cursor.owner.isEmpty() && (!cursor.library || root.version.isEmpty())) return matches;
+		const auto from = root.family.isNotEmpty() ? root.path : String();
+		auto names = pin ? libraries->getVersions(from, family) : libraries->getImportIds(from);
+		if (cursor.library && !pin)
+		{
+			auto document = libraries->readBlocks(root);
+			if (model)
+			{
+				for (const auto& node : model->libraryScope.wrappedImports)
+				{
+					names.removeString(node.first);
+					add(node.first, Kind::Class, node.first, node.second, report->source.libraryOwner);
+				}
+			}
+			for (const auto& entry : document.blocks)
+			{
+				names.removeString(entry.first);
+				if (entry.first == (cursor.blockId.isEmpty() ? root.id : cursor.blockId)) continue;
+				auto target = root;
+				target.id = entry.first;
+				auto location = entry.second.origin;
+				location.uri = report->source.baseLocation.uri;
+				location.charIndex = entry.second.blockDeclaration.getStart();
+				add(entry.first, Kind::Namespace, releaseHelp(*libraries, target, document), location);
+			}
+		}
+		String selected;
+		if (exact && cursor.importing && !pin)
+		{
+			auto suffix = source.substring(cursor.word.getEnd()).trimStart();
+			if (suffix.startsWithChar(':') && !suffix.startsWith("::"))
+				selected = suffix.substring(1).initialSectionContainingOnly("0123456789.");
+		}
+		for (const auto& name : names)
+		{
+			if (exact ? name != input : !name.startsWithIgnoreCase(input)) continue;
+			if (cursor.angleInclude && builtins.contains(Identifier(name))) continue;
+			if (!pin && model && model->availableImports.contains(name)) continue;
+			jit::SourceLibraries::Dependencies deps;
+			auto target = libraries->select(deps, from, pin ? family : name, pin ? name : selected);
+			if (target.error.isNotEmpty()) continue;
+			auto document = libraries->readBlocks(target);
+			hise::UriLocation location;
+			if (auto it = document.blocks.find(target.id); it != document.blocks.end())
+			{
+				location.uri = libraries->resolvePath(target.path);
+				location.charIndex = it->second.blockDeclaration.getStart();
+			}
+			add(name, Kind::Class, releaseHelp(*libraries, target, document), location);
+		}
 		return matches;
 	}
 	if (cursor.statementStart && cursor.parameters)
@@ -105,7 +192,10 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 	if (cursor.statementStart)
 	{
 		if (cursor.braceDepth == 0)
-			for (auto name : { "using", "define", "template", "import", "export", "const" }) keyword(name);
+		{
+			for (auto name : { "using", "template", "import", "export", "const" }) keyword(name);
+			if (!cursor.library) keyword("define");
+		}
 		else if (cursor.braceDepth == 1)
 			for (auto name : { "Graph", "Parameters", "Connections", "ExternalData" }) keyword(name);
 	}
@@ -116,12 +206,15 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		for (const auto& symbol : model->symbols)
 		{
 			if (symbol.declaration.contains(at)) continue;
+			auto location = report->source.baseLocation;
+			location.charIndex = symbol.declaration.getStart();
+			location.line = location.col = -1;
 			if (symbol.kind == "formal" && symbol.formalScope.contains(at) && symbol.declaration.getEnd() <= at)
-				add(symbol.name, Kind::TypeParameter);
+				add(symbol.name, Kind::TypeParameter, symbol.description, location);
 			else if (symbol.kind == "prototype" && cursor.kind == Cursor::Expression)
-				add(symbol.name, Kind::TypeDefinition, symbol.description);
+				add(symbol.name, Kind::TypeDefinition, symbol.description, location);
 			else if ((symbol.kind == "constant" || symbol.kind == "range") && symbol.declaration.getEnd() <= at)
-				add(symbol.name, Kind::Constant, symbol.description);
+				add(symbol.name, Kind::Constant, symbol.description, location);
 		}
 	}
 	if (!catalogue)
@@ -129,6 +222,113 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 		auto records = std::make_unique<Catalogue>();
 		if (Catalogue::createBuiltin(*records).failed()) return matches;
 		catalogue = std::move(records);
+	}
+	if (!cursor.parameters && report && report->source.sourceLibraries &&
+	    (cursor.kind == Cursor::Expression || cursor.kind == Cursor::Factory ||
+	     (cursor.kind == Cursor::Value && input.isNotEmpty())))
+	{
+		if (auto libraries = report->source.sourceLibraries->getOrCreate())
+		{
+			using Symbol = Graph::LibrarySymbol;
+			Graph::Input block;
+			block.completion = true;
+			block.origin = report->source.baseLocation;
+			block.origin.charIndex = cursor.blockStart;
+			block.graphId = cursor.blockId;
+			block.available = &report->embeddedNodes;
+			auto parts = cursor.qualifiers;
+			const bool recover = !model || cursor.importPath ||
+			                     (model->libraryScope.visible.empty() && source.contains("import"));
+			if (cursor.importPath && !parts.isEmpty())
+			{
+				// An unfinished selective import has no local name yet. Bind only its root.
+				block.source = "import " + parts[0];
+				if (cursor.version.isNotEmpty()) block.source << ":" << cursor.version;
+				block.source << " as completionRoot;";
+				parts.set(0, "completionRoot");
+			}
+			else if (recover)
+			{
+				const auto end = source.indexOf(cursor.word.getStart(), cursor.library ? "#endlib" : "#endgraph");
+				block.source = source.substring(cursor.blockStart, end < 0 ? source.length() : end);
+				// Keep the parser from consuming the semicolon as an unfinished qualified name.
+				if (!parts.isEmpty() && cursor.word.isEmpty())
+					block.source = block.source.replaceSection(cursor.word.getStart() - cursor.blockStart, 0, "completion");
+			}
+			// Use the active, preprocessed bindings when available. Diagnostics may have no
+			// model at all for a half-written declaration, so recover just that block.
+			jit::SourceLibraries::Composition composition;
+			if (recover)
+				composition = cursor.library ? libraries->bindAuthor(block, *catalogue)
+				                             : libraries->bind(block, *catalogue);
+			const auto& bound = recover ? composition.consumer.scope : model->libraryScope;
+			const auto* scope = &bound.visible;
+			const auto* routes = &bound.routes;
+			const Symbol::Scope* friends = nullptr;
+			Symbol::Route prefix;
+			auto follow = [&](const String& name)
+			{
+				auto route = prefix;
+				if (route.path.isNotEmpty()) route.path << "::" << name;
+				if (auto it = routes->find(name); it != routes->end())
+				{
+					if (it->second.path.isNotEmpty())
+					{
+						if (route.path.isNotEmpty()) route.path << " -> ";
+						route.path << it->second.path;
+					}
+					if (route.comment.isEmpty()) route.comment = it->second.comment;
+				}
+				return route;
+			};
+			for (const auto& name : parts)
+			{
+				auto it = scope->find(name);
+				if (it == scope->end() || !it->second->isNamespace)
+				{
+					scope = nullptr;
+					break;
+				}
+				prefix = follow(name);
+				auto direct = bound.privateMembers.find(name);
+				friends = scope == &bound.visible && direct != bound.privateMembers.end() ? &direct->second : nullptr;
+				scope = &it->second->members;
+				routes = &it->second->routes;
+			}
+			auto offer = [&](const String& name, const Symbol::Ptr& target, Symbol::Route route)
+			{
+				if (exact ? name != input : !name.startsWithIgnoreCase(input)) return;
+				String help = route.path;
+				if (help.isNotEmpty() && !parts.isEmpty() && !cursor.importPath &&
+				    !help.startsWith(parts[0] + ":"))
+					help = parts.joinIntoString("::") + "::" + name + " -> " + help;
+				if (help.isNotEmpty() && parts.isEmpty() && !help.startsWith(name + ":") && help != name)
+					help = name + " -> " + help;
+				const auto& raw = route.comment.isEmpty() ? target->comment : route.comment;
+				if (raw.isNotEmpty())
+				{
+					auto doc = hise::JavadocParser::parse(raw + "*/");
+					if (help.isNotEmpty()) help << "\n\n";
+					help << doc.data[hise::javadoc::Keys::description].toString();
+				}
+				auto location = target->location;
+				if (auto path = libraries->resolvePath(location.uri); path.isNotEmpty()) location.uri = path;
+				add(name, target->isNamespace ? Kind::Namespace : Kind::TypeDefinition, help, location,
+				    target->implementationOwner);
+			};
+			if (scope)
+			{
+				if (friends)
+					for (const auto& entry : *friends) offer(entry.first, entry.second, follow(entry.first));
+				for (const auto& entry : *scope)
+					if (!friends || !friends->count(entry.first)) offer(entry.first, entry.second, follow(entry.first));
+				if (!parts.isEmpty()) return matches;
+				if (!model && cursor.kind == Cursor::Expression)
+					for (const auto& entry : composition.consumer.locals)
+						if (!entry.second->declaration.contains(cursor.word.getStart())) offer(entry.first, entry.second, {});
+			}
+			if (cursor.importPath || parts.size() > 1) return matches;
+		}
 	}
 	auto findNode = [&](const juce::String& name) -> const scriptnode::metadata::Node*
 	{
@@ -203,7 +403,8 @@ mcl::TokenCollection::List GraphCompletion::matches(const jit::Diagnostics::Repo
 				if (addGraphValues(*node, catalogue->getGraphArgumentName(*node))) return matches;
 		if (cursor.kind == Cursor::Expression && model)
 			for (const auto& entry : model->imports)
-				add(entry.first, Kind::Class, scriptnode::docs::markdown(entry.second));
+				if (model->availableImports.contains(entry.first) && !model->libraryScope.visible.count(entry.first))
+					add(entry.first, Kind::Class, scriptnode::docs::markdown(entry.second));
 		juce::String last;
 		for (const auto& entry : catalogue->entries())
 		{

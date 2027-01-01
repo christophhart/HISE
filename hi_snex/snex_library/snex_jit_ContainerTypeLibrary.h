@@ -38,7 +38,7 @@ namespace jit
 {
 struct ContainerNodeBuilder : public TemplateClassBuilder
 {
-	ContainerNodeBuilder(Compiler& c, int numChannels);
+	ContainerNodeBuilder(Compiler& c, int numChannels, bool offline = false);
 
 private:
 	static FunctionData constructorFunction(StructType* st);

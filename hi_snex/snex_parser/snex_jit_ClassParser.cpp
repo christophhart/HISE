@@ -132,14 +132,25 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 	else
 		templateArguments = {};
 
-	if (compiler->checkRawCpp && currentType == JitTokens::namespace_)
-		location.throwError(BaseCompiler::cppError("Namespace definitions require namespace scope"));
+	const bool linked = !inLinkedNamespace && numLinked < linkedNamespaces.size();
 
-	if (matchIf(JitTokens::namespace_))
+	if (linked && currentType != JitTokens::namespace_)
+		location.throwError("Expected linked namespace " + linkedNamespaces[numLinked]);
+
+	if (currentType == JitTokens::namespace_)
 	{
-		CommentAttacher ca(*this);
+		if (compiler->checkRawCpp && !linked && !inLinkedNamespace)
+			location.throwError(BaseCompiler::cppError("Namespace definitions require namespace scope"));
 
-		NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, parseIdentifier());
+		skip();
+		CommentAttacher ca(*this);
+		const auto name = parseIdentifier();
+
+		if (linked && name.toString() != linkedNamespaces[numLinked++])
+			location.throwError("Unexpected linked namespace " + name.toString());
+
+		ScopedValueSetter<bool> nativeScope(inLinkedNamespace, linked || inLinkedNamespace);
+		NamespaceHandler::ScopedNamespaceSetter sns(compiler->namespaceHandler, name);
 
 		auto startPos = location.getXYPosition();
 
@@ -151,11 +162,20 @@ BlockParser::StatementPtr ClassParser::parseStatement(bool mustHaveSemicolon)
 		{
 			CommentAttacher ca(*this);
 			auto p = parseStatement(true);
+
+			// Namespace storage would be shared by every C++ adapter instance. Keep
+			// mutable state in an owned struct, not in the hoisted library prefix.
+			if (inLinkedNamespace && (dynamic_cast<Operations::Assignment*>(p.get()) != nullptr ||
+			                          dynamic_cast<Operations::ComplexTypeDefinition*>(p.get()) != nullptr))
+				location.throwError("Put library namespace state in a struct, not at namespace scope");
+
 			sb->addStatement(ca.withComment(p));
 		}
 
 		auto endPos = location.getXYPosition();
 		sb->setCloseLocation((int)(location.location - location.program));
+		if (linked)
+			linkedNamespaceEnd = (int)CharacterFunctions::lengthUpTo(location.program, p);
 		match(JitTokens::closeBrace);
 		compiler->namespaceHandler.setNamespacePosition(compiler->namespaceHandler.getCurrentNamespaceIdentifier(), startPos, endPos, ca.getInfo());
 

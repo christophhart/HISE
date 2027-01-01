@@ -34,16 +34,125 @@ live node is a `SnexSession` or that it has a corresponding artifact.
    replacing live state, wake paused execution and use the host's suspension path. Do not retain function
    pointers into a replaced collection. A diagnostics snapshot is not the executing debugger's state.
 
+### Calling a generated entry point
+
+Typed MIR functions receive a hidden `_instance_` before any member `_this_` and source arguments.
+The pointer addresses the aligned root block owned by this instance, even for an empty layout.
+Generated callers forward it unchanged, including when a base adjustment changes `_this_`. Return blocks
+are result operands, not source arguments. Native imports, untyped MIR and the interpreter retain their
+existing conventions. Neither SNOB v10 metadata nor the public argument list includes the token.
+
+Keep the code and receiver together. JIT `FunctionData` binds the token as `object`. Both overloads of
+[Runtime::findFunction](../../hi_snex/snex_snob/SnobRuntime.h) return a borrowed `BoundFunction`:
+
+```cpp
+if (auto entry = runtime.findFunction("test", "int(int)"))
+{
+	const int result = entry.call<int>(12);
+	// Use result while the runtime is live.
+}
+```
+
+The caller must match the public signature. A successful reload or runtime destruction invalidates
+previous bindings. Do not retain the code address alone, including for parameter and cable delivery.
+
+A scalar local or by-value parameter passed by reference must retain its identity across calls, loop
+iterations and skipped branches. MIR takes the address of the variable, not a fresh copy at the call
+site. After an `int&` call the caller sign-extends the low 32 bits for subsequent register operations.
+See the [loop regression](../../tools/snex_playground/test_files/regression/reference_loop_accumulator.h)
+and [native-reference cases](../../tools/snex_playground/system_tests/functions/Tests.cpp).
+
+### Source semantics before lowering
+
+Resolve dependent local types against the enclosing specialization before selecting constructors.
+For example, `index::wrapped<N, false> cursor(position)` must use the current member value, not a
+zero-initialized cursor. The [wrapped cursor regression](../../tools/snex_playground/test_files/regression/wrapped_member_cursor.h)
+checks the same source semantics on the interpreter and MIR.
+
+An assignment to a dependent span element such as `stack.data[i] = frame` copies the frame values,
+not its address. Initializing a reference still binds it. Generated inline locals (for example the
+limit used by `index::clamped`) keep their lexical scope and do not require a root instance. See
+`test_local_library_reductions` in the [CLI tests](../../tools/snex_compiler/test_project_context.py).
+
+Binary operation optimization may fold `x = x + y` into `x += y` only when the left operand is the
+variable itself. A [nested product](../../tools/snex_playground/test_files/regression/nested_self_assignment.h)
+such as `x = x * 2 + y` must retain the multiplication.
+
+### Explicit MIR instances
+
+Copying `jit::JitObject` keeps the same state. To construct independent state from an eligible typed
+MIR object, use [instantiate](../../hi_snex/snex_core/snex_jit_JitCompiledFunctionClass.h) off the audio
+thread. Check the result before binding callbacks:
+
+```cpp
+jit::JitObject second;
+if (auto result = first.instantiate(second); result.failed())
+	return result;
+```
+
+[CompiledProgram](../../hi_snex/snex_mir/snex_MirObject.cpp) owns the linked code, unbound functions,
+layout, initial bytes and ordered placement schedule. A fresh collection restores the initial bytes,
+binds the new root and runs constructors. It never copies a live object or its parameter targets.
+Failure unwinds only completed steps of the new collection and leaves the destination unchanged.
+Each collection retains the program through teardown, so either can outlive the compiler or its peer.
+Connect external resources separately for each placement. This API is distinct from sequential
+`InitialState` replay and does not create an interpreter.
+
+For an already loaded SNOB, `first.instantiate(second)` on `snob::Runtime` constructs the same
+specialization and rebuilds the destination's bound export table. This is not a request to load new
+artifact bytes or change runtime definitions. `getProgramMemory()` reports the program's used and
+reserved MIR code bytes and the root image size, not native object heaps or total resident memory.
+
+Eligibility is fixed at publication. Raw or multi-module MIR, uncertain initial bytes, non-null pointer
+immediates, unclassified imports, project providers and host-bound placement factories stay exclusive.
+Native builtins and receiver-free typed native entries can qualify. The linker checks imports that
+actually survived lowering: registering a debug callback is not a dependency if stripping removes both
+its import and receiver. Active host callbacks are never rebound to a different host. Per-instance
+runtime cables are different: native placement and registration recreate their bindings independently.
+
+Before clearing host callbacks, stop processing and disconnect targets. `clearRuntimeCallables()` on a
+SNOB callable invalidates wrappers and clears the live runtime before releasing callback registrations.
+`Runtime::clear()` invalidates all borrowed entries just like destruction.
+
+### Automatic reuse on SNOB load
+
+[Runtime::load](../../hi_snex/snex_snob/SnobRuntime.cpp) checks for an eligible live program by default.
+The module-local registry holds only weak references. A matching load or an explicit sibling keeps the
+program alive, not the original processor. Once all owners are gone, the next load compiles again.
+Interactive source compilation does not participate. `setProgramReuseEnabled(false)` bypasses lookup
+and publication for future loads. `didReuseProgram()` reports an automatic hit on the current state.
+
+Every load reads and checks the artifact, specializes it, verifies channel and callback requirements,
+and checks the resulting public interface against the incoming metadata. The key compares the full
+prepared payload, specialized source, referenced effective definitions, active libraries, optimizations,
+parameter enums and channel capacity. The current module fixes the target, compiler and stable native
+imports. Neither the filename nor a hash is sufficient. Providers, project dependencies, host callback
+declarations (including stripped ones), compiler dumps and sequential replay capture bypass lookup.
+Trust decisions remain with the host and must precede every load, including potential hits.
+
+Matching cold loads serialize publication for their key. A hit skips compilation, constructs new roots
+and binds its own exports. Failed validation or construction does not replace a running instance.
+Acquire, replace and destroy on a non-audio thread. Processing does not touch the registry. A runtime
+must not be reloaded or destroyed while its callbacks run; separate runtimes may process concurrently.
+
 ### Root ownership and failure cases
 
-[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp) exposes separate linked
-symbols, not one relocatable buffer. Changing `dataItems` after linking cannot redirect generated accesses.
+[RootLayout](../../hi_snex/snex_mir/snex_MirDescriptors.cpp) assigns qualified symbols checked offsets
+and target alignments before instruction selection. Each typed module gets constructor-free initial bytes
+copied to its final aligned block. Empty roots reserve distinct addresses. Padding in the serialized
+initializer is not the object's logical size. Generated accesses use `_instance_ + offset`; member offsets
+are relative to their receiver. Constructors bind internal links only after storage is in place.
+[MirFunctionCollection::getRootStorage](../../hi_snex/snex_mir/snex_MirObject.cpp), debugger inspection,
+native initialization and generated functions use the same bytes within one instance.
 [Interpreter Scope](../../hi_snex/snex_interpreter/snex_InterpreterScope.cpp) checks address, type name,
-size and alignment for each root before resolution. A bad mapping fails compilation. Borrowing is not the
-`isExternal` flag on a reference variable. The interpreter-only path still owns aligned storage.
+size and alignment for each root before resolution. Namespace blocks use the same ownership model as
+that root scope. Borrowing and constructor lookup use the fully qualified name, so `Outer::Inner::counter`
+and `counter` remain distinct. A bad mapping fails compilation. Borrowing is not the `isExternal` flag
+on a reference variable. The interpreter-only path still owns aligned storage.
 
 In `hi_snex/unit_test/snex_jit_SnexComplexTests.cpp`, `testSharedRootStorage` checks address identity and
-mutations across engines (16, then 22), rejects borrowing from an interpreter-only engine and keeps the old
+mutations across engines (16, then 22), checks nested namespace writes in both directions (10, then 14),
+rejects borrowing from an interpreter-only engine and keeps the old
 interpreter alive across compiler reset and recompilation (24, counter 13). `testZeroRootStorage` guards
 zero initialization. These are lifetime checks, not a guarantee of persistence across a new compile.
 
@@ -55,10 +164,12 @@ exception unwinding through arbitrary MIR calls. See the
 ## Creation context and export
 
 - Raw functions and root scriptnode callbacks become members of a generated native adapter. This explains
-  restrictions on namespace definitions and implicit access to non-static root members from nested types or
+  restrictions on user-authored namespace definitions and implicit access to non-static root members from nested types or
   static functions. `#pragma snexclusive` opts a raw source out of those compatibility checks, not ordinary
   language diagnostics. The [native exporter](../../hi_snex/snex_cpp_builder/snex_jit_SnexSessionExporter.cpp)
   rejects marked sources. The v10 wrapping flag does not restore the full creation context or opt-out.
+- [Linked library namespaces](graph-dsl.md#native-snex-namespace-exports) are emitted before the raw
+  adapter, not inside it. Including them does not require `#pragma snexclusive` or disable other C++ checks.
 - Wrapped nodes keep processor state in `template <int NV> struct NodeName`. Voice specialization (`NV`)
   is independent of audio channel count. Match the resolved signature, not just the callback name. Block
   processing can use `ProcessData<1>`, `ProcessData<2>` or `ProcessDataDyn`; frame processing can use
@@ -157,6 +268,31 @@ constants such as `HiseEvent::NoteOff`. Test the event type rather than inferrin
 `ignoreEvent` sets the flag only; `delayEvent` adjusts the timestamp, not a host scheduler. Artificial ID
 allocation, MIDI output, host callbacks and HiseScript object/string operations are not standalone methods.
 Both aftertouch predicates use the same native event type. Invalid `setType` values leave the event unchanged.
+
+### Composable block wrappers
+
+`wrap::frame<C, T>` prepares the child for single samples and processes frames. `wrap::fix_block<N, T>`
+requires a positive size, preserves a parent block size of one, and otherwise prepares the child for `N`.
+It forwards short tails without padding and restores event timestamps after each chunk. `wrap::midi<T>`
+splits at non-ignored events and dispatches them between slices. Preparation must not change caller specs.
+
+For mono and stereo `ProcessData`, the wrapper inliner calls the child's ordinary `process` and, for
+`event`, `handleHiseEvent` methods. The child can be a native node, handwritten SNEX, another wrapper or
+a whole `container::chain`. A chain can also contain wrappers. Each invocation has a stack-local cursor;
+SNOB reload resolves channel-specific cursor builtins, not per-node adapters or JIT callback addresses.
+
+When the same wrapper occurs inside and outside a chain, generated inline bodies need distinct local
+scopes even when their method identifiers match. Bind implicit members before attaching the caller's
+receiver and leave explicitly qualified child accesses intact. Otherwise an inner callback can target
+the outer chain, retain a receiver cycle or reuse the outer block cursor. The
+[composition matrix](../../tools/snex_playground/system_tests/README.md#generated-compositions) exercises
+these repeated wrappers across both channel widths.
+
+Order matters: `wrap::fix_block<8, wrap::midi<T>>` dispatches an event at sample 8 at local time 0.
+`wrap::midi<wrap::fix_block<8, T>>` dispatches it at time 8 and starts a fresh fixed-block sequence there.
+Event slices contain audio only, so nested children cannot process the same event twice. These are compiler
+semantics, not a change to the network exporter's eligibility rules. See the
+[wrapper system tests](../../tools/snex_playground/system_tests/README.md#block-wrapper-tests).
 
 ### Generated callback traps
 

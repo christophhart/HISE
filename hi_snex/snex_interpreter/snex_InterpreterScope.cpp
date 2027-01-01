@@ -124,8 +124,13 @@ Result Scope::finalise(jit::FunctionCollectionBase* borrowedRoot)
 	if (finalised)
 		return Result::fail("Scope storage is already finalised");
 
-	if (borrowedRoot != nullptr && scopeType != ScopeType::Root)
-		return Result::fail("Only the interpreter root scope can borrow storage");
+	if (borrowedRoot != nullptr && scopeType != ScopeType::Root && scopeType != ScopeType::Namespace)
+		return Result::fail("Only interpreter roots and namespaces can borrow storage");
+
+	for (auto* child : children)
+		if (child->scopeType == ScopeType::Namespace)
+			if (auto result = child->finalise(borrowedRoot); result.failed())
+				return result;
 
 	if (borrowedRoot == nullptr)
 	{
@@ -143,7 +148,8 @@ Result Scope::finalise(jit::FunctionCollectionBase* borrowedRoot)
 		Reference nr;
 		if (borrowedRoot != nullptr)
 		{
-			auto storage = borrowedRoot->getRootStorage(e.first);
+			const Identifier qualifiedId(e.second.symbol.id.toString());
+			auto storage = borrowedRoot->getRootStorage(qualifiedId);
 			auto& type = e.second.symbol.typeInfo;
 			auto alignment = (size_t)type.getRequiredAlignmentNonZero();
 			auto typeName = type.isComplexType() ? type.getComplexType()->getActualTypeString()
@@ -151,7 +157,7 @@ Result Scope::finalise(jit::FunctionCollectionBase* borrowedRoot)
 			if (storage.address == nullptr || storage.size < e.second.size ||
 				storage.type != typeName ||
 				reinterpret_cast<std::uintptr_t>(storage.address) % alignment != 0)
-				return Result::fail("Incompatible MIR root storage for " + e.first.toString());
+				return Result::fail("Incompatible MIR root storage for " + qualifiedId.toString());
 
 			nr.address = { storage.address, 0 };
 		}

@@ -37,25 +37,57 @@ namespace snob
 using namespace juce;
 using namespace hise;
 
+extern "C" void snex_mir_code_bytes(MIR_context_t ctx, size_t* used, size_t* reserved);
+
+Runtime::Program Runtime::shareableProgram(const jit::JitObject& object)
+{
+	if (auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection()))
+		if (collection->program->eligible)
+			return collection->program;
+	return {};
+}
+
+Result Runtime::instantiateProgram(const Program& program, jit::JitObject& object)
+{
+	jit::FunctionCollectionBase::Ptr next;
+	auto result = mir::MirFunctionCollection::instantiateProgram(program, next);
+	if (result.wasOk())
+		object = jit::JitObject(next.get());
+	return result;
+}
+
+Runtime::ProgramMemory Runtime::measureProgram(const jit::JitObject& object)
+{
+	ProgramMemory result;
+	if (auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection()))
+	{
+		const auto& program = *collection->program;
+		snex_mir_code_bytes(program.ctx, &result.codeUsed, &result.codeReserved);
+		result.rootBytes = program.layout.initialBytes.getSize();
+	}
+	return result;
+}
+
 Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata& metadata,
-                                          std::map<String, void*>* addresses)
+                               std::map<String, BoundFunction>* bindings)
 {
 	const auto* collection = dynamic_cast<const mir::MirFunctionCollection*>(object.getFunctionCollection());
-	if (collection == nullptr || !collection->hasTypedProvenance)
+	if (collection == nullptr || !collection->program->hasTypedProvenance)
 		return Result::fail("SNOB requires audited compiler provenance");
 
-	metadata.nodeProperties = collection->nodePropertiesFromAst;
+	const auto& program = *collection->program;
+	metadata.nodeProperties = program.nodePropertiesFromAst;
 	// Use the typed root index, never internal helpers or member functions with a hidden receiver.
 	// Match each overload to the actual emitted registers before publishing a callable ABI.
-	for (auto module : collection->modules)
+	for (auto module : program.modules)
 	{
 		for (auto item = DLIST_HEAD(MIR_item_t, module->items); item != nullptr; item = DLIST_NEXT(MIR_item_t, item))
 		{
 			if (item->item_type != MIR_func_item)
 				continue;
-			const String name(MIR_item_name(collection->ctx, item));
-			auto found = collection->rootFunctions.find(name);
-			if (found == collection->rootFunctions.end())
+			const String name(MIR_item_name(program.ctx, item));
+			auto found = program.rootFunctions.find(name);
+			if (found == program.rootFunctions.end())
 				continue;
 			const auto& function = found->second;
 			if (!function.id.isInGlobalNamespace())
@@ -75,11 +107,18 @@ Result Runtime::describeSource(const jit::JitObject& object, Artifact::Metadata&
 			for (const auto& arg : function.args)
 				args.add(Signatures::getLoweringRegisterType(arg.typeInfo));
 			registers << "(" << args.joinIntoString(",") << ")";
-			if (registers != Signatures::getMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
+			if (registers != Signatures::getRootMirSignature(item->u.func) || item->u.func->machine_code == nullptr)
 				return Result::fail("Unexpected SNOB root ABI: " + name);
+
+			// Use the same overload-specific key as MirFunctionCollection::getFunction().
+			auto entry = collection->functionMap.find(name.upToLastOccurrenceOf("_", false, false));
+			if (entry == collection->functionMap.end() || entry->second.object == nullptr ||
+			    entry->second.function != item->u.func->machine_code)
+				return Result::fail("Missing SNOB root binding: " + name);
+
 			metadata.functions.push_back({ id, registers, abi, name });
-			if (addresses != nullptr)
-				addresses->emplace(name, item->u.func->machine_code);
+			if (bindings != nullptr)
+				bindings->emplace(name, BoundFunction{ entry->second.object, entry->second.function });
 		}
 	}
 	return Result::ok();

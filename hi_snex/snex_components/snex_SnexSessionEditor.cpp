@@ -93,6 +93,163 @@ struct SnexSessionEditor::DiffHighlighter : public mcl::CoallescatedCodeDocument
 	String baseline;
 };
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+struct SnexTokenHelp final : public mcl::TooltipWithArea::ComponentWithData
+{
+	explicit SnexTokenHelp(const mcl::TooltipWithArea::Data& d) : ComponentWithData(d)
+	{
+		addAndMakeVisible(display);
+		display.backgroundColour = Colour(0xFF333333);
+		display.setSize(420, 100);
+		display.setResizeToFit(true);
+		display.setText(d.text);
+		display.setSize(420, jmin(320, display.getHeight()));
+		setSize(display.getWidth(), display.getHeight());
+	}
+
+	SimpleMarkdownDisplay display;
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SnexTokenHelp);
+};
+
+mcl::TokenCollection::TokenPtr SnexSessionEditor::tokenAt(const CodeDocument::Position& pos)
+{
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager || !editor.editor.tokenCollection) return {};
+
+	const int row = pos.getLineNumber();
+	const int index = pos.getPosition();
+	auto& graph = manager->graphCompletion;
+	auto context = graph.parse(document.getAllContent(), document.getLine(row),
+	                           index - pos.getIndexInLine(), index, true);
+	if (context.isComment || context.input.isEmpty()) return {};
+
+	auto end = CodeDocument::Position(document, row, context.replacementRange.getEnd());
+	auto cursor = manager->createUriLocation(end);
+	for (auto* token : editor.editor.tokenCollection->getTokens(cursor, context.previousExpression))
+		if (token->tokenContent == context.input && (graph.active() ||
+		    token->matches(context.input, context.previousExpression, row))) return token;
+	return {};
+}
+
+bool SnexSessionEditor::gotoToken(const UriLocation& cursor)
+{
+	auto token = tokenAt(CodeDocument::Position(document, cursor.charIndex));
+	if (!token || token->location.uri.isEmpty()) return false;
+	auto target = token->location;
+	target.processorId = cursor.processorId;
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager || !manager->diagnosticReport) return false;
+	// Graph declarations carry original character offsets; line fields can still refer to the block.
+	if (manager->graphCompletion.active() && target.charIndex >= 0) target.line = target.col = -1;
+	else if (target.line > 0) target.col = jmax(1, target.col);
+	const auto& source = manager->diagnosticReport->source;
+	if (!File::isAbsolutePath(target.uri) && target.uri != cursor.uri)
+	{
+		auto provider = source.sourceLibraries;
+		auto libraries = provider ? provider->getOrCreate() : jit::SourceLibraries::Ptr();
+		if (!libraries) return false;
+		target.uri = libraries->resolvePath(target.uri);
+	}
+	if (target.uri == cursor.uri) return editor.editor.gotoLocation(target);
+	if (!openDefinition || !File::isAbsolutePath(target.uri) || !File(target.uri).existsAsFile()) return false;
+	return openDefinition(target, token->declarationContext.isEmpty() ? source.libraryOwner : token->declarationContext);
+}
+
+jit::Diagnostics::Source SnexSessionEditor::getLibrarySource()
+{
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager || !manager->diagnosticReport) return {};
+	auto source = manager->diagnosticReport->source;
+	if (source.libraryOwner.isNotEmpty() && source.libraryOwner != source.baseLocation.uri)
+	{
+		auto libraries = source.sourceLibraries->getOrCreate();
+		auto code = libraries->read(libraries->libraryRoot(source.libraryOwner));
+		if (!code) return {};
+		source.baseLocation.uri = source.libraryOwner;
+		source.code = *code;
+	}
+	return source;
+}
+
+String SnexSessionEditor::updatePlacements(const StringArray& ids)
+{
+	auto selected = placements[placementSelector.getSelectedId() - 2];
+	if (ids != placements)
+	{
+		placements = ids;
+		placementSelector.clear(dontSendNotification);
+		placementSelector.addItem("All instances", 1);
+		for (int i = 0; i < ids.size(); ++i)
+			placementSelector.addItem("@" + ids[i], i + 2);
+		if (ids.size() < 2 || !ids.contains(selected)) selected.clear();
+		placementSelector.setSelectedId(selected.isEmpty() ? 1 : ids.indexOf(selected) + 2, dontSendNotification);
+		placementSelector.setVisible(ids.size() > 1);
+		resized();
+		repaint();
+	}
+	return selected;
+}
+
+void SnexSessionEditor::updateProbeRows(const std::map<int, String>& rows)
+{
+	if (probeRows == rows) return;
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager) return;
+	probeRows = rows;
+	if (!manager->probeLog) manager->probeLog = std::make_unique<SnexSession::SnexErrorLogger>(*session);
+	auto& log = *manager->probeLog;
+	log.clearUriErrors(UriError::Log, dontSendNotification);
+	for (const auto& row : rows)
+	{
+		auto e = UriError::info(row.second);
+		e.fillLocation(manager->baseLocation);
+		e.line = row.first;
+		log.logUriError(UriError::Log, e, dontSendNotification);
+	}
+	editor.editor.rebuildInplaceDebugValues();
+}
+
+void SnexSessionEditor::setLibraryOwner(const String& owner)
+{
+	if (owner.isEmpty() || libraryOwner == owner || !libraryOwners.contains(owner)) return;
+	libraryOwner = owner;
+	ownerSelector.setSelectedItemIndex(libraryOwners.indexOf(owner), dontSendNotification);
+	refreshDiagnostics();
+}
+#endif
+
+jit::Diagnostics::Report::Ptr SnexSessionEditor::analyse()
+{
+	auto base = textDocument.getBaseLocation();
+	Diagnostics::Source input { document.getAllContent(), base, session->getNumChannels() };
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	input.sourceLibraries = session->getSourceLibraries();
+#if USE_BACKEND
+	input.libraryOwner = libraryOwner;
+#endif
+#endif
+	auto report = Diagnostics::createReport(input);
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (editedFile.hasFileExtension("snex") && !libraryOwners.isEmpty() &&
+	    report->source.libraryOwner.isNotEmpty() && report->source.sourceLibraries)
+	{
+		// A previously ambiguous private file may have gained or lost owners on disk.
+		if (auto libraries = report->source.sourceLibraries->getOrCreate())
+			report->libraryOwners = libraries->getOwners(report->source.baseLocation.uri);
+	}
+	if (report->libraryOwners != libraryOwners || libraryOwner != report->source.libraryOwner)
+	{
+		libraryOwner = report->source.libraryOwner;
+		libraryOwners = report->libraryOwners;
+		ownerSelector.clear(dontSendNotification);
+		ownerSelector.addItemList(libraryOwners, 1);
+		ownerSelector.setSelectedItemIndex(libraryOwners.indexOf(libraryOwner), dontSendNotification);
+		ownerSelector.setVisible(libraryOwners.size() > 1);
+	}
+#endif
+	return report;
+}
+
 SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocument& document_, const File& f) :
 	session(session_),
 	document(document_),
@@ -102,36 +259,44 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	editor.editor.setLineHighlightMode(mcl::TextEditor::LineHighlightMode::Errors);
 
 	jassert(session != nullptr);
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	addChildComponent(placementSelector);
+	placementSelector.setLookAndFeel(&laf);
+	GlobalHiseLookAndFeel::setDefaultColours(placementSelector);
+	placementSelector.setTooltip("Filter breakpoints and live cable values by graph instance");
+	addChildComponent(ownerSelector);
+	ownerSelector.setTextWhenNothingSelected("Choose library release...");
+	ownerSelector.onChange = [this] { setLibraryOwner(libraryOwners[ownerSelector.getSelectedItemIndex()]); };
+	editor.editor.languageTooltip = [this](const CodeDocument::Position& pos)
+	{
+		mcl::TooltipWithArea::Data data;
+		// Resolve on the tooltip timer, not on every pixel of mouse movement.
+		const int index = pos.getPosition();
+		data.id = "snex" + String(index);
+		data.customComponentFunction = [weak = SafePointer<SnexSessionEditor>(this), index]
+			(mcl::TooltipWithArea::Data d) -> mcl::TooltipWithArea::ComponentWithData*
+		{
+			if (!weak) return nullptr;
+			auto* manager = dynamic_cast<debug::SnexLanguageManager*>(weak->editor.editor.getLanguageManager());
+			if (manager && manager->diagnosticReport)
+			{
+				d.text = manager->diagnosticReport->testHelpAt(index).second;
+				if (d.text.isNotEmpty()) return new SnexTokenHelp(d);
+			}
+			auto token = weak->tokenAt(CodeDocument::Position(weak->document, index));
+			if (!token || token->markdownDescription.isEmpty()) return nullptr;
+			d.text = token->markdownDescription;
+			return new SnexTokenHelp(d);
+		};
+		return data;
+	};
+	editor.editor.setGotoFunction([this](const UriLocation::WithExpression& e) { return gotoToken(e.second); });
+#endif
 	setSourceFile(f);
 	editor.editor.setLiveDiagnosticsEnabled(true);
 	editor.editor.setDiagnosticsFunction([this](bool afterDelay)
 	{
-		if (!afterDelay)
-			return;
-
-		if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
-			editor.editor.getLanguageManager()))
-		{
-			auto base = editor.editor.getTextDocument().getBaseLocation();
-
-			auto report = Diagnostics::createReport({ document.getAllContent(),
-				base, session->getNumChannels() });
-
-			manager->setReport(report);
-
-			session->checkRealtimeSafety(report);
-
-			Diagnostics::Checks::Ptr mt(new Diagnostics::Checks::MethodTouchedCheck("core::peak::processFrame", { "core::peak::prepare" }, Diagnostics::Checks::Scope::Root));
-
-			Diagnostics::performDiagnostics(report, { mt });
-
-			session->errorProvider.clearUriErrors(UriError::SourceType::Diagnostics);
-
-			for (auto e : report->errors)
-				session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
-			for (auto e : report->documentationWarnings)
-				session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
-		}
+		if (afterDelay) refreshDiagnostics();
 	});
 
 #if USE_BACKEND
@@ -174,6 +339,14 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	interpreterButton.setToggleStateAndUpdateIcon(session->isUsingInterpreter(), true);
 	fileButton.onClick = [this]() { if (onSelectFile) onSelectFile(); };
 	compileButton.onClick = [this]() { compile(); };
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (f.getFullPathName().replaceCharacter('\\', '/').contains("/DspNetworks/Libraries/"))
+	{
+		compileButton.setButtonText("Save");
+		interpreterButton.setEnabled(false);
+		fileButton.setEnabled(false);
+	}
+#endif
 
 #if USE_BACKEND
 	if (session->getSessionType() == SessionType::DebugInstance)
@@ -213,6 +386,25 @@ SnexSessionEditor::SnexSessionEditor(snex::SnexSession::Ptr session_, CodeDocume
 	setSize(1024, 768);
 }
 
+void SnexSessionEditor::refreshDiagnostics()
+{
+	auto* manager = dynamic_cast<debug::SnexLanguageManager*>(editor.editor.getLanguageManager());
+	if (!manager) return;
+	auto report = analyse();
+	manager->setReport(report);
+	session->checkRealtimeSafety(report);
+
+	Diagnostics::Checks::Ptr mt(new Diagnostics::Checks::MethodTouchedCheck(
+		"core::peak::processFrame", { "core::peak::prepare" }, Diagnostics::Checks::Scope::Root));
+	Diagnostics::performDiagnostics(report, { mt });
+
+	session->errorProvider.clearUriErrors(UriError::SourceType::Diagnostics);
+	for (auto e : report->errors)
+		session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
+	for (auto e : report->documentationWarnings)
+		session->errorProvider.logUriError(UriError::SourceType::Diagnostics, e);
+}
+
 SnexSessionEditor::~SnexSessionEditor()
 {
 	editor.editor.setDiagnosticsFunction({});
@@ -225,6 +417,9 @@ SnexSessionEditor::~SnexSessionEditor()
 	}
 		
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	placementSelector.setLookAndFeel(nullptr);
+#endif
 	fileButton.setLookAndFeel(nullptr);
 	interpreterButton.setLookAndFeel(nullptr);
 	compileButton.setLookAndFeel(nullptr);
@@ -233,6 +428,11 @@ SnexSessionEditor::~SnexSessionEditor()
 void SnexSessionEditor::setSourceFile(const File& file)
 {
 	editedFile = file;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	libraryOwner.clear();
+	libraryOwners.clear();
+	ownerSelector.setVisible(false);
+#endif
 	diffHighlighter.reset();
 	if (file.hasFileExtension(".snex"))
 		diffHighlighter = std::make_unique<DiffHighlighter>(editor.editor, document,
@@ -263,8 +463,9 @@ void SnexSessionEditor::setSourceFile(const File& file)
 	// Loading a file does not go through the editor's keystroke debounce.
 	if (auto* manager = dynamic_cast<snex::debug::SnexLanguageManager*>(
 		editor.editor.getLanguageManager()))
-		manager->setReport(snex::Diagnostics::createReport({ document.getAllContent(),
-			location, session->getNumChannels() }));
+	{
+		manager->setReport(analyse());
+	}
 
 	editor.setCurrentBreakline(UriError::ok());
 	fileButton.setTooltip(file.existsAsFile() ? file.getFileName() : "Load test file");
@@ -309,19 +510,22 @@ bool SnexSessionEditor::handleDebugKeyPress(const KeyPress& key)
 {
 	using Action = UriBreakpoint::Owner::NextBreakpointAction;
 	using Keys = TopLevelWindowWithKeyMappings;
+	Action action;
 	if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_into))
-		session->resumeExecution(Action::StepInto);
+		action = Action::StepInto;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_out))
-		session->resumeExecution(Action::StepOut);
+		action = Action::StepOut;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_resume))
-		session->resumeExecution(Action::Resume);
+		action = Action::Resume;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_step_over))
-		session->resumeExecution(Action::StepOver);
+		action = Action::StepOver;
 	else if (Keys::matches(&editor, key, TextEditorShortcuts::breakpoint_resume))
-		session->resumeExecution(Action::Resume);
+		action = Action::Resume;
 	else
 		return false;
 
+	if (!session->getThreadRunner(false)) return false;
+	session->resumeExecution(action);
 	return true;
 }
 
@@ -384,6 +588,8 @@ void SnexSessionEditor::onUriBreakpointEvent(const UriBreakpoint&, const UriErro
 	[event](SnexSessionEditor& sessionEditor)
 	{
 		sessionEditor.updateCallstackSelector(event);
+		sessionEditor.resized();
+		sessionEditor.repaint();
 		sessionEditor.editor.setCurrentBreakline(event);
 	});
 }
@@ -453,6 +659,9 @@ void SnexSessionEditor::paint(Graphics& g)
 #endif
 		text << " : " << session->getBaseLocation().uri;
 	
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (placementSelector.isVisible()) topbar.setRight(placementSelector.getX() - 4);
+#endif
 	g.drawText(text, topbar.toFloat(), Justification::left);
 }
 
@@ -467,6 +676,10 @@ void SnexSessionEditor::resized()
 	
 	compileButton.setBounds(bottom.removeFromRight(128));
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	placementSelector.setBounds(top.removeFromRight(jmin(200, top.getWidth() / 2)));
+	ownerSelector.setBounds(callstackSelector.isVisible() ? bottom.withTrimmedLeft(200) : bottom);
+#endif
 	callstackSelector.setBounds(bottom.removeFromLeft(200));
 
 	editor.setBounds(area);

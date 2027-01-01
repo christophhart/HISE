@@ -52,6 +52,7 @@ public:
 
 protected:
 
+	static const juce::String& getTestFilter() { return isolatedTestName; }
 	StringArray optimizations;
 
 private:

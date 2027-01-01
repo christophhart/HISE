@@ -452,6 +452,26 @@ juce::Array<snex::jit::TemplateParameter> BlockParser::parseTemplateParameters(b
 #endif
 }
 
+ComplexType::Ptr BlockParser::resolveDependentType(TemplatedComplexType& type)
+{
+	auto parameters = compiler->namespaceHandler.getCurrentTemplateParameters();
+	if (currentScope != nullptr)
+	{
+		if (auto fs = currentScope->getParentScopeOfType<FunctionScope>())
+		{
+			if (auto owner = dynamic_cast<StructType*>(fs->getClassType().get()))
+				for (const auto& parameter : owner->getTemplateInstanceParameters())
+					parameters.addIfNotAlreadyThere(parameter);
+			for (const auto& parameter : fs->data.templateParameters)
+				parameters.addIfNotAlreadyThere(parameter);
+		}
+	}
+	auto r = Result::ok();
+	auto concrete = type.createTemplatedInstance(parameters, r);
+	location.test(r);
+	return concrete;
+}
+
 snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(bool mustBeDestructor)
 {
     using namespace Operations;
@@ -463,6 +483,17 @@ snex::jit::BlockParser::StatementPtr BlockParser::parseComplexTypeDefinition(boo
 	
 
 	auto typePtr = getCurrentComplexType();
+
+	// A dependent placeholder has no constructor yet. Resolve locals before deciding
+	// whether to emit the call, while leaving class template member declarations deferred.
+	if (dynamic_cast<CodeParser*>(this) != nullptr)
+	{
+		if (auto dependent = dynamic_cast<TemplatedComplexType*>(typePtr.get()))
+		{
+			typePtr = resolveDependentType(*dependent);
+			currentTypeInfo = TypeInfo(typePtr, currentTypeInfo.isConst(), currentTypeInfo.isRef());
+		}
+	}
 
 	if (currentTypeInfo.isBorrowedOpaque())
 		location.throwError("Reference-only types are only allowed as const reference parameters");
@@ -1279,22 +1310,7 @@ BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 	if (auto ct = getDotParentType(p, false).getTypedIfComplexType<ComplexType>())
 	{
 		if (auto tc = dynamic_cast<TemplatedComplexType*>(ct))
-		{
-			// Resolve the dependent receiver against the enclosing specialization, not its own
-			// unresolved arguments. The template resolver handles both type and integer arguments.
-			auto parameters = compiler->namespaceHandler.getCurrentTemplateParameters();
-			auto r = Result::ok();
-			if (currentScope != nullptr)
-			{
-				if (auto fs = currentScope->getParentScopeOfType<FunctionScope>())
-					if (auto owner = dynamic_cast<StructType*>(fs->getClassType().get()))
-						for (const auto& parameter : owner->getTemplateInstanceParameters())
-							parameters.addIfNotAlreadyThere(parameter);
-			}
-			auto concrete = tc->createTemplatedInstance(parameters, r);
-			location.test(r);
-			ct = compiler->namespaceHandler.registerComplexTypeOrReturnExisting(concrete).get();
-		}
+			ct = resolveDependentType(*tc).get();
 
 		FunctionClass::Ptr vfc = ct->getFunctionClass();
 

@@ -18,6 +18,9 @@
 #include "snex_snob/SnobParityTests.cpp"
 #include "snex_snob/MathScalarSemanticsTests.cpp"
 #include "snex_snob/IndexSourceParityTests.cpp"
+#if SNEX_STANDALONE_PLAYGROUND
+#include "unit_test/system/SystemTests.cpp"
+#endif
 
 namespace snex
 {
@@ -28,6 +31,9 @@ void registerSnobTests(OwnedArray<UnitTest>& tests)
 	tests.add(new snex::snob::ParityTests());
 	tests.add(new snex::snob::MathScalarSemanticsTests());
 	tests.add(new snex::snob::IndexSourceParityTests());
+#if SNEX_STANDALONE_PLAYGROUND
+	tests.add(new system_tests::SystemTests());
+#endif
 }
 }
 #endif

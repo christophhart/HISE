@@ -45,8 +45,8 @@ public:
 	void runTest() override
 	{
 		/** Setup: Compile a callback-free SNEX function through the existing MIR backend.
-		 *  Scenario: Export to SNOB, deserialize and link into an independent MIR context.
-		 *  Expected: Replayed code produces the same result and rejects incompatible capacity.
+		 *  Scenario: Load the same artifact twice, release both instances, then load again.
+		 *  Expected: Only overlapping loads share generated code, never instance roots.
 		 */
 		auto makeArtifact = [&](MemoryBlock& artifact)
 		{
@@ -80,20 +80,156 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto function = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
+		expect(!runtime.didReuseProgram());
+		auto function = runtime.findFunction("test");
 
 		expect(function != nullptr);
 		if (function != nullptr)
-			expectEquals(function(12), 25);
+			expectEquals(function.call<int>(12), 25);
 
 		Runtime secondRuntime;
 		result = secondRuntime.load(artifact, 2);
 		expect(result.wasOk(), result.getErrorMessage());
-		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
+		auto secondFunction = secondRuntime.findFunction("test");
 
+		expect(secondRuntime.didReuseProgram());
 		expect(secondFunction != nullptr);
+		expect(secondFunction.function == function.function);
+		expect(secondFunction.object != function.object);
+		runtime.clear();
 		if (secondFunction != nullptr)
-			expectEquals(secondFunction(9), 19);
+			expectEquals(secondFunction.call<int>(9), 19);
+		secondRuntime.clear();
+		result = secondRuntime.load(artifact, 2);
+		expect(result.wasOk(), result.getErrorMessage());
+		expect(!secondRuntime.didReuseProgram());
+		}
+
+		/** Setup: Two cold loaders start with the same bytes and no outstanding owner.
+		 *  Scenario: Race acquisition, then release the publisher followed by the last explicit sibling.
+		 *  Expected: One successful compile, separate roots, and no strong registry retention.
+		 */
+		if (shouldRunTest("SNOB concurrent program acquisition"))
+		{
+			MemoryBlock artifact;
+			if (!makeArtifact(artifact))
+				return;
+			Runtime loaders[2], sibling;
+			Result results[2] { Result::ok(), Result::ok() };
+			WaitableEvent ready[2];
+			auto load = [&](int i)
+			{
+				ready[i].signal();
+				ready[1 - i].wait();
+				results[i] = loaders[i].load(artifact, 2);
+			};
+			const int before = jit::Compiler::compileCount.load();
+			std::thread first(load, 0), second(load, 1);
+			first.join();
+			second.join();
+			for (const auto& result : results)
+			{
+				expect(result.wasOk(), result.getErrorMessage());
+				if (result.failed())
+					return;
+			}
+			expectEquals(jit::Compiler::compileCount.load() - before, 1);
+			expect(loaders[0].didReuseProgram() != loaders[1].didReuseProgram());
+			auto a = loaders[0].findFunction("test");
+			auto b = loaders[1].findFunction("test");
+			expect(a && b && a.function == b.function && a.object != b.object);
+			expect(loaders[0].instantiate(sibling).wasOk());
+			for (auto& loader : loaders)
+				loader.clear();
+			expect(loaders[0].load(artifact, 2).wasOk() && loaders[0].didReuseProgram());
+			sibling.clear();
+			loaders[0].clear();
+			expect(loaders[1].load(artifact, 2).wasOk() && !loaders[1].didReuseProgram());
+			expectEquals(jit::Compiler::compileCount.load() - before, 2);
+		}
+
+		/** Setup: Keep a compiled artifact alive while varying one load input at a time.
+		 *  Scenario: Preserve the source hash but change optimization, payload or runtime definitions.
+		 *  Expected: Only unrelated definitions leave the specialization unchanged.
+		 */
+		if (shouldRunTest("SNOB program reuse follows exact compilation inputs"))
+		{
+			MemoryBlock artifact, payload;
+			Artifact::Metadata header;
+			if (!makeArtifact(artifact))
+				return;
+			auto result = Artifact::read(artifact, header, payload);
+			expect(result.wasOk(), result.getErrorMessage());
+			if (result.failed())
+				return;
+
+			auto load = [&](Runtime& target, const Artifact::Metadata& metadata, const MemoryBlock& code,
+			                bool reuse, int expected)
+			{
+				MemoryBlock bytes;
+				auto r = Artifact::write(metadata, code, bytes);
+				if (r.wasOk())
+					r = target.load(bytes, 2);
+				expect(r.wasOk(), r.getErrorMessage());
+				if (r.failed())
+					return;
+				expect(target.didReuseProgram() == reuse);
+				auto entry = target.findFunction("test");
+				expect(entry != nullptr);
+				if (entry != nullptr)
+					expectEquals(entry.call<int>(9), expected);
+			};
+
+			Runtime baseline, variant;
+			load(baseline, header, payload, false, 19);
+			auto changed = header;
+			if (changed.optimizations.contains(jit::OptimizationIds::Inlining))
+				changed.optimizations.removeString(jit::OptimizationIds::Inlining);
+			else
+				changed.optimizations.add(jit::OptimizationIds::Inlining);
+			load(variant, changed, payload, false, 19);
+			payload.append(" ", 1);
+			load(variant, header, payload, false, 19);
+
+			const char source[] = "int test(int x) { return x * RUNTIME_GAIN + 1; }";
+			MemoryBlock specialized(source, sizeof(source) - 1);
+			header.runtimePreprocessors.add("RUNTIME_GAIN");
+			header.preprocessors = new DynamicObject();
+			header.preprocessors.getDynamicObject()->setProperty("RUNTIME_GAIN", 2);
+			load(baseline, header, specialized, false, 19);
+			var definitions = new DynamicObject();
+			definitions.getDynamicObject()->setProperty("RUNTIME_UNUSED", 17);
+			variant.setRuntimeDefinitions(definitions);
+			load(variant, header, specialized, true, 19);
+			definitions.getDynamicObject()->setProperty("RUNTIME_GAIN", 3);
+			variant.setRuntimeDefinitions(definitions);
+			load(variant, header, specialized, false, 28);
+		}
+
+		/** Setup: Compile a free function without registering scriptnode's reserved callback names.
+		 *  Scenario: Inspect its bound JIT entry and public SNOB descriptor.
+		 *  Expected: The receiver is separate from the single visible float argument.
+		 */
+		if (shouldRunTest("Hidden instance preserves scalar signature"))
+		{
+			jit::GlobalScope scope;
+			jit::Compiler compiler(scope);
+			compiler.setUseInterpreter(false);
+			auto object = compiler.compileJitObject("float process(float x) { return x * 2.0f; }");
+			expect(compiler.getCompileResult().wasOk(), compiler.getCompileResult().getErrorMessage());
+			if (compiler.getCompileResult().failed())
+				return;
+
+			auto entry = object["process"];
+			expect(entry.object != nullptr && entry.function != nullptr);
+			expectEquals(entry.args.size(), 1);
+			if (entry.object && entry.function && entry.args.size() == 1)
+				expect(entry.call<float>(1.5f) == 3.0f);
+
+			Artifact::Metadata metadata;
+			auto result = Runtime::describeSource(object, metadata, nullptr);
+			expect(result.wasOk(), result.getErrorMessage());
+			expect(metadata.functions.size() == 1 && metadata.functions.front().abiSignature == "float(float)");
 		}
 
 		/** Setup: Export scalar state plus a JIT-owned native peak object.
@@ -128,33 +264,40 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto secondOwnedFunction = reinterpret_cast<int (*)(int)>(secondOwnedRuntime.findFunction("test"));
+		auto secondOwnedFunction = secondOwnedRuntime.findFunction("test");
 
 		expect(secondOwnedFunction != nullptr);
 		if (secondOwnedFunction == nullptr)
 			return;
-		expectEquals(secondOwnedFunction(7), 7);
+		expect(secondOwnedRuntime.findFunction("test", "int(int)") == secondOwnedFunction);
+		expect(secondOwnedRuntime.findFunction("test", "float(float)") == nullptr);
+		expectEquals(secondOwnedFunction.call<int>(7), 7);
 
 		for (int iteration = 0; iteration < 3; ++iteration)
 		{
-			result = firstOwnedRuntime.load(ownedArtifact, 2);
+			result = iteration == 0 ? firstOwnedRuntime.load(ownedArtifact, 2)
+			                        : secondOwnedRuntime.instantiate(firstOwnedRuntime);
 			expect(result.wasOk(), result.getErrorMessage());
 			if (result.failed())
 				return;
-			auto firstOwnedFunction = reinterpret_cast<int (*)(int)>(firstOwnedRuntime.findFunction("test"));
+			auto firstOwnedFunction = firstOwnedRuntime.findFunction("test");
 
 			expect(firstOwnedFunction != nullptr);
 			if (firstOwnedFunction == nullptr)
 				return;
-			expectEquals(firstOwnedFunction(3), 3);
-			expectEquals(firstOwnedFunction(2), 5);
+			expect(firstOwnedFunction.object != secondOwnedFunction.object);
+			if (iteration == 0)
+				expect(firstOwnedRuntime.didReuseProgram());
+			expect(firstOwnedFunction.function == secondOwnedFunction.function);
+			expectEquals(firstOwnedFunction.call<int>(3), 3);
+			expectEquals(firstOwnedFunction.call<int>(2), 5);
 			MemoryBlock damagedArtifact(ownedArtifact);
 
 			static_cast<uint8*>(damagedArtifact.getData())[damagedArtifact.getSize() - 1] ^= 1;
 			expect(firstOwnedRuntime.load(damagedArtifact, 2).failed());
-			expect(firstOwnedRuntime.findFunction("test") == reinterpret_cast<void*>(firstOwnedFunction));
-			expectEquals(firstOwnedFunction(1), 6);
-			expectEquals(secondOwnedFunction(1), 8 + iteration);
+			expect(firstOwnedRuntime.findFunction("test") == firstOwnedFunction);
+			expectEquals(firstOwnedFunction.call<int>(1), 6);
+			expectEquals(secondOwnedFunction.call<int>(1), 8 + iteration);
 		}
 		}
 
@@ -216,8 +359,8 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto function = reinterpret_cast<int (*)(int)>(runtime.findFunction("test"));
-		auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test"));
+		auto function = runtime.findFunction("test");
+		auto secondFunction = secondRuntime.findFunction("test");
 		expect(function != nullptr && secondFunction != nullptr);
 		if (function == nullptr || secondFunction == nullptr)
 			return;
@@ -259,20 +402,46 @@ public:
 			bytes.setSize(10);
 			expect(Artifact::getPreprocessors(bytes).isVoid());
 		}
+		/** Setup: Keep both the original program and a reused instance live.
+		 *  Scenario: Reload with invalid interface metadata or malformed source with a valid digest.
+		 *  Expected: Neither reuse nor a failed compile replaces the receiver or its code.
+		 */
+		expect(secondRuntime.didReuseProgram());
+		auto reject = [&](const Artifact::Metadata& metadata, const MemoryBlock& code)
+		{
+			auto written = Artifact::write(metadata, code, damagedArtifact);
+			expect(written.wasOk(), written.getErrorMessage());
+			if (written.failed())
+				return;
+			expect(secondRuntime.load(damagedArtifact, 2).failed());
+			auto live = secondRuntime.findFunction("test");
+			expect(live == secondFunction);
+			if (live == secondFunction)
+				expectEquals(live.call<int>(9), 19);
+		};
+		auto invalid = header;
+		invalid.nodeProperties.hasTail = !header.nodeProperties.hasTail;
+		reject(invalid, payload);
+		invalid = header;
+		invalid.numChannels = 1;
+		reject(invalid, payload);
+		invalid = header;
+		scriptnode::parameter::pod parameter;
+		parameter.ok = parameter.setId("Drive");
+		parameter.index = 0;
+		invalid.parameters.push_back(parameter);
+		reject(invalid, payload);
+		invalid = header;
+		invalid.functions.push_back({ "missing", {}, "int()", {} });
+		reject(invalid, payload);
+		invalid = header;
+		invalid.abiVersion += 1;
+		reject(invalid, payload);
 		auto truncated = payload;
 		truncated.setSize(truncated.getSize() / 2);
-		expect(Artifact::write(header, truncated, damagedArtifact).wasOk());
-		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		header.functions.push_back({ "missing", {}, "int()", {} });
-		expect(Artifact::write(header, payload, damagedArtifact).wasOk());
-		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		header.functions.pop_back();
-		header.abiVersion += 1;
-		expect(Artifact::write(header, payload, damagedArtifact).wasOk());
-		expect(secondRuntime.load(damagedArtifact, 2).failed());
-		expectEquals(secondFunction(9), 19);
+		reject(header, truncated);
 		expect(runtime.load(artifact, 1).failed());
-		expect(runtime.findFunction("test") == reinterpret_cast<void*>(function));
+		expect(runtime.findFunction("test") == function);
 		}
 
 		/** Setup: Compile a scalar function with a final branch label.
@@ -306,11 +475,11 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto branchFunction = reinterpret_cast<float (*)(int)>(runtime.findFunction("test"));
+		auto branchFunction = runtime.findFunction("test");
 
 		expect(branchFunction != nullptr);
 		if (branchFunction != nullptr)
-			expectEquals(branchFunction(0), 2.0f);
+			expectEquals(branchFunction.call<float>(0), 2.0f);
 		}
 
 		/** Setup: Compile a float function with a constant added during MIR generation.
@@ -344,11 +513,11 @@ public:
 		expect(result.wasOk(), result.getErrorMessage());
 		if (result.failed())
 			return;
-		auto mathFunction = reinterpret_cast<float (*)(float)>(runtime.findFunction("test"));
+		auto mathFunction = runtime.findFunction("test");
 
 		expect(mathFunction != nullptr);
 		if (mathFunction != nullptr)
-			expectEquals(mathFunction(-2.0f), 5.0f);
+			expectEquals(mathFunction.call<float>(-2.0f), 5.0f);
 		}
 
 		if (shouldRunTest("Native node import and specialization"))
@@ -392,11 +561,11 @@ public:
 			       "Unknown native libraries must be rejected");
 		}
 
-		auto nodeFunction = reinterpret_cast<float (*)(float)>(runtime.findFunction("test"));
+		auto nodeFunction = runtime.findFunction("test");
 
 		expect(nodeFunction != nullptr);
 		if (nodeFunction != nullptr)
-			expectEquals(nodeFunction(5.0f), 5.0f);
+			expectEquals(nodeFunction.call<float>(5.0f), 5.0f);
 		MemoryBlock baseline;
 		if (makeArtifact(baseline))
 		{
@@ -405,8 +574,8 @@ public:
 			expect(loaded.wasOk(), loaded.getErrorMessage());
 			if (loaded.wasOk())
 			{
-				if (auto secondFunction = reinterpret_cast<int (*)(int)>(secondRuntime.findFunction("test")))
-					expectEquals(secondFunction(9), 19);
+				if (auto secondFunction = secondRuntime.findFunction("test"))
+					expectEquals(secondFunction.call<int>(9), 19);
 				else
 					expect(false, "Baseline function missing");
 			}
@@ -477,11 +646,11 @@ public:
 		expect(packedResult.wasOk(), packedResult.getErrorMessage());
 		if (packedResult.failed())
 			return;
-		auto packedFunction = reinterpret_cast<int (*)(int)>(packedRuntime.findFunction("test"));
+		auto packedFunction = packedRuntime.findFunction("test");
 
 		expect(packedFunction != nullptr);
 		if (packedFunction != nullptr)
-			expectEquals(packedFunction(12), 42);
+			expectEquals(packedFunction.call<int>(12), 42);
 		}
 
 		/** Setup: Compile raw MIR text and a source program with a bound native Host callback.
@@ -495,6 +664,8 @@ public:
 		jit::JitObject raw(rawCompiler.compileMirCode(
 		    String("raw: module\ntest_ii: func i64, i64:x\nret x\nendfunc\nexport test_ii\nendmodule\n")));
 		expect(rawCompiler.getLastError().wasOk(), rawCompiler.getLastError().getErrorMessage());
+		jit::JitObject rejected;
+		expect(raw.instantiate(rejected).failed() && !rejected, "Raw MIR has no certified lifetime");
 		MemoryBlock artifact;
 		jit::Compiler auditCompiler(scope);
 		auto result = Exporter::write(auditCompiler, raw, {}, {}, {}, 2, artifact);
@@ -550,6 +721,9 @@ public:
 
 		if (object && otherObject && recompiled)
 		{
+			jit::JitObject rejected;
+			for (const auto* bound : { &object, &otherObject, &recompiled })
+				expect(bound->instantiate(rejected).failed() && !rejected, "Bound host must stay exclusive");
 			expectEquals(object["test"].call<int>(3), 8);
 			expectEquals(otherObject["test"].call<int>(3), 20);
 			expectEquals(recompiled["test"].call<int>(3), 8);

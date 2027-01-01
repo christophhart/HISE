@@ -256,6 +256,37 @@ Array<const Statement*> Engine::resolveBreakpointTargets(const UriBreakpoint& bp
 {
 	Array<const Statement*> targets;
 
+	// Composed library functions need not share the root URI or even a contiguous file range.
+	// Use the same mapped checkpoints as BlockExecutor, not offsets in the generated wrapper.
+	const auto& builder = *rootTree->locationBuilder;
+	if (!builder.sourceLines.empty() && bp.uri != builder.baseLocation.uri)
+	{
+		if (bp.line <= 0 || bp.processorId != builder.baseLocation.processorId)
+			return targets;
+
+		int firstColumn = std::numeric_limits<int>::max();
+		for (const auto& target : moveTargets)
+		{
+			// Synthetic branch destinations and block exits are not statement starts.
+			if (target.forcedBranch != nullptr || target.index >= target.block->childStatements.size())
+				continue;
+
+			const auto& location = target.location;
+			if (location.line != bp.line || location.uri != bp.uri || location.col > firstColumn)
+				continue;
+
+			if (location.col < firstColumn)
+			{
+				firstColumn = location.col;
+				targets.clear();
+			}
+
+			// Keep all specializations at this source position.
+			targets.addIfNotAlreadyThere(target.block->childStatements.getUnchecked(target.index).get());
+		}
+		return targets;
+	}
+
 	// Specializations have overlapping source ranges but distinct executable statements.
 	// Select the nearest source position once, not a later fallback in a discarded branch.
 	int bestIndex = std::numeric_limits<int>::max();
@@ -849,8 +880,12 @@ size_t Engine::getMainObjectSize() const
 
 jit::FunctionCollectionBase::RootStorage Engine::getNativeRootStorage(const Identifier& id) const
 {
-	if (auto entry = rootScope->find(id))
-		return { getVariablePtr(id), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };
+	const auto symbol = NamespacedIdentifier::fromString(id.toString());
+	if (auto* owner = rootScope->getChildScope(symbol.getParent()))
+		if (auto* entry = owner->find(symbol.getIdentifier()))
+			if (auto data = owner->resolveDataPointer(symbol))
+				return { data.getDataPointer(), entry->size, entry->symbol.typeInfo.toStringWithoutAlias() };
+
 	return {};
 }
 

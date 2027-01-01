@@ -103,6 +103,18 @@ CommandLineRunner::ModeData CommandLineRunner::getHelp(Action a)
 		break;
 #endif
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+	case Action::TestLibrary:
+		d.modeName = "test-library";
+		d.modeDescription = "Validate a standalone .snexlib and execute its declared runs in order";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		break;
+	case Action::TestCables:
+		d.modeName = "test-cables";
+		d.modeDescription = "Run cable tests in the active #graph and #lib blocks of a source file";
+		d.options[Options::InputFile] = ArgMode::Required;
+		d.options[Options::Preprocessor] = ArgMode::Optional;
+		break;
 	case Action::ExpandGraph:
 		d.modeName = "expand-graph";
 		d.modeDescription = "Preprocess graph source to a sibling .snexpanded file without compiling";
@@ -421,8 +433,8 @@ CommandLineRunner::OptionData CommandLineRunner::getHelp(Options o, Action a)
 	return { o, "--unimpl:{args}", "soon..." };
 }
 
-CommandLineRunner::CommandLineRunner(const File& directory, const ProjectContext* inherited):
-	workingDirectory(directory), project(inherited ? *inherited : ProjectContext()),
+CommandLineRunner::CommandLineRunner(const File& directory, ProjectContext::Ptr inherited):
+	workingDirectory(directory), project(inherited != nullptr ? inherited.get() : new ProjectContext()),
 	nestedInvocation(inherited != nullptr), polyHandler(false)
 {
 	setEnableNotifications(false);
@@ -445,18 +457,18 @@ InvocationResult CommandLineRunner::finish(int code)
 {
 	auto& diagnostics = selectedMode.action == Action::Convert && hasOption(Options::Stdout)
 	                  ? errorOutput : consoleOutput;
-	if (project.active() && !nestedInvocation && !hasOption(Options::ListConfigs))
+	if (project->active() && !nestedInvocation && !hasOption(Options::ListConfigs))
 	{
-		auto name = project.root.getFileName();
+		auto name = project->root.getFileName();
 		auto* info = output->getProperty("project").getDynamicObject();
 		if (info == nullptr)
 		{
 			info = new DynamicObject();
 			info->setProperty("name", name);
 		}
-		info->setProperty("root", project.root.getFullPathName());
+		info->setProperty("root", project->root.getFullPathName());
 #if !SNEX_CLI_EMBEDDED
-		if (auto inventory = project.inventory)
+		if (auto inventory = project->inventory)
 		{
 			auto warn = [&](const String& message)
 			{
@@ -497,6 +509,8 @@ InvocationResult CommandLineRunner::finish(int code)
 			}
 		};
 
+		const bool showSource = selectedMode.action == Action::ExpandGraph || selectedMode.action == Action::TestCables
+		                     || selectedMode.action == Action::TestLibrary;
 		for (const auto& m : messages)
 		{
 			if (m.errorType == UriError::Profile)
@@ -510,12 +524,12 @@ InvocationResult CommandLineRunner::finish(int code)
 			else
 			{
 				msg << getPrefix(m.errorType);
-				if (selectedMode.action == Action::ExpandGraph && m.hasResolvedLineAndColNumbers())
+				if (showSource && m.hasResolvedLineAndColNumbers())
 					msg << m.uri << ": Line " << m.line << "(" << m.col << "): " << m.errorMessage << "\n";
 				else
 					msg << m.toMessageWithLocation() << "\n";
 
-				if (selectedMode.action == Action::ExpandGraph)
+				if (showSource)
 					for (auto i = m.callstack.rbegin(); i != m.callstack.rend(); ++i)
 						msg << "    in " << i->first << " at line " << i->second.line << "(" << i->second.col << ")\n";
 
@@ -537,7 +551,7 @@ File CommandLineRunner::getFile(const String& path) const
 		return File(path);
 
 	if (path.startsWith("{PROJECT_FOLDER}"))
-		return project.resolve(path, ProjectContext::Resource::Network);
+		return project->resolve(path, ProjectContext::Resource::Network);
 
 	auto f = workingDirectory;
 
@@ -865,6 +879,42 @@ int CommandLineRunner::convertNetwork()
 #endif
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
+int CommandLineRunner::runSourceTests(bool standalone)
+{
+	const auto file = getFileFromOption(Options::InputFile);
+	FileInputStream stream(file);
+	if (!stream.openedOk())
+		throw UriError::fail(stream.getStatus().getErrorMessage());
+
+	const auto text = stream.readEntireStreamAsString();
+	UriLocation base;
+	base.processorId = getUriProcessorId();
+	base.uri = file.getFullPathName();
+	jit::GlobalScope scope;
+	scope.setPreprocessorDefinitions(preprocessors, false);
+	if (standalone && !file.hasFileExtension("snexlib"))
+		throw UriError::fail("Expected a .snexlib file");
+	jit::Diagnostics::Source source { text, base, getChannelCount(), false, project->sourceLibraries };
+
+	AssertionResults assertions;
+	auto record = [&](const String& name, const String& failure, const UriLocation& location)
+	{
+		assertions.record(*this, name, failure, location);
+	};
+	int passed = 0, total = 0;
+	if (!jit::runSourceTests(source, standalone, scope.getPreprocessorDefinitions(), *this, record, passed, total))
+		return 1;
+	if (!standalone && total == 0)
+	{
+		if (!errorCode) logError("No active cable tests in " + base.uri);
+		return 1;
+	}
+	logMessage(String(standalone ? "Library tests passed: " : "Cable tests passed: ")
+	           + String(passed) + "/" + String(total) + "; assertions: "
+	           + String(assertions.total - assertions.failed) + "/" + String(assertions.total));
+	return passed == total ? errorCode : 1;
+}
+
 int CommandLineRunner::expandGraph()
 {
 	const auto source = getFileFromOption(Options::InputFile);
@@ -893,29 +943,32 @@ bool CommandLineRunner::prepareGraphFile(const File& source, String& text, bool 
 		throw UriError::fail(stream.getStatus().getErrorMessage());
 	jit::GlobalScope scope;
 	scope.setPreprocessorDefinitions(preprocessors, false);
-	const auto graphSource = stream.readEntireStreamAsString();
+	auto graphSource = stream.readEntireStreamAsString();
+	UriLocation base;
+	base.processorId = getUriProcessorId();
+	base.uri = source.getFullPathName();
+	jit::SourceLibraries::SourceLines lines;
+	auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, graphSource, base,
+	                                                     scope.getPreprocessorDefinitions(), nullptr, false, &lines);
+
+	if (!status.wasOk())
+		throw status;
+
 	jit::Preprocessor pp(graphSource);
 	pp.setCurrentFileName(source.getFullPathName());
 	pp.preserveDirectives = !singleNetwork;
 	pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 	String expanded;
-	UriLocation base;
-	base.processorId = getUriProcessorId();
-	base.uri = source.getFullPathName();
-	auto analysis = jit::Diagnostics::prepare({ graphSource, base, getChannelCount(), singleNetwork },
-	                                          pp, expanded, !singleNetwork);
+	jit::Diagnostics::Source input { graphSource, base, getChannelCount(), singleNetwork, project->sourceLibraries };
+	input.sourceLines = std::move(lines);
+	auto analysis = jit::Diagnostics::prepare(input, pp, expanded, !singleNetwork);
 	StringArray seen;
 	auto report = [&](UriError issue)
 	{
-		String key = String(issue.charIndex) + ":" + issue.errorMessage;
-		for (auto& frame : issue.callstack)
-		{
-			key << ":" << frame.second.charIndex;
-			const auto prefix = graphSource.substring(0, frame.second.charIndex);
-			frame.second.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-			frame.second.col = prefix.length() - prefix.lastIndexOfChar('\n');
-		}
+		String key = issue.uri + ":" + String(issue.charIndex) + ":" + issue.errorMessage;
+		for (const auto& frame : issue.callstack)
+			key << ":" << frame.second.uri << ":" << frame.second.charIndex;
 		if (seen.addIfNotAlreadyThere(key)) logUriError(SourceType::Compilation, issue);
 	};
 	bool failed = false;
@@ -957,7 +1010,7 @@ int CommandLineRunner::compile()
 	const bool publish = selectedMode.action == Action::Compile;
 	const auto destination = publish ? getFileWithFallbackFromInputFile(Options::OutputFile, ".snob") : File();
 	const bool paired = publish && hasOption(Options::Polyphonic);
-	if (paired || (publish && networkSource.isEmpty() && project.isNetworkFile(destination)))
+	if (paired || (publish && networkSource.isEmpty() && project->isNetworkFile(destination)))
 		options[Options::WrapNodeClass] = {};
 	if (publish && destination == inputFile)
 		throw UriError::fail("Cannot overwrite input: " + destination.getFullPathName());
@@ -1099,7 +1152,9 @@ int CommandLineRunner::performRun()
 
 	if (!compiler->compile(*metadata))
 	{
-		logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
+		// A mapped diagnostic is authoritative. The plain Result can still name a generated line.
+		if (errorCode == 0)
+			logError(compiler->selectedBackend->getLastCompileResult().getErrorMessage());
 		logError("compilation failed");
 		return 1;
 	}
@@ -1225,7 +1280,7 @@ int CommandLineRunner::processInstance(CommandLineSession* compiler, StockJavasc
 			logError("--trace requires a new CSV file path");
 			return 1;
 		}
-		if (trace != File() && project.active() && trace.isAChildOf(project.root))
+		if (trace != File() && project->active() && trace.isAChildOf(project->root))
 		{
 			if (auto r = trace.getParentDirectory().createDirectory(); r.failed())
 				throw UriError::fail(r.getErrorMessage());
@@ -1568,9 +1623,9 @@ int CommandLineRunner::create()
 	}
 
 	auto jsFile = f.withFileExtension(".js");
-	if (project.active())
+	if (project->active())
 	{
-		jsFile = project.resolve(jsFile.getFileName(), ProjectContext::Resource::Metadata);
+		jsFile = project->resolve(jsFile.getFileName(), ProjectContext::Resource::Metadata);
 		if (getOption(Options::OutputFile).startsWith("{PROJECT_FOLDER}"))
 			if (auto r = f.getParentDirectory().createDirectory(); r.failed())
 				throw UriError::fail(r.getErrorMessage());
@@ -1784,7 +1839,7 @@ int CommandLineRunner::create()
 	return 0;
 }
 
-SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri)
+SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const String& uri, String* resolved)
 {
 	SnexCallableObjectBase::CreateData cd;
 	cd.url.first = networkSource.isNotEmpty() ? networkId : input::instanceId(uri);
@@ -1792,8 +1847,23 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.url.second.uri = uri;
 
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
-	const auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
+	auto text = uri.endsWithIgnoreCase(".snob") || selectedMode.action == Action::Create
 		? String() : (networkSource.isNotEmpty() ? networkSource : getUriContent(uri).second);
+
+	if (resolved && networkSource.isEmpty() && project->sourceLibraries && text.contains("#include"))
+	{
+		jit::GlobalScope scope;
+		scope.setPreprocessorDefinitions(preprocessors, false);
+		auto original = text;
+		auto status = jit::SourceLibraries::prepareHandwritten(project->sourceLibraries, text, cd.url.second,
+			scope.getPreprocessorDefinitions(), &cd.linkedNamespaces, false, &cd.sourceLines);
+
+		if (!status.wasOk())
+			throw status;
+
+		if (text != original)
+			*resolved = text;
+	}
 	if (text.contains("#parameters") || text.contains("#endparameters") || text.contains("#graph") ||
 	    text.contains("setParameter"))
 	{
@@ -1804,7 +1874,11 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 		pp.addDefinitionsFromScope(scope.getPreprocessorDefinitions());
 		pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
 		String processed;
-		auto analysis = jit::Diagnostics::prepare({ text, cd.url.second, getChannelCount() }, pp, processed);
+		jit::Diagnostics::Source input { text, cd.url.second, getChannelCount(), false, project->sourceLibraries };
+		input.sourceLines = cd.sourceLines;
+		// Report the graph generation boundary here, before a standalone JIT pass loses project imports.
+		const bool executable = selectedMode.action == Action::Compile || selectedMode.action == Action::Process;
+		auto analysis = jit::Diagnostics::prepare(input, pp, processed, executable && text.contains("#graph"));
 		for (const auto& issue : analysis->blockIssues)
 		{
 			if (issue.errorType == UriError::Error) throw issue;
@@ -1823,8 +1897,8 @@ SnexCallableObjectBase::CreateData CommandLineRunner::makeCreateData(const Strin
 	cd.preprocessors = preprocessors;
 	cd.rootDirectory = getFile("");
 #if !SNEX_CLI_EMBEDDED
-	if (project.inventory && !project.inventory->nodes.empty())
-		cd.projectNodes = std::make_shared<ProjectProvider>(project.inventory);
+	if (project->inventory && !project->inventory->nodes.empty())
+		cd.projectNodes = std::make_shared<ProjectProvider>(project->inventory);
 #endif
 	// Compile and process must select the same voice specialization before wrapping.
 	polyHandler.setEnabled(hasOption(Options::Polyphonic));
@@ -1847,7 +1921,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	auto f = wildcard;
 
 	if(wildcard == "default")
-		f = String(project.active() ? "{PROJECT_FOLDER}" : "renders/")
+		f = String(project->active() ? "{PROJECT_FOLDER}" : "renders/")
 		    + "{input}-{backend}-{sampleRate}Hz-{channels}ch-{blockSize}-{oversampling}x.wav";
 
 	f = f.replace("{input}", input::instanceId(getInputUri()) + renderSuffix);
@@ -1858,7 +1932,7 @@ File CommandLineRunner::getProcessOutputFile(PrepareSpecs ps, const String& wild
 	f = f.replace("{channels}", String(ps.numChannels));
 	f = f.replace("{blockSize}", String(ps.blockSize));
 	f = f.replace("{oversampling}", getOption(Options::Oversampling, "1"));
-	return f.startsWith("{PROJECT_FOLDER}") ? project.resolve(f, ProjectContext::Resource::Render) : getFile(f);
+	return f.startsWith("{PROJECT_FOLDER}") ? project->resolve(f, ProjectContext::Resource::Render) : getFile(f);
 }
 
 int CommandLineRunner::perform()
@@ -1897,7 +1971,7 @@ void CommandLineRunner::resolveBuildConfig(const BuildSettings& parent, const St
 	}
 	// The SNOB exporter serializes an empty pass list as O0, unlike a JIT session. Make the
 	// resolved project default explicit so a direct publication stays fresh when used as a child.
-	const bool publishing = project.active() && selectedMode.action == Action::Compile;
+	const bool publishing = project->active() && selectedMode.action == Action::Compile;
 	if (dependency.isEmpty() && !buildConfig.declared && !publishing)
 		return;
 	const auto& settings = buildConfig.settings;
@@ -1943,10 +2017,10 @@ int CommandLineRunner::performAction()
 			}
 			return executeCommands(commands, {}, selectedMode.modeName);
 		}
-		if (project.active() && (action == Action::Create || action == Action::Compile || action == Action::Process))
+		if (project->active() && (action == Action::Create || action == Action::Compile || action == Action::Process))
 		{
 			const auto source = getFileFromOption(action == Action::Create ? Options::OutputFile : Options::InputFile);
-			if (source.hasFileExtension("snex;snexpanded") && project.isNetworkFile(source))
+			if (source.hasFileExtension("snex;snexpanded") && project->isNetworkFile(source))
 				options[Options::WrapNodeClass] = {};
 		}
 #if !SNEX_CLI_EMBEDDED
@@ -1957,7 +2031,7 @@ int CommandLineRunner::performAction()
 		if (action == Action::Compile || action == Action::Validate || action == Action::Process)
 			prepareNetworkInput();
 #if !SNEX_CLI_EMBEDDED
-		if (project.inventory && (action == Action::Compile || action == Action::Process || action == Action::Run))
+		if (project->inventory && (action == Action::Compile || action == Action::Process || action == Action::Run))
 		{
 			buildConfig.settings.channels = getChannelCount();
 			resolveProjectInputs();
@@ -2003,6 +2077,9 @@ int CommandLineRunner::performAction()
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 		case Action::ExpandGraph:
 			return expandGraph();
+		case Action::TestCables:
+		case Action::TestLibrary:
+			return runSourceTests(selectedMode.action == Action::TestLibrary);
 #endif
 		case Action::Compile:
 			return compile();
@@ -2059,10 +2136,15 @@ std::unique_ptr<CommandLineSession> CommandLineRunner::createCompiler()
 		options[Options::WrapNodeClass] = {};
 	defaultsApplied = true;
 #endif
-	auto cd = makeCreateData(getInputUri());
+	String resolved;
+	auto cd = makeCreateData(getInputUri(), &resolved);
+#if SNEX_CLI_EMBEDDED
+	if (*item->linkedNamespaces != 0)
+		cd.linkedNamespaces = StringArray::fromTokens(String::fromUTF8(item->linkedNamespaces), ",", "");
+#endif
 
 	MultiBackendFactory f;
-	f.setBackend(getBackend(), networkSource);
+	f.setBackend(getBackend(), resolved.isEmpty() ? networkSource : resolved);
 	SnexCallableObjectBase::Ptr ptr;
 #if SNEX_CLI_EMBEDDED
 	if (getBackend() == Identifier("cpp"))
@@ -2107,7 +2189,7 @@ std::unique_ptr<MetadataProviderBase> CommandLineRunner::createMetadataProvider(
 		if (!isPowerOfTwo(factor))
 			throw UriError::fail("--oversample factor must be power of two");
 		auto engine = new StockJavascriptRuntimeCallable(uri, *this, source.resourceRoot, source.content.second,
-		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor, project.root);
+		                                                  getTestNamesFromEnum(), javascriptDefinitions(), factor, project->root);
 		engine->setIsPolyphonic(hasOption(Options::Polyphonic));
 
 		metadata.reset(engine);
@@ -2221,11 +2303,11 @@ int CommandLineRunner::parse(const StringArray& cliArgs)
 #if !SNEX_CLI_EMBEDDED
 	const auto cwd = getFile("");
 	if (!nestedInvocation && cwd.getChildFile("project_info.xml").existsAsFile())
-		project = ProjectContext(cwd);
-	if (project.active() && !nestedInvocation)
-		project.inventory = std::make_shared<ProjectInventory>(cwd, hasOption(Options::ClearCache));
+		project = new ProjectContext(cwd);
+	if (project->active() && !nestedInvocation)
+		project->inventory = new ProjectInventory(cwd, hasOption(Options::ClearCache));
 
-	if (project.active() && selectedMode.action == Action::Export && !hasOption(Options::OutputFile))
+	if (project->active() && selectedMode.action == Action::Export && !hasOption(Options::OutputFile))
 	{
 		options[Options::OutputFile] = "{PROJECT_FOLDER}" + getOption(Options::ProjectName, "SnexRunner");
 		selectedMode.options[Options::OutputFile] = ArgMode::Resolved;
@@ -2271,20 +2353,20 @@ File CommandLineRunner::getFileFromOption(Options o) const
 	}
 
 	using Resource = ProjectContext::Resource;
-	if (o == Options::Trace && project.active() && !filePath.containsAnyOf("/\\")
+	if (o == Options::Trace && project->active() && !filePath.containsAnyOf("/\\")
 	    && !filePath.startsWith("{PROJECT_FOLDER}"))
 		filePath = "{PROJECT_FOLDER}" + filePath;
 
 	if (filePath.startsWith("{PROJECT_FOLDER}"))
 	{
 		if (o == Options::Trace)
-			return project.resolve(filePath, Resource::Dump);
+			return project->resolve(filePath, Resource::Dump);
 		if (o == Options::RuntimeJavascript || (o == Options::InputFile && filePath.endsWithIgnoreCase(".js")))
-			return project.resolve(filePath, Resource::Metadata);
+			return project->resolve(filePath, Resource::Metadata);
 		if (o == Options::OutputFile && selectedMode.action == Action::Export)
-			return project.resolve(filePath, Resource::Export);
+			return project->resolve(filePath, Resource::Export);
 		if (o == Options::OutputFile && selectedMode.action == Action::Process)
-			return project.resolve(filePath, Resource::Render);
+			return project->resolve(filePath, Resource::Render);
 	}
 	return getFile(filePath);
 }
@@ -2346,6 +2428,9 @@ std::map<int, String> CommandLineRunner::getTestNamesFromEnum() const
 	source.baseLocation.processorId = getUriProcessorId();
 	source.baseLocation.uri = getInputUri();
 	source.numChannels = 2;
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	source.sourceLibraries = project->sourceLibraries;
+#endif
 	source.code = getUriContent(source.baseLocation.uri).second;
 
 	std::map<int, String> testNamesFromEnum;

@@ -50,11 +50,33 @@ BuildConfig inspectBuildConfig(const ProjectContext& project, const File& source
 	return config;
 }
 
-StringArray rebuildReasons(const ProjectInventory::Node& node, const File& source, const BuildConfig& config)
+StringArray rebuildReasons(const ProjectContext& project, const ProjectInventory::Node& node,
+                           const File& source, const BuildConfig& config)
 {
 	StringArray reasons;
 	if (node.thirdParty || node.error.isNotEmpty() || !source.existsAsFile()) return reasons;
 
+	// Export hashes the linked input, before voice specialization. Resolve it once for both variants.
+	String linkedHash;
+#if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (project.sourceLibraries && source.hasFileExtension("snex;snexpanded"))
+	{
+		auto text = input::readFile(source).second;
+		if (text.contains("#include"))
+		{
+			jit::GlobalScope scope;
+			scope.setPreprocessorDefinitions(config.settings.definitions, false);
+			UriLocation origin;
+			origin.uri = source.getFullPathName();
+			auto status = jit::SourceLibraries::prepareHandwritten(project.sourceLibraries, text, origin,
+			                                                     scope.getPreprocessorDefinitions());
+			if (status.wasOk())
+				linkedHash = snob::Artifact::hashSource(text);
+			else
+				reasons.add("Library resolution failed: " + status.errorMessage);
+		}
+	}
+#endif
 	const auto key = config.settings.key();
 	auto check = [&](const File& file, const var& metadata, const String& variant)
 	{
@@ -65,6 +87,8 @@ StringArray rebuildReasons(const ProjectInventory::Node& node, const File& sourc
 		}
 		if (source.getLastModificationTime() > file.getLastModificationTime())
 			reasons.add("Source newer than " + variant + " SNOB");
+		else if (linkedHash.isNotEmpty() && linkedHash != metadata["hash"].toString())
+			reasons.add("Changed linked source for " + variant + " SNOB");
 		auto stored = projectBuild::storedSettings(metadata);
 		if (!stored.definitions.isObject() || stored.key() != key)
 			reasons.add("Changed " + variant + " build settings");
@@ -81,7 +105,7 @@ StringArray rebuildReasons(const ProjectInventory::Node& node, const File& sourc
     conflict, and publication refreshes the inventory, invalidating all its node references. */
 struct CommandLineRunner::ProjectBuild
 {
-	explicit ProjectBuild(CommandLineRunner& runner) : root(runner), inventory(*runner.project.inventory) {}
+	explicit ProjectBuild(CommandLineRunner& runner) : root(runner), inventory(*runner.project->inventory) {}
 
 	CommandLineRunner& root;
 	ProjectInventory& inventory;
@@ -97,11 +121,22 @@ struct CommandLineRunner::ProjectBuild
 
 	StringArray sourceInputs(const CommandLineRunner& runner) const
 	{
-		const auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
-		                                                   : runner.getUriContent(runner.getInputUri()).second;
-		if (!text.contains("project") && !text.contains("#graph")) return {};
+		auto text = runner.networkSource.isNotEmpty() ? runner.networkSource
+		                                            : runner.getUriContent(runner.getInputUri()).second;
+		if (!text.contains("project") && !text.contains("#graph") && !text.contains("#include")) return {};
 		jit::GlobalScope scope;
 		scope.setPreprocessorDefinitions(runner.preprocessors);
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+		UriLocation origin;
+		origin.uri = runner.getInputUri();
+		auto status = jit::SourceLibraries::prepareHandwritten(runner.project->sourceLibraries, text, origin,
+		                                                     scope.getPreprocessorDefinitions());
+
+		if (!status.wasOk())
+			throw status;
+#endif
+		if (!text.contains("project") && !text.contains("#graph")) return {};
+
 		jit::Preprocessor source(text);
 		source.setCurrentFileName(runner.getInputUri());
 		jit::Preprocessor::PreparedSource prepared;
@@ -128,7 +163,7 @@ struct CommandLineRunner::ProjectBuild
 		ProjectInventory::Node missing;
 		const auto& node = found == inventory.nodes.end() ? missing : found->second;
 		if (node.error.isNotEmpty()) throw UriError::fail(node.error + ": " + path.joinIntoString(" -> "));
-		const auto source = node.thirdParty ? File() : projectSource(root.project, id);
+		const auto source = node.thirdParty ? File() : projectSource(*root.project, id);
 		if (source == File())
 		{
 			if (found == inventory.nodes.end())
@@ -141,7 +176,7 @@ struct CommandLineRunner::ProjectBuild
 			return;
 		}
 
-		auto child = std::make_unique<CommandLineRunner>(root.getFile(""), &root.project);
+		auto child = std::make_unique<CommandLineRunner>(root.getFile(""), root.project);
 		if (child->parse({ "compile", "--input:" + source.getFullPathName() }) != 0)
 			fail(*child, id);
 		child->buildOverrides = root.buildOverrides;
@@ -160,7 +195,7 @@ struct CommandLineRunner::ProjectBuild
 			child->options[Options::Polyphonic] = {};
 		}
 		if (source.hasFileExtension("snex;snexpanded")) child->options[Options::WrapNodeClass] = {};
-		auto reasons = rebuildReasons(node, source, config);
+		auto reasons = rebuildReasons(*root.project, node, source, config);
 		const bool rebuild = !reasons.isEmpty();
 		const bool poly = voices && config.polyphonic;
 		// A paired publication always produces both variants, even for a mono consumer.

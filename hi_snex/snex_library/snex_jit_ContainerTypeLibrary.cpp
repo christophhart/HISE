@@ -38,8 +38,8 @@ using namespace juce;
 namespace jit
 {
 
-ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, int numChannels) :
-	TemplateClassBuilder(c, NamespacedIdentifier("container").getChildId("chain"))
+ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, int numChannels, bool offline) :
+	TemplateClassBuilder(c, NamespacedIdentifier("container").getChildId(offline ? "offline" : "chain"))
 {
 	setDescription("Processes all nodes serially\n#### Template Parameters:\n"
 	               "- **ParameterClass**: a class template (parameter::xxx) that defines the parameter connections\n"
@@ -92,10 +92,21 @@ ContainerNodeBuilder::ContainerNodeBuilder(Compiler& c, int numChannels) :
 	addFunction(constructorFunction);
 
 	using Callback = Types::ScriptnodeCallbacks;
-	auto addCallback = [this, &c](Callback::ID id, int channels)
+	auto addCallback = [this, &c, offline](Callback::ID id, int channels)
 	{
 		auto f = Callback::getPrototype(&c, id, channels);
-		f.inliner = Inliner::createHighLevelInliner(f.id, defaultForwardInliner);
+		// Offline controls participate in preparation and reset but never receive audio or events.
+		if (offline && id != Callback::PrepareFunction && id != Callback::ResetFunction)
+		{
+			f.inliner = Inliner::createHighLevelInliner(f.id, [](InlineData* b)
+			{
+				auto d = b->toSyntaxTreeData();
+				d->target = new Operations::Noop(d->location);
+				return Result::ok();
+			});
+		}
+		else
+			f.inliner = Inliner::createHighLevelInliner(f.id, defaultForwardInliner);
 		addFunction([f](StructType*) { return f; });
 	};
 
@@ -150,6 +161,10 @@ Result ContainerLibraryBuilder::registerTypes()
 	ContainerNodeBuilder chain(c, numChannels);
 	SET_SNEX_DOCS(&chain, container::chain);
 	chain.flush();
+
+	ContainerNodeBuilder offline(c, numChannels, true);
+	offline.setDescription("Holds parameter-driven controls outside the audio path");
+	offline.flush();
 
 	return Result::ok();
 }
