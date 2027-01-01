@@ -333,6 +333,8 @@ struct TooltipWithArea : public Component,
 			else
 				currentDisplay = new Display(currentTooltip);
 
+			// Deferred language help can decline a token after the hover delay.
+			if (currentDisplay == nullptr) return;
 			root.addAndMakeVisible(currentDisplay);
 			currentDisplay->setTopLeftPosition(currentPosition);
 			

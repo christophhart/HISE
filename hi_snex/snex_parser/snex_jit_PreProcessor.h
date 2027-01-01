@@ -98,6 +98,7 @@ struct Preprocessor
 	bool hasActiveTestBlock = false;
 	/** Mask test sections before copying source into another library's compilation. */
 	String sourceWithoutTests() const;
+	const std::vector<Range<int>>& getTestRanges() const { return testRanges; }
 	/** Inspect active SNEX outside DSL blocks before macro substitution, at original offsets. */
 	std::function<void(int, const String&)> librarySource;
 	/** Handle active project includes before builtin namespace validation. */

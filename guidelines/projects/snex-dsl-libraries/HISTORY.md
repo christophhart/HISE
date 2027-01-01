@@ -315,3 +315,67 @@ using NewChain = current::myNode;
 - Verify a counter shared across suites survives an intervening cable test and starts fresh on the next run.
 - Check `unit_tests` member Javadoc and name fallback alongside suite descriptions for multiple assertions in one method.
 - Verify mixed cable and SNEX test order, failure documentation, original assertion locations and exclusion from exports. Cover CLI execution and examples.
+
+
+## L6.1 - Complete, document and navigate library symbols
+
+### Implementation reflection
+
+#### Discoveries
+
+- An unfinished namespace receiver could leave an empty graph model. Completion now recovers the import bindings for a bare :: and uses the existing model when available.
+- A shared private file does not identify a unique owner. Navigation passes the resolved release with the token and validates it against current owners. Direct ambiguous HISE opens offer a selector.
+
+<!-- end implementation reflection -->
+
+
+- accepted: Maintainer signed off editor services. Full integration testing remains planned on the main machine.
+
+- Reuse shared graph completion with `snex-interactive-graph` H5.3. Coordinate project-scoped services with `snex-external-editor`; external editor presentation stays there.
+- With the implicit libtest namespace removed, use conditional source ranges or the active compilation context for test-only symbols. Editor integration remains unverified.
+
+### Acceptance
+
+- Check consumer and author completion for DSL imports and SNEX angle includes, pins only in DSL imports, selected release and `#lib` Javadoc. Suggest only visible symbols otherwise, without auto-imports. Include native namespaces and members and verify test-only visibility.
+- Follow aliases and forwarding to the original declaration in the resolved release. Hover shows path and release, preferring public export Javadoc. Private files inherit navigation context; direct open infers a unique owner or asks for library and release.
+
+## L6.2 - Refresh project dependents on library changes
+
+### Implementation reflection
+
+#### Discoveries
+
+- HiseScript shadow parsing rebuilds the ordinary watch list. Library dependencies use the same ExternalScriptFile registry and reload mechanism but separate per-root watch sets, so an unsuccessful parse cannot drop the previous chain.
+
+<!-- end implementation reflection -->
+
+
+- accepted: Maintainer signed off dependency refresh. Full integration testing remains planned on the main machine.
+
+- Register resolved transitive library files with the consuming JavascriptProcessor's existing file watchers. Keep these registrations distinct from HiseScript includes when rebuilding watches. Prefer the current workspace consumer on direct open; never infer consumption from a UI connection alone.
+- Share project-scoped invalidation across embedded and external services. Refresh open reports from saved files; a project-wide snapshot refresh is sufficient. Do not track unsaved buffers across documents or automatically replace running consumer DSP.
+
+### Acceptance
+
+- On library F5 and external save, verify same-version and transitive edits refresh dependent diagnostics, completion and help without affecting another project. External saves never execute tests.
+
+## L6.3 - Validate and run libraries on F5 with shared test hover
+
+### Implementation reflection
+
+#### Discoveries
+
+- A dropdown-only graph can fail with no onInit script to propagate the error. Graph rebuilding now returns its failure to root compilation instead of clearing it on an empty snippet pass.
+
+<!-- end implementation reflection -->
+
+- accepted: Maintainer confirmed the HISE failure and retry check worked. Full integration testing is planned on the main machine after transfer.
+
+- Wire library F5 to the existing [DSL cable tests](SPEC.md#l52-dsl-cable-test-decisions) and [SNEX suites](SPEC.md#l53-snex-suite-decisions). Keep execution in the standalone compiler.
+
+### Acceptance
+
+- Without a consumer, validate a library with no tests and run mixed declarations in source order when present. Verify imports, discovery and external saves never run tests.
+- On explicit F5 save external files and validate the selected library (also from a private file). Only after success call compileFromF5() on the associated consumer. Check two consumers sharing a library: only the selected one rebuilds. An unrelated UI anchor never recompiles.
+- Break compilation in a transitive library. Verify the associated processor reports root compilation failure and stops stale DSP, but retains the include chain, watches and retry target. Fix the file and press F5 again without reopening or reattaching it. Separately verify an assertion-only failure blocks the rebuild without stopping running DSP.
+- Compare hover and failure reports: `run` Javadoc, then referenced method or `using` documentation, then name or expression. Check assertion labels, locations and distinct bare probe identities.

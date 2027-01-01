@@ -140,6 +140,25 @@ static void describe(Tree& scope, Node& node)
 }
 }
 
+std::pair<Range<int>, String> Diagnostics::Report::testHelpAt(int offset) const
+{
+	for (const auto& graph : graphs)
+	{
+		for (const auto& test : graph.testHelp)
+		{
+			if (!test.range.contains(offset)) continue;
+			auto label = test.description;
+			if (label.isEmpty() && rootScope)
+				for (auto* child : *rootScope)
+					if (child->category == Identifier("function") && child->id.toString() == test.suiteName)
+						label = child->data->getProperty("documentation").toString();
+			if (label.isEmpty()) label = test.suiteName + "()";
+			return { test.range, label };
+		}
+	}
+	return {};
+}
+
 void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& processed, bool expand)
 {
 	using namespace source_analysis;
@@ -182,12 +201,14 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 		blockIssues.addArray(output.errors);
 		blockIssues.addArray(output.warnings);
 	};
+	const bool author = !expand && source.sourceLibraries && source.libraryOwner.endsWith(".snexlib") &&
+	                    source.baseLocation.uri.endsWith(".snexlib");
 	StringArray declared;
 	for (const auto& block : pp.blocksFound)
 	{
 		if (block.library)
 		{
-			issue(block.header, "Unresolved #lib block");
+			if (!author) issue(block.header, "Unresolved #lib block");
 			continue;
 		}
 		if (!block.parameters) continue;
@@ -297,8 +318,10 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 	std::unique_ptr<scriptnode::metadata::Catalogue> catalogue;
 	for (const auto& block : pp.blocksFound)
 	{
-		if (block.parameters || block.library || (source.singleNetwork && graphCount != 1)) continue;
+		if (block.parameters || (block.library && !author) || (source.singleNetwork && graphCount != 1)) continue;
 		auto input = makeInput(block);
+		if (block.library && block.name.isEmpty())
+			input.graphId = source.sourceLibraries->getOrCreate()->libraryRoot(source.libraryOwner).id;
 		input.available = &embeddedNodes;
 		if (!ids.addIfNotAlreadyThere(input.graphId)) issue(block.header, "Duplicate graph ID: " + input.graphId);
 		if (!catalogue)
@@ -309,6 +332,17 @@ void Diagnostics::Report::resolveBlocks(const Preprocessor& pp, const String& pr
 				issue(block.header, r.getErrorMessage());
 				break;
 			}
+		}
+		if (block.library)
+		{
+			// Authoring only: bind declarations and imports without expanding a network or executing runs.
+			auto libraries = source.sourceLibraries->getOrCreate();
+			auto bound = libraries->bindAuthor(input, *catalogue, pp.getScopeDefinitions());
+			blockIssues.addArray(bound.consumer.errors);
+			auto model = Graph::authorModel(bound.consumer);
+			model.block = { block.header, input.locationAt(input.source.length()).charIndex + 1 };
+			graphs.push_back(std::move(model));
+			continue;
 		}
 		auto result = SourceLibraries::processGraph(source.sourceLibraries, input, *catalogue,
 		                                            !expand && !source.singleNetwork, &pp);

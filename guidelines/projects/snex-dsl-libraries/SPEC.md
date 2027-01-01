@@ -178,7 +178,9 @@ debugging to decide what additional information to retain.
   to one placement.
 - Refresh dependent diagnostics, completion and help on library F5 or external save, including same-version and
   transitive changes. Do not track unsaved buffers across documents. External saves do not execute tests.
-  Automatic replacement of running consumer DSP is not part of this decision.
+  A project-wide snapshot refresh is sufficient. Use the existing ExternalScriptFile registry and processor
+  watchers for resolved transitive library dependencies, not a second reverse index or polling system.
+  External saves refresh editor state without automatically replacing running consumer DSP.
 
 - Wire F5 and hover to the [DSL test results](#l52-dsl-cable-test-decisions) and [SNEX suites](#l53-snex-suite-decisions).
 
@@ -187,8 +189,17 @@ debugging to decide what additional information to retain.
 The standalone compiler owns execution and validation. L6 supplies the F5 trigger.
 
 F5 compiles and validates the library independently of any consumer and runs explicitly declared tests in order.
-Without tests it only validates. Discovery and consumer imports do not run tests. Test-only code stays out of
-consumers and exports.
+Without tests the library pass only validates. Discovery and consumer imports do not run tests. Test-only
+code stays out of consumers and exports.
+
+For explicit library F5 in HISE, save external files first, as for HiseScript includes. From a private file,
+validate its selected owning release. Only after successful validation and tests, call `compileFromF5()` on
+one associated consuming processor. Prefer the navigation context, then the current workspace consumer,
+then a matching watcher. A UI anchor alone is not a consumer. Never fan out to all processors. If there is
+no consumer, stop after the standalone pass. On a library compilation failure, put the associated processor
+in its normal root compilation failure state and stop stale DSP. Preserve the include chain, file watches
+and retry target across failure so fixing the same file and pressing F5 recovers without reopening it.
+A failed test assertion after successful compilation still blocks the rebuild without stopping running DSP.
 
 ```cpp
 namespace mystuff

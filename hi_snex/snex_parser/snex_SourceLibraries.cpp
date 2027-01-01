@@ -14,7 +14,8 @@ namespace snex
 {
 namespace jit
 {
-SourceLibraries::Provider::Provider(const File& projectRoot) : root(projectRoot)
+SourceLibraries::Provider::Provider(const File& projectRoot, std::function<void(const File&)> callback) :
+	root(projectRoot), onDependency(std::move(callback))
 {
 }
 
@@ -26,9 +27,19 @@ SourceLibraries::Provider::Provider(const String& key, Files sources) :
 SourceLibraries::Ptr SourceLibraries::Provider::getOrCreate()
 {
 	if (snapshot == nullptr && root != File())
+	{
 		snapshot = new SourceLibraries(root);
+		snapshot->onDependency = std::move(onDependency);
+	}
 
 	return snapshot;
+}
+
+void SourceLibraries::recordDependency(const Target& target) const
+{
+	if (!onDependency || target.path.isEmpty()) return;
+	const auto absolute = resolvePath(target.path);
+	if (absolute.isNotEmpty()) onDependency(File(absolute));
 }
 
 StringArray SourceLibraries::getPublicIds() const
@@ -192,6 +203,28 @@ struct SourceLibraries::Helpers
 		}
 	}
 };
+
+StringArray SourceLibraries::getImportIds(const String& from) const
+{
+	auto ids = getPublicIds();
+	const auto dir = Helpers::directory(from);
+	if (dir.isEmpty()) return ids;
+	for (const auto& family : families)
+		if (Helpers::directory(family.first) == dir && family.second.error.isEmpty())
+			ids.addIfNotAlreadyThere(family.first.substring(dir.length()));
+	return ids;
+}
+
+StringArray SourceLibraries::getVersions(const String& from, const String& id) const
+{
+	StringArray versions;
+	Dependencies deps;
+	auto target = select(deps, from, id);
+	if (target.error.isEmpty())
+		for (const auto& release : families.at(target.family).releases)
+			if (release.first.isNotEmpty()) versions.add(release.first);
+	return versions;
+}
 
 SourceLibraries::SourceLibraries(const File& root) : project(root.getFullPathName())
 {
@@ -381,20 +414,98 @@ const String* SourceLibraries::read(const Target& target) const
 	return target.path.isEmpty() || it == files.end() || rejected.count(target.path) ? nullptr : &it->second;
 }
 
+String SourceLibraries::relativePath(const String& path) const
+{
+	auto local = path.startsWithIgnoreCase("file:") ? URL(path).getLocalFile().getFullPathName() : path;
+	if (File::isAbsolutePath(local))
+	{
+		if (!File::isAbsolutePath(project)) return {};
+		const auto folder = File(project).getChildFile("DspNetworks/Libraries");
+		if (!File(local).isAChildOf(folder)) return {};
+		local = File(local).getRelativePathFrom(folder);
+	}
+	local = local.replaceCharacter('\\', '/');
+	return files.count(local) && !rejected.count(local) ? local : String();
+}
+
+String SourceLibraries::resolvePath(const String& path) const
+{
+	const auto relative = relativePath(path);
+	if (relative.isEmpty() || !File::isAbsolutePath(project)) return relative;
+	return File(project).getChildFile("DspNetworks/Libraries").getChildFile(relative).getFullPathName();
+}
+
+SourceLibraries::Provider::Ptr SourceLibraries::withDocument(const String& path, const String& code) const
+{
+	const auto relative = relativePath(path);
+	if (relative.isEmpty() || files.at(relative) == code) return nullptr;
+	Provider::Ptr overlay = new Provider(File());
+	auto& view = overlay->snapshot;
+	view = new SourceLibraries(File());
+	view->project = project;
+	view->files = files;
+	view->files[relative] = code;
+	view->rejected = rejected;
+	view->issues = issues;
+	view->families = families;
+	return overlay;
+}
+
+StringArray SourceLibraries::getOwners(const String& path) const
+{
+	StringArray owners;
+	const auto wanted = relativePath(path);
+	if (!wanted.endsWithIgnoreCase(".snex")) return owners;
+
+	// Only private-file opens need the reverse lookup. Follow quoted includes, never imports.
+	std::map<String, StringArray> parents;
+	for (const auto& file : files)
+	{
+		if (rejected.count(file.first) || !file.second.contains("#include")) continue;
+		Preprocessor pp(file.second);
+		pp.setCurrentFileName(file.first);
+		pp.compileLibrarySuites = true;
+		pp.libraryInclude = [&](int, const String& name, bool quoted)
+		{
+			if (quoted)
+			{
+				Dependencies deps;
+				auto child = include(deps, file.first, name);
+				if (child.error.isEmpty()) parents[child.path].addIfNotAlreadyThere(file.first);
+			}
+			return true;
+		};
+		auto definitions = GlobalScope::getDefaultDefinitions();
+		pp.processWithResult(definitions, true);
+	}
+
+	StringArray pending { wanted };
+	for (int i = 0; i < pending.size(); ++i)
+	{
+		for (const auto& parent : parents[pending[i]])
+		{
+			if (parent.endsWith(".snexlib")) owners.addIfNotAlreadyThere(resolvePath(parent));
+			else pending.addIfNotAlreadyThere(parent);
+		}
+	}
+	return owners;
+}
+
 SourceLibraries::Target SourceLibraries::libraryRoot(const String& uri) const
 {
 	Target root;
-	const auto path = uri.replaceCharacter('\\', '/');
+	const auto path = (uri.startsWithIgnoreCase("file:") ? URL(uri).getLocalFile().getFullPathName() : uri)
+		.replaceCharacter('\\', '/');
 	root.path = path.fromLastOccurrenceOf("/", false, false);
 	root.id = root.path.upToFirstOccurrenceOf(".", false, false);
 
 	if (files.count(path))
 		root.path = path;
-	else if (File::isAbsolutePath(project) && File::isAbsolutePath(uri))
+	else if (File::isAbsolutePath(project) && File::isAbsolutePath(path))
 	{
 		const auto folder = File(project).getChildFile("DspNetworks/Libraries");
-		if (File(uri).isAChildOf(folder))
-			root.path = File(uri).getRelativePathFrom(folder).replaceCharacter('\\', '/');
+		if (File(path).isAChildOf(folder))
+			root.path = File(path).getRelativePathFrom(folder).replaceCharacter('\\', '/');
 		else
 			return root;
 	}
@@ -588,6 +699,7 @@ struct SourceLibraries::Traversal
 				if (target.error.isNotEmpty())
 					throw hise::UriError::fail(target.error);
 				path = target.path;
+				owner.sources.recordDependency(target);
 				text = *owner.sources.read(target);
 			}
 			else
@@ -863,6 +975,36 @@ struct SourceLibraries::Traversal
 		}
 	}
 
+	Document& loadDocument(const Target& target)
+	{
+		auto inserted = documents.try_emplace(target.path);
+		auto& document = inserted.first->second;
+		if (!inserted.second) return document;
+
+		// Register the entry before any parse error can interrupt the include chain.
+		sources.recordDependency(target);
+		document = sources.readBlocks(target, definitions);
+		if (!document.errors.isEmpty() || document.includes.isEmpty()) return document;
+
+		Implementation implementation { *this };
+		try
+		{
+			implementation.load(target, document);
+		}
+		catch (hise::UriError& e)
+		{
+			e.uri = implementation.active[implementation.active.size() - 1];
+			document.errors.add(e);
+		}
+		catch (ParserHelpers::Error& e)
+		{
+			auto error = hise::UriError::fail(e.errorMessage);
+			error.uri = implementation.active[implementation.active.size() - 1];
+			document.errors.add(error);
+		}
+		return document;
+	}
+
 	Graph::Resolver getResolver(const Target& from, const String& graphId)
 	{
 		return [this, from, graphId](const Graph::Import& request, Array<hise::UriError>& errors) -> Graph::Interface
@@ -898,34 +1040,7 @@ struct SourceLibraries::Traversal
 			else if (request.pin.isNotEmpty() && request.pin != from.version)
 				return fail("Missing same-file release: " + block + ":" + request.pin);
 
-			auto inserted = documents.try_emplace(target.path);
-			auto& document = inserted.first->second;
-
-			if (inserted.second)
-			{
-				document = sources.readBlocks(target, definitions);
-
-				if (document.errors.isEmpty() && !document.includes.isEmpty())
-				{
-					Implementation implementation { *this };
-
-					try
-					{
-						implementation.load(target, document);
-					}
-					catch (hise::UriError& e)
-					{
-						e.uri = implementation.active[implementation.active.size() - 1];
-						document.errors.add(e);
-					}
-					catch (ParserHelpers::Error& e)
-					{
-						auto error = hise::UriError::fail(e.errorMessage);
-						error.uri = implementation.active[implementation.active.size() - 1];
-						document.errors.add(error);
-					}
-				}
-			}
+			auto& document = loadDocument(target);
 
 			auto propagate = [&](const Array<hise::UriError>& issues) -> Graph::Interface
 			{
@@ -1035,6 +1150,7 @@ struct SourceLibraries::Traversal
 			if (it != declarations.end())
 			{
 				use.target->location = it->second;
+				use.target->implementationOwner = sourceUri(owners.at(use.target->wrappedId));
 				use.target->declaration = Range<int>::withStartAndLength(it->second.charIndex, use.target->name.length());
 			}
 		}
@@ -1140,6 +1256,30 @@ scriptnode::dsl::Compiler::Output SourceLibraries::compileLibraryTests(const Pro
 	return Traversal::expand(input, catalogue, traversal.result, false);
 }
 
+SourceLibraries::Composition SourceLibraries::bindAuthor(const scriptnode::dsl::Compiler::Input& input,
+	const scriptnode::metadata::Catalogue& catalogue, const ExternalPreprocessorDefinition::List& definitions) const
+{
+	Traversal traversal { *this, catalogue, definitions };
+	const auto root = libraryRoot(input.origin.uri);
+	auto& document = traversal.loadDocument(root);
+	auto author = input;
+	author.version = root.version;
+	if (author.graphId.isEmpty()) author.graphId = root.id;
+	if (auto it = document.blocks.find(author.graphId); it != document.blocks.end())
+		author.blockDeclaration = it->second.blockDeclaration;
+	if (input.available) document.nodes.insert(input.available->begin(), input.available->end());
+	author.available = &document.nodes;
+	traversal.active.emplace_back(root.path, author.graphId);
+	traversal.result.consumer = traversal.visit(root, author);
+	for (const auto& node : document.nodes)
+	{
+		const auto id = node.second.factoryPath.fromLastOccurrenceOf(".", false, false);
+		if (auto it = traversal.declarations.find(id); it != traversal.declarations.end())
+			traversal.result.consumer.scope.wrappedImports.emplace(node.first, it->second);
+	}
+	return std::move(traversal.result);
+}
+
 SourceLibraries::Composition SourceLibraries::bind(const scriptnode::dsl::Compiler::Input& input,
                                                   const scriptnode::metadata::Catalogue& catalogue,
                                                   const ExternalPreprocessorDefinition::List& definitions) const
@@ -1189,7 +1329,8 @@ scriptnode::dsl::Compiler::Output SourceLibraries::processGraph(const Provider::
 
 hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider, String& code,
 	const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions,
-	StringArray* linkedNamespaces, bool compileLibrarySuites, SourceLines* lines)
+	StringArray* linkedNamespaces, bool compileLibrarySuites, SourceLines* lines,
+	scriptnode::dsl::Compiler::LibrarySymbol::Scope* interfaces)
 {
 	using Graph = scriptnode::dsl::Compiler;
 	using Error = hise::UriError;
@@ -1329,6 +1470,7 @@ hise::UriError SourceLibraries::prepareHandwritten(const Provider::Ptr& provider
 				return errors.getFirst();
 
 			traversal.collect(entry.target->location.uri, native, visited);
+			if (interfaces) interfaces->emplace(item.first, entry.target);
 			expose(expose, item.first, *entry.target);
 		}
 

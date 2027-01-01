@@ -256,7 +256,9 @@ public:
 
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 		/** Rebuild the processor's SNEX-backed networks on F5 under voice suspension. */
-		void recompileGraphs();
+		hise::UriError recompileGraphs();
+		/** Stop processing without losing the source or active selection needed by F5. */
+		void stopGraphsForRetry();
 #endif
 
 		void setActiveNetwork(DspNetwork* n);

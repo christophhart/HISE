@@ -49,6 +49,145 @@ CodeEditorPanel::~CodeEditorPanel()
 }
 
 
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+static bool isSnexLibraryFile(MainController* mc, const File& file)
+{
+	const auto root = mc->getCurrentFileHandler().getRootFolder();
+	return root != File() && file.hasFileExtension("snex;snexlib") &&
+	       file.isAChildOf(root.getChildFile("DspNetworks/Libraries"));
+}
+
+// A library tab owns an authoring session, never a running script object or graph placement.
+struct LibraryEditorSession final : public snex::SnexSession
+{
+	struct Source final : public FileCodeProvider
+	{
+		explicit Source(ExternalScriptFile::Ptr f) : FileCodeProvider(f->getFile()), script(f) {}
+
+		std::pair<bool, String> getContent(const String&) const override
+		{
+			return { true, script->getFileDocument().getAllContent() };
+		}
+
+		bool saveCode(const String&) override
+		{
+			script->saveFile();
+			return true;
+		}
+
+		ExternalScriptFile::Ptr script;
+	};
+
+	LibraryEditorSession(MainController* mc_, const CreateData& cd, ExternalScriptFile::Ptr file) :
+		SnexSession(cd, std::make_unique<Source>(file)), mc(mc_) {}
+
+	snex::jit::SourceLibraries::Provider::Ptr getSourceLibraries() override
+	{
+		const auto root = mc->getCurrentFileHandler().getRootFolder();
+		if (root == File()) return nullptr;
+		// An author can have dependencies even before any running processor imports this release.
+		WeakReference<Processor> chain(mc->getMainSynthChain());
+		return new snex::jit::SourceLibraries::Provider(root, [chain, root](const File& dependency)
+		{
+			// The same immutable snapshot can be read again by the standalone test worker.
+			auto* messages = MessageManager::getInstanceWithoutCreating();
+			if (!messages || !messages->isThisTheMessageThread() || !chain) return;
+			auto* controller = chain->getMainController();
+			if (controller->getCurrentFileHandler().getRootFolder() == root)
+				controller->getExternalScriptFile(dependency, true);
+		});
+	}
+
+	void runTests(snex::ui::SnexSessionEditor& editor, JavascriptProcessor* anchor)
+	{
+		const auto file = editor.getSourceFile();
+		const auto root = mc->getCurrentFileHandler().getRootFolder();
+		if (!isSnexLibraryFile(mc, file)) return;
+		mc->checkLibraryFiles();
+		mc->saveAllExternalFiles();
+		mc->libraryFilesChanged.sendMessage(sendNotificationSync, root);
+
+		// Use the just-refreshed saved snapshot, including the selected private file's release.
+		const auto source = editor.getLibrarySource();
+		errorProvider.clearUriErrors(UriError::Compilation);
+		if (source.libraryOwner.isEmpty())
+		{
+			auto error = UriError::fail("Choose an owning library release before running tests");
+			error.fillLocation(editor.getEditor().editor.getTextDocument().getBaseLocation());
+			errorProvider.logUriError(UriError::Compilation, error);
+			debugToConsole(dynamic_cast<Processor*>(anchor), error.toConsoleMessage());
+			return;
+		}
+
+		const File release(source.libraryOwner);
+		JavascriptProcessor* workspace = nullptr;
+		if (auto connection = editor.findParentComponentOfClass<ComponentWithBackendConnection>())
+			if (auto window = connection->getBackendRootWindow())
+				workspace = dynamic_cast<JavascriptProcessor*>(window->getCurrentWorkspaceProcessor());
+
+		JavascriptProcessor* consumer = nullptr;
+		Processor::Iterator<JavascriptProcessor> processors(mc->getMainSynthChain(), false);
+		while (auto candidate = processors.getNextProcessor())
+		{
+			if (!candidate->watchesLibrary(release)) continue;
+			if (candidate->getUriProcessorId() == editor.navigationProcessorId)
+			{
+				consumer = candidate;
+				break;
+			}
+			if (!consumer || candidate == workspace) consumer = candidate;
+		}
+
+		WeakReference<JavascriptProcessor> target(consumer);
+		WeakReference<JavascriptProcessor> host(anchor);
+		Component::SafePointer<snex::ui::SnexSessionEditor> author(&editor);
+		mc->enqueueLibraryValidation([source, target, host, author, root, release]()
+		{
+			auto result = snex::jit::runLibraryTests(source);
+			// A queued successful pass must not install a different, untested revision.
+			const bool stale = result.error.wasOk() &&
+				!source.sourceLibraries->getOrCreate()->sameSnapshot(snex::jit::SourceLibraries(root));
+			MessageManager::callAsync([result, target, host, author, root, release, stale]()
+			{
+				auto p = dynamic_cast<Processor*>(host.get());
+				if (!p || p->getMainController()->getCurrentFileHandler().getRootFolder() != root) return;
+				if (stale)
+				{
+					debugToConsole(p, "Library sources changed during validation. Press F5 again.");
+					return;
+				}
+				const bool connected = target != nullptr && target->watchesLibrary(release);
+				if (result.summary.isNotEmpty()) debugToConsole(p, result.summary);
+				if (author) author->session->errorProvider.clearUriErrors(UriError::Compilation);
+				auto report = [&](UriError error)
+				{
+					error.sourceType = UriError::None;
+					if (author) author->session->errorProvider.logUriError(UriError::Compilation, error);
+					debugToConsole(p, error.toConsoleMessage());
+				};
+				for (const auto& issue : result.issues) report(issue);
+				if (result.error.wasOk())
+				{
+					if (connected) target->compileFromF5();
+				}
+				else if (!result.assertionFailed)
+				{
+					report(result.error);
+					if (connected)
+					{
+						auto error = result.error.withProcessorId(target.get());
+						error.sourceType = UriError::None;
+						target->failLibraryCompilation(error);
+					}
+				}
+			});
+		});
+	}
+
+	MainController* mc;
+};
+#endif
+
 // Keep the selector, navigation and virtual debug document offsets in the same index space.
 static Array<ExternalScriptFile::Ptr> getEditorScriptFiles(MainController* mc, JavascriptProcessor* processor)
 {
@@ -57,6 +196,13 @@ static Array<ExternalScriptFile::Ptr> getEditorScriptFiles(MainController* mc, J
 	{
 		auto file = mc->getExternalScriptFile(i);
 		if (file == nullptr) continue;
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+		if (isSnexLibraryFile(mc, file->getFile()))
+		{
+			files.add(file);
+			continue;
+		}
+#endif
 		if (file->getFile().hasFileExtension("snex") && !processor->watchesScriptFile(file.get()))
 			continue;
 		files.add(file);
@@ -132,14 +278,27 @@ Component* CodeEditorPanel::createContentComponent(int index)
 			auto f = ef->getFile();
 			scriptPath = f.getFullPathName();
 
-			if (f.hasFileExtension(".h;.snex"))
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+			const bool library = isSnexLibraryFile(getMainController(), f);
+#else
+			const bool library = false;
+#endif
+			if (library || f.hasFileExtension(".h;.snex"))
 			{
 				auto jp = dynamic_cast<JavascriptProcessor*>(getProcessor());
 
 				auto s = jp->getFirstSnexSession(f);
 				auto* document = &ef->getFileDocument();
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-				if (debug != nullptr)
+				if (library)
+				{
+					snex::SnexCallableObjectBase::CreateData cd;
+					cd.url.first = "Library";
+					cd.url.second.processorId = jp->getUriProcessorId();
+					cd.url.second.uri = scriptPath;
+					s = new LibraryEditorSession(getMainController(), cd, ef);
+				}
+				else if (debug != nullptr)
 				{
 					s = debug.get();
 					document = &debug->getDocument();
@@ -175,8 +334,33 @@ Component* CodeEditorPanel::createContentComponent(int index)
 					if (scaleFactor != -1.0f)
 						textEditor.setScaleFactor(scaleFactor);
 
-					se->onCompileRequested = [jp, jtp](const String&, bool fromF5)
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+					const auto root = mc->getCurrentFileHandler().getRootFolder();
+					if (library) jp->ensureExternalReloader();
+					mc->libraryFilesChanged.addListener(*se, [root](snex::ui::SnexSessionEditor& e, File changedRoot)
 					{
+						if (root == changedRoot) e.refreshDiagnostics();
+					}, false);
+					se->openDefinition = [mc, jp, se](const UriLocation& target, const String& owner)
+					{
+						mc->getExternalScriptFile(File(target.uri), true);
+						auto loc = target;
+						loc.processorId = se->navigationProcessorId.isNotEmpty() ? se->navigationProcessorId
+						                                                        : jp->getUriProcessorId();
+						return PopupIncludeEditor::gotoUriLocation(jp, &se->getEditor(), loc, owner);
+					};
+#endif
+					se->onCompileRequested = [jp, jtp, se](const String&, bool fromF5)
+					{
+#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+						if (auto author = dynamic_cast<LibraryEditorSession*>(se->session.get()))
+						{
+							if (fromF5) author->runTests(*se, jp);
+							else author->mc->libraryFilesChanged.sendMessage(sendNotificationAsync,
+								author->mc->getCurrentFileHandler().getRootFolder());
+							return;
+						}
+#endif
 						jtp->addJob(JavascriptThreadPool::Task::Compilation, jp, [fromF5](JavascriptProcessor* owner)
 						{
 							if (fromF5) owner->compileFromF5();

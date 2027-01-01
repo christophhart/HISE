@@ -132,6 +132,29 @@ struct ModelBuilder
 	void collect()
 	{
 		model.block = { input.locationAt(0).charIndex, input.locationAt(input.source.length()).charIndex };
+		for (const auto& test : ast.tests)
+		{
+			// Use the parser's run / using documentation without building a disposable test network.
+			const auto label = test.description.isEmpty() && test.suiteName.isEmpty()
+				? input.source.substring(test.offset, test.end) : test.description;
+			auto range = span(test.offset, test.end);
+			if (test.suiteName.isEmpty()) range.setEnd(range.getStart() + 3);
+			model.testHelp.push_back({ range, label, test.suiteName });
+			auto collectProbes = [&](auto& self, const GraphAST::Outputs& outputs) -> void
+			{
+				for (const auto& slot : outputs)
+					for (const auto& stage : slot)
+					{
+						if (stage.probe)
+						{
+							auto text = label + ": " + stage.probe->label;
+							model.testHelp.push_back({ span(stage.offset, stage.end), text, {} });
+						}
+						self(self, stage.next);
+					}
+			};
+			collectProbes(collectProbes, test.input.outputs);
+		}
 		using Key = std::pair<int, String>;
 		std::map<Key, size_t> bindings;
 		auto add = [&](int scope, String name, String kind, int at, String prefix = {}) -> Model::Symbol&
@@ -222,5 +245,15 @@ struct ModelBuilder
 		}
 	}
 };
+
+Compiler::Model Compiler::authorModel(Bindings& bound)
+{
+	Model model;
+	model.graphId = bound.definition.graphId;
+	model.libraryScope = std::move(bound.scope);
+	model.libraryUses = std::move(bound.uses);
+	if (bound.syntax) ModelBuilder { bound.definition, model, *bound.syntax }.collect();
+	return model;
+}
 } // namespace dsl
 } // namespace scriptnode

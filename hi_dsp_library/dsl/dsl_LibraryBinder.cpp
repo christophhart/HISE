@@ -27,14 +27,37 @@ struct LibraryBinder
 	using Scope = Symbol::Scope;
 	using Ptr = Symbol::Ptr;
 	using Directive = Parser::Directive;
+	using Route = Symbol::Route;
+
+	static Route descend(Ptr current, const StringArray& parts, Route route)
+	{
+		for (int i = 1; current && i < parts.size(); ++i)
+		{
+			const auto& name = parts[i];
+			route.path << "::" << name;
+			if (auto it = current->routes.find(name); it != current->routes.end())
+			{
+				if (it->second.path.isNotEmpty()) route.path << " -> " << it->second.path;
+				if (route.comment.isEmpty()) route.comment = it->second.comment;
+			}
+			auto child = current->members.find(name);
+			if (child == current->members.end()) break;
+			current = child->second;
+		}
+		return route;
+	}
 
 	struct Candidates
 	{
-		void add(const Ptr& target, const String& spelling)
+		Route route;
+		void add(const Ptr& target, const String& spelling, Route via = {})
 		{
 			// An index supplies one object per declaration. Forwarding retains that object.
 			if (first == nullptr)
+			{
 				first = target;
+				route = std::move(via);
+			}
 			else if (first != target)
 				ambiguous = true;
 
@@ -131,6 +154,7 @@ struct LibraryBinder
 		const Scope* privateLocals = nullptr;
 		const auto local = d.alias.isEmpty() ? d.parts[d.parts.size() - 1] : d.alias;
 		Ptr target;
+		Route route { name, {} };
 
 		if (d.parts.size() == 1 && d.pin.isEmpty() && d.alias.isEmpty()
 		    && input.available && input.available->count(name))
@@ -160,6 +184,8 @@ struct LibraryBinder
 			if (!entry.target)
 				return;
 
+			if (entry.target->version.isNotEmpty()) route.path << ":" << entry.target->version;
+			route = descend(entry.target, d.parts, route);
 			privateLocals = entry.privateLocals;
 			target = members(entry.target, d.parts, d.offset, privateLocals);
 		}
@@ -175,7 +201,7 @@ struct LibraryBinder
 
 		record(d, target);
 		auto& slot = imports[local];
-		slot.add(target, d.parts.joinIntoString("::"));
+		slot.add(target, d.parts.joinIntoString("::"), route);
 
 		if (privateLocals && d.parts.size() == 1)
 		{
@@ -189,7 +215,8 @@ struct LibraryBinder
 		if (d.parts.size() == 1 && d.alias.isEmpty() && target->isNamespace)
 			for (const auto& member : target->members)
 				if (!member.second->isNamespace || !reserved(member.first, d.offset))
-					imports[member.first].add(member.second, name + "::" + member.first);
+					imports[member.first].add(member.second, name + "::" + member.first,
+						descend(target, { name, member.first }, route));
 	}
 
 	Ptr unique(Candidates& candidates, const String& name, int offset)
@@ -311,6 +338,16 @@ struct LibraryBinder
 
 			record(d, target);
 
+			Route route;
+			if (!result.locals.count(d.parts[0]))
+			{
+				const auto& root = imports.at(d.parts[0]);
+				route = descend(root.first, d.parts, root.route);
+			}
+			else if (d.alias.isNotEmpty())
+				route.path = d.parts[0];
+			if (d.comment.isNotEmpty()) route.comment = d.comment;
+
 			if (d.wildcard)
 			{
 				if (!target->isNamespace)
@@ -320,7 +357,8 @@ struct LibraryBinder
 				{
 					auto& slot = forwarded[member.first];
 					slot.offset = d.offset;
-					slot.add(member.second, d.parts.joinIntoString("::") + "::" + member.first);
+					slot.add(member.second, d.parts.joinIntoString("::") + "::" + member.first,
+						descend(target, { target->name, member.first }, route));
 				}
 			}
 			else
@@ -330,6 +368,7 @@ struct LibraryBinder
 				if (target->isNamespace && reserved(name, d.aliasOffset >= 0 ? d.aliasOffset : d.offset))
 					continue;
 
+				result.publicInterface->routes.emplace(name, route);
 				if (output.emplace(name, target).first->second != target)
 					fail(d.offset, "Conflicting export " + name);
 			}
@@ -338,7 +377,10 @@ struct LibraryBinder
 		for (auto& pair : forwarded)
 			if (!output.count(pair.first))
 				if (auto target = unique(pair.second, pair.first, pair.second.offset))
+				{
 					output.emplace(pair.first, target);
+					result.publicInterface->routes.emplace(pair.first, pair.second.route);
+				}
 	}
 
 	void bind(const Parser& parser)
@@ -354,12 +396,26 @@ struct LibraryBinder
 		}
 
 		for (const auto& def : ast.definitions)
-			result.locals.emplace(def.name, symbol(def.name, def.offset, def.offset + def.name.length()));
+		{
+			auto item = symbol(def.name, def.offset, def.offset + def.name.length());
+			if (auto it = ast.declarationComments.find(def.offset); it != ast.declarationComments.end())
+				item->comment = it->second.raw;
+			result.locals.emplace(def.name, item);
+		}
 
 		for (const auto& item : parser.imports)
 			bindImport(item);
 
-		if (!result.errors.isEmpty())
+		for (const auto& entry : imports)
+		{
+			const auto& slot = entry.second;
+			if (slot.ambiguous || result.locals.count(entry.first)) continue;
+			result.scope.visible.emplace(entry.first, slot.first);
+			result.scope.routes.emplace(entry.first, slot.route);
+			if (slot.privateLocals) result.scope.privateMembers.emplace(entry.first, *slot.privateLocals);
+		}
+
+		if (input.completion || !result.errors.isEmpty())
 			return;
 
 		for (const auto& name : ast.names)
@@ -416,7 +472,7 @@ Compiler::Bindings Compiler::bindImports(const Input& input, const Resolver& res
 		parser.parse();
 		result.errors = parser.getErrors([&](hise::UriError& e, int at) { e.fillLocation(input.locationAt(at)); });
 
-		if (result.errors.isEmpty())
+		if (result.errors.isEmpty() || input.completion)
 		{
 			LibraryBinder binder { input, resolve, catalogue, result };
 			binder.bind(parser);

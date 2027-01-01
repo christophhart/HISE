@@ -56,6 +56,13 @@ LanguageServer::Json LanguageServer::dispatch(const Json& body)
 		if (!body.contains("params") || !body.at("params").is_object())
 			return error(id, -32602, "Invalid initialize parameters");
 		const auto& params = body.at("params");
+		// Only an explicit workspace root can select a project. Never search document ancestors.
+		if (params.contains("rootUri") && params.at("rootUri").is_string())
+		{
+			const juce::URL root(juce::String(params.at("rootUri").get<std::string>()));
+			if (root.isLocalFile() && root.getLocalFile().getChildFile("project_info.xml").existsAsFile())
+				projectRoot = root.getLocalFile();
+		}
 		const Json::json_pointer itemPath("/capabilities/textDocument/completion/completionItem");
 		if (params.contains(itemPath))
 		{
@@ -136,6 +143,9 @@ LanguageServer::Json LanguageServer::documentRequest(const Json& id, const Json&
 	auto found = documents.find(params.at(uri).get_ref<const std::string&>());
 	if (found == documents.end())
 		return result(id, nullptr);
+	// Clients need not subscribe to watched files. Check on demand, not on a background timer.
+	if (found->second->source.sourceLibraries)
+		refreshLibraries();
 	auto& doc = *found->second;
 	if (outline)
 		return result(id, doc.symbols(hierarchicalSymbols));
@@ -157,19 +167,65 @@ LanguageServer::Json LanguageServer::documentRequest(const Json& id, const Json&
 	return result(id, doc.complete(row, index, completionSession, colon));
 }
 
+bool LanguageServer::inProject(const std::string& uri) const
+{
+	if (projectRoot == juce::File()) return false;
+	const juce::URL url { juce::String(uri) };
+	return url.isLocalFile() && url.getLocalFile().isAChildOf(projectRoot);
+}
+
+void LanguageServer::refreshLibraries()
+{
+	// Compare saved contents, not release IDs or timestamps. A private implementation or a
+	// previously missing import can change editor results without changing any open buffer.
+	if (projectRoot == juce::File()) return;
+	jit::SourceLibraries::Provider::Ptr current = new jit::SourceLibraries::Provider(projectRoot);
+	if (libraries && current->getOrCreate()->sameSnapshot(*libraries->getOrCreate())) return;
+	libraries = current;
+	for (auto& entry : documents)
+	{
+		auto& doc = entry.second;
+		if (doc->source.sourceLibraries)
+			doc = std::make_unique<LspDocument>(entry.first, doc->version, doc->source.code,
+			                                    libraries, doc->source.libraryOwner);
+	}
+}
+
 LanguageServer::Json LanguageServer::documentNotification(const Json& body)
 {
-	if (!body.contains("params") || !body.at("params").contains("textDocument"))
-		return nullptr;
+	if (!body.contains("params")) return nullptr;
 	const auto& params = body.at("params");
-	const auto& document = params.at("textDocument");
 	const auto& method = body.at("method");
+	if (method == "workspace/didChangeWatchedFiles")
+	{
+		if (libraries && params.contains("changes") && params.at("changes").is_array())
+		{
+			for (const auto& change : params.at("changes"))
+			{
+				if (change.contains("uri") && change.at("uri").is_string()
+					&& inProject(change.at("uri").get_ref<const std::string&>()))
+				{
+					refreshLibraries();
+					break;
+				}
+			}
+		}
+		return nullptr;
+	}
+	if (!params.contains("textDocument")) return nullptr;
+	const auto& document = params.at("textDocument");
 	if (!document.contains("uri") || !document.at("uri").is_string())
 		return nullptr;
 	const auto& uri = document.at("uri").get_ref<const std::string&>();
 	if (uri.empty() || uri.find('\0') != std::string::npos)
 		return nullptr;
 	const auto found = documents.find(uri);
+	if (method == "textDocument/didSave")
+	{
+		if (libraries && inProject(uri)) refreshLibraries();
+		if (found != documents.end()) found->second->flushDiagnostics();
+		return nullptr;
+	}
 	if (found == documents.end() && method != "textDocument/didOpen")
 		return nullptr;
 
@@ -178,12 +234,6 @@ LanguageServer::Json LanguageServer::documentNotification(const Json& body)
 		auto clear = found->second->diagnostics(true);
 		documents.erase(found);
 		return clear;
-	}
-	if (method == "textDocument/didSave")
-	{
-		// Full sync: the open snapshot wins over disk. Flush a pending analysis, not a cached report.
-		found->second->flushDiagnostics();
-		return nullptr;
 	}
 	if (method != "textDocument/didOpen" && method != "textDocument/didChange")
 		return nullptr;
@@ -209,8 +259,29 @@ LanguageServer::Json LanguageServer::documentNotification(const Json& body)
 	if (!content->contains("text") || !content->at("text").is_string())
 		return nullptr;
 	const auto& text = content->at("text").get_ref<const std::string&>();
-	if (text.find('\0') == std::string::npos)
-		documents[uri] = std::make_unique<LspDocument>(uri, version, text);
+	if (text.find('\0') != std::string::npos) return nullptr;
+
+	// LSP has no navigation context on didOpen. Carry the last definition's owner only
+	// to its matching target. Shared diagnostics checks it against the current owners.
+	juce::String owner;
+	if (method == "textDocument/didChange")
+		owner = found->second->source.libraryOwner;
+	else if (completionSession.definitionPath.isNotEmpty())
+	{
+		const juce::URL target { juce::String(uri) };
+		if (target.isLocalFile() && target.getLocalFile().getFullPathName() == completionSession.definitionPath)
+			owner = completionSession.definitionOwner;
+		completionSession.definitionPath.clear();
+		completionSession.definitionOwner.clear();
+	}
+	jit::SourceLibraries::Provider::Ptr provider;
+	if (inProject(uri))
+	{
+		if (method == "textDocument/didOpen") refreshLibraries();
+		provider = libraries;
+	}
+	const auto code = juce::String::fromUTF8(text.data(), static_cast<int>(text.size()));
+	documents[uri] = std::make_unique<LspDocument>(uri, version, code, provider, owner);
 	return nullptr;
 }
 
@@ -276,6 +347,13 @@ void LanguageServer::processMessages()
 			}
 
 			lock.unlock();
+			// Check after the edit debounce, not on every keystroke. A refresh replaces doc.
+			if (doc->source.sourceLibraries)
+			{
+				const auto previous = libraries;
+				refreshLibraries();
+				if (previous != libraries) continue;
+			}
 			if (!doc->prepareDiagnostics())
 				continue;
 			auto publication = doc->diagnostics(false);

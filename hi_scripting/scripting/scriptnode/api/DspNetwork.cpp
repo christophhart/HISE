@@ -1870,7 +1870,11 @@ void DspNetwork::Holder::clearAllNetworks()
 {
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	failedGraphIds.clear();
-	if (auto jp = dynamic_cast<JavascriptProcessor*>(this)) jp->clearGraphDebugSessions();
+	if (auto jp = dynamic_cast<JavascriptProcessor*>(this))
+	{
+		jp->clearGraphDebugSessions();
+		jp->clearGraphLibraryWatches();
+	}
 #endif
 	ReferenceCountedArray<DspNetwork> oldNetworks;
 
@@ -1891,10 +1895,17 @@ void DspNetwork::Holder::clearAllNetworks()
 }
 
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
-void DspNetwork::Holder::recompileGraphs()
+void DspNetwork::Holder::stopGraphsForRetry()
 {
+	for (auto* network : networks)
+		if (network->hasGraphSource()) network->stopGraph();
+}
+
+hise::UriError DspNetwork::Holder::recompileGraphs()
+{
+	auto status = UriError::ok();
 	auto* jp = dynamic_cast<JavascriptProcessor*>(this);
-	if (jp == nullptr || (networks.isEmpty() && failedGraphIds.isEmpty())) return;
+	if (jp == nullptr || (networks.isEmpty() && failedGraphIds.isEmpty())) return status;
 
 	const auto sources = BackendDllManager::getNetworkSources(dynamic_cast<Processor*>(this)->getMainController());
 	StringArray ids;
@@ -1917,7 +1928,7 @@ void DspNetwork::Holder::recompileGraphs()
 		ids.addIfNotAlreadyThere(network->getId());
 		retired.add(network);
 	}
-	if (ids.isEmpty()) return;
+	if (ids.isEmpty()) return status;
 
 	for (auto* session : jp->getGraphDebugSessions())
 		if (auto node = session->node.get())
@@ -1940,12 +1951,31 @@ void DspNetwork::Holder::recompileGraphs()
 	{
 		const auto source = sources.find(id);
 		if (source == sources.end() || source->second.snex == File())
-			continue;
-		if (getOrCreate(id) == nullptr)
 		{
-			if (id == activeId) failedGraphIds.insert(0, id);
-			else failedGraphIds.add(id);
+			failedGraphIds.addIfNotAlreadyThere(id);
+			if (status.wasOk()) status = UriError::fail("Missing SNEX graph: " + id);
+			continue;
 		}
+
+		auto* graph = getOrCreate(id);
+		if (status.failed() || (graph && graph->getExceptionHandler().isOk())) continue;
+		// A dropdown graph can fail without an onInit call to propagate its diagnostic.
+		status = UriError::fail("Cannot compile SNEX graph: " + id);
+		status.uri = source->second.snex.getFullPathName();
+		if (auto session = jp->getFirstSnexSession(source->second.snex))
+		{
+			for (const auto& issue : session->errorProvider.getErrorList(UriError::Compilation))
+			{
+				if (issue.first.errorType != UriError::Error) continue;
+				status = issue.first;
+				break;
+			}
+		}
+	}
+	if (failedGraphIds.contains(activeId))
+	{
+		failedGraphIds.removeString(activeId);
+		failedGraphIds.insert(0, activeId);
 	}
 	if (activeId.isNotEmpty() || debuggedId.isNotEmpty())
 	{
@@ -1957,6 +1987,7 @@ void DspNetwork::Holder::recompileGraphs()
 		}
 		setActiveNetwork(selected);
 	}
+	return status;
 }
 #endif
 
@@ -2255,7 +2286,8 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 	{
 		if (files.usesGraph())
 		{
-			// A failed selection must not leave another network playing in its place.
+			// Keep the target even when the first dropdown selection fails before a network exists.
+			failedGraphIds.addIfNotAlreadyThere(id);
 			setActiveNetwork(nullptr);
 			const auto& f = files.snex;
 			auto factory = jp->getSnexFactoryReference();
@@ -2305,6 +2337,7 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 
 			String processed;
 			snex::jit::Diagnostics::Source graphDocument { code, baseLocation, cd.numChannels };
+			JavascriptProcessor::LibraryCompilation graphLibraries(*jp, id);
 			graphDocument.sourceLibraries = session->getSourceLibraries();
 			auto analysis = snex::jit::Diagnostics::prepare(graphDocument, pp, processed);
 			bool failed = !analysis->rootScope;
@@ -2381,9 +2414,10 @@ DspNetwork* DspNetwork::Holder::getOrCreate(const String& id)
 						source.declarations.emplace("project." + name, location);
 					}
 					// A failed factory may have installed a placeholder alongside live sibling nodes.
-					if (!newNetwork->getExceptionHandler().isOk()) newNetwork->stopGraph();
+					graphLibraries.succeeded = newNetwork->getExceptionHandler().isOk();
+					if (!graphLibraries.succeeded) newNetwork->stopGraph();
 					networks.add(newNetwork);
-
+					failedGraphIds.removeString(id);
 					setActiveNetwork(newNetwork);
 
 					return newNetwork;

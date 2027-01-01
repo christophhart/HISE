@@ -881,7 +881,6 @@ int CommandLineRunner::convertNetwork()
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR && HISE_INCLUDE_SNEX_PREPROCESSOR && !SNEX_CLI_EMBEDDED
 int CommandLineRunner::runSourceTests(bool standalone)
 {
-	using Graph = scriptnode::dsl::Compiler;
 	const auto file = getFileFromOption(Options::InputFile);
 	FileInputStream stream(file);
 	if (!stream.openedOk())
@@ -891,136 +890,20 @@ int CommandLineRunner::runSourceTests(bool standalone)
 	UriLocation base;
 	base.processorId = getUriProcessorId();
 	base.uri = file.getFullPathName();
-	auto locate = [&](UriLocation& location)
-	{
-		if (location.uri.isEmpty()) location.uri = base.uri;
-		if (location.uri != base.uri || location.charIndex < 0) return;
-		const auto prefix = text.substring(0, location.charIndex);
-		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
-		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
-	};
-	auto report = [&](UriError issue)
-	{
-		locate(issue);
-		for (auto& frame : issue.callstack) locate(frame.second);
-		logUriError(SourceType::Compilation, issue);
-	};
-
 	jit::GlobalScope scope;
 	scope.setPreprocessorDefinitions(preprocessors, false);
 	if (standalone && !file.hasFileExtension("snexlib"))
 		throw UriError::fail("Expected a .snexlib file");
-	jit::Preprocessor pp(text);
-	if (standalone)
-	{
-		// The library compiler resolves includes separately for production and test code.
-		pp.libraryInclude = [](int, const String&, bool) { return true; };
-	}
-	pp.setCurrentFileName(base.uri);
-	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
-	auto definitions = scope.getPreprocessorDefinitions();
-	auto processed = pp.processWithResult(definitions, true);
-	if (pp.getResult().failed())
-	{
-		auto message = pp.getResult().getErrorMessage();
-		auto issue = UriError::fail(message.fromFirstOccurrenceOf(":", false, false));
-		issue.fillLocation(base);
-		issue.charIndex = message.getIntValue();
-		report(issue);
-		return 1;
-	}
-
-	// Inspect only handwritten node interfaces. Normal graph analysis expects a network
-	// export and rejects #lib blocks; test compilation needs the original blocks instead.
-	auto blocks = std::move(pp.blocksFound);
-	pp.blocksFound.clear();
-	for (const auto& block : blocks)
-		if (block.parameters) pp.blocksFound.push_back(block);
 	jit::Diagnostics::Source source { text, base, getChannelCount(), false, project->sourceLibraries };
-	jit::LibraryTestSource library;
-	if (standalone && !library.prepare(source, scope.getPreprocessorDefinitions(), *this)) return 1;
-	auto analysis = standalone ? library.analysis : jit::Diagnostics::inspect(source, processed, pp);
-	if (!standalone)
-		for (const auto& issue : analysis->blockIssues) report(issue);
-
-	scriptnode::metadata::Catalogue catalogue;
-	if (auto r = scriptnode::metadata::Catalogue::createBuiltin(catalogue); r.failed())
-		throw UriError::fail(r.getErrorMessage());
-
-	jit::SourceLibraries::Document libraries;
-	auto makeInput = [&](const jit::Preprocessor::SourceBlock& block)
-	{
-		Graph::Input input;
-		input.source = block.source;
-		input.originalIndices = block.originalIndices;
-		input.origin = base;
-		input.origin.charIndex = block.header;
-		input.graphId = block.name.isEmpty() ? file.getFileNameWithoutExtension() : block.name;
-		if (block.library && block.name.isEmpty())
-			input.graphId = input.graphId.upToFirstOccurrenceOf(".", false, false);
-		input.available = &analysis->embeddedNodes;
-		return input;
-	};
-	for (const auto& block : blocks)
-	{
-		if (!block.library) continue;
-		auto input = makeInput(block);
-		if (!libraries.blocks.emplace(input.graphId, input).second)
-		{
-			auto issue = UriError::fail("Duplicate #lib block: " + input.graphId);
-			issue.fillLocation(input.origin);
-			report(issue);
-		}
-	}
 
 	AssertionResults assertions;
 	auto record = [&](const String& name, const String& failure, const UriLocation& location)
 	{
 		assertions.record(*this, name, failure, location);
 	};
-	std::vector<Graph::CableTest> runs;
-	if (standalone && !libraries.blocks.count(file.getFileNameWithoutExtension().upToFirstOccurrenceOf(".", false, false)))
-		throw UriError::fail("Missing library entry #lib block");
-	for (const auto& block : blocks)
-	{
-		if (block.parameters) continue;
-		if (standalone && !block.library) throw UriError::fail("Expected #lib, not #graph");
-		auto input = makeInput(block);
-		input.compileCableTests = true;
-		Graph::Output result;
-		if (!block.library)
-			result = jit::SourceLibraries::processGraph(project->sourceLibraries, input, catalogue, false, &pp);
-		else
-			result = jit::SourceLibraries::compileLibraryTests(project->sourceLibraries, input, libraries, catalogue, pp);
-		for (const auto& issue : result.errors) report(issue);
-		for (const auto& issue : result.warnings) report(issue);
-		for (auto& test : result.cableTests)
-		{
-			locate(test.location);
-			for (auto& probe : test.probes) locate(probe.location);
-			if (standalone || test.suiteName.isEmpty()) runs.push_back(std::move(test));
-		}
-	}
-	if (errorCode) return errorCode;
-	int passed = 0;
-	const int total = (int)runs.size();
-	if (standalone)
-	{
-		if (!library.runLibraryTests(runs, *this, record, passed))
-			return 1;
-	}
-	else for (const auto& test : runs)
-	{
-		try
-		{
-			if (jit::runCableTest(test, *this, record)) ++passed;
-		}
-		catch (UriError& e)
-		{
-			if (e.uri.isEmpty()) e.fillLocation(test.location);
-			report(e);
-		}
-	}
+	int passed = 0, total = 0;
+	if (!jit::runSourceTests(source, standalone, scope.getPreprocessorDefinitions(), *this, record, passed, total))
+		return 1;
 	if (!standalone && total == 0)
 	{
 		if (!errorCode) logError("No active cable tests in " + base.uri);

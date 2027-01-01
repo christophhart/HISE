@@ -25,6 +25,7 @@ struct Compiler
 
 		bool enableCableProbes = false;
 		bool compileCableTests = false; // Explicit authoring request, never inherited by imports.
+		bool completion = false; // Recover lexical bindings even if a statement is unfinished.
 		hise::UriLocation locationAt(int offset) const;
 	};
 
@@ -35,11 +36,27 @@ struct Compiler
 		using Ptr = ReferenceCountedObjectPtr<LibrarySymbol>;
 		using Scope = std::map<String, Ptr>;
 
-		String name, block, version, wrappedId;
+		String name, block, version, wrappedId, implementationOwner;
 		hise::UriLocation location;
 		Range<int> declaration;
 		bool isNamespace = false;
 		Scope members;
+
+		// Documentation belongs to the public spelling, not the shared declaration identity.
+		struct Route
+		{
+			String path, comment;
+		};
+		std::map<String, Route> routes;
+		String comment;
+	};
+
+	struct LibraryScope
+	{
+		LibrarySymbol::Scope visible;
+		std::map<String, hise::UriLocation> wrappedImports; // Available to the author, not automatically in scope.
+		std::map<String, LibrarySymbol::Route> routes;
+		std::map<String, LibrarySymbol::Scope> privateMembers; // Only on a direct same-family pin.
 	};
 
 	struct Bindings
@@ -64,6 +81,7 @@ struct Compiler
 		std::map<String, int> nativeExports;
 		LibrarySymbol::Ptr publicInterface;
 		LibrarySymbol::Scope locals;
+		LibraryScope scope;
 		std::vector<Use> uses;
 		Array<hise::UriError> errors;
 	};
@@ -141,8 +159,15 @@ struct Compiler
 		};
 		Range<int> block;
 		std::vector<Symbol> symbols;
+		struct TestHelp
+		{
+			Range<int> range;
+			String description, suiteName;
+		};
+		std::vector<TestHelp> testHelp;
 		// Consumer ranges point to the original declarations, not the expanded graph's private names.
 		std::vector<Bindings::Use> libraryUses;
+		LibraryScope libraryScope;
 		std::vector<Cable> cables;
 		const Symbol* symbolAt(int index) const
 		{
@@ -154,6 +179,8 @@ struct Compiler
 			return nullptr;
 		}
 	};
+
+	static Model authorModel(Bindings& bound);
 
 	/** Definition and invocation ranges in the original document, independent of subsequent edits. */
 	struct SourceMap
@@ -267,8 +294,11 @@ struct Compiler
 	{
 		enum Kind { Outside, Suppressed, Directive, Expression, Factory, Property, Field, Value,
 		            Member, UnitLiteral, Conversion, FormulaOutput, Instance, PropertyClass, ConstantType } kind = Outside;
-		bool statementStart = false, parameters = false, importing = false;
-		int braceDepth = 0;
+		bool statementStart = false, parameters = false, importing = false, angleInclude = false;
+		int braceDepth = 0, blockStart = 0;
+		bool library = false, pin = false, importPath = false;
+		String blockId, version;
+		StringArray qualifiers;
 		Range<int> word;
 		String owner, key;
 	};

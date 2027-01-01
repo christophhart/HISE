@@ -289,6 +289,7 @@ Compiler::Output Compiler::expand(Input input, const metadata::Catalogue& catalo
 	expansion.link(consumer, blocks);
 	auto output = processGraph(input, catalogue, analyse, graph.get());
 	output.model.libraryUses = std::move(consumer.uses);
+	output.model.libraryScope = std::move(consumer.scope);
 	return output;
 }
 

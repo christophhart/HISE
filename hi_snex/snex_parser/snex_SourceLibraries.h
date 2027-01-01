@@ -36,7 +36,8 @@ public:
 		using Ptr = ReferenceCountedObjectPtr<Provider>;
 
 		/** Defer disk access until the first request. An empty root remains standalone. */
-		explicit Provider(const File& projectRoot);
+		/** Compilation providers can report resolved files before parsing, including failed attempts. */
+		explicit Provider(const File& projectRoot, std::function<void(const File&)> onDependency = {});
 
 		/** Use only the supplied library-relative files, without probing disk. */
 		Provider(const String& projectKey, Files sources);
@@ -48,6 +49,7 @@ public:
 	private:
 		friend class SourceLibraries;
 		File root;
+		std::function<void(const File&)> onDependency;
 		SourceLibraries::Ptr snapshot;
 
 		JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Provider)
@@ -55,6 +57,9 @@ public:
 
 	/** List valid public library IDs, excluding private siblings and implementation files. */
 	StringArray getPublicIds() const;
+	/** Include private siblings only for a block being edited in its own family. */
+	StringArray getImportIds(const String& from) const;
+	StringArray getVersions(const String& from, const String& id) const;
 
 	struct Target
 	{
@@ -122,6 +127,11 @@ public:
 	Composition bind(const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
 	                 const ExternalPreprocessorDefinition::List& definitions = {}) const;
 
+	/** Bind an editor block in its own release, without generating a network or running tests. */
+	Composition bindAuthor(const scriptnode::dsl::Compiler::Input& input,
+	                       const scriptnode::metadata::Catalogue& catalogue,
+	                       const ExternalPreprocessorDefinition::List& definitions = {}) const;
+
 	/** Compile or analyse a graph with the current project, preserving standalone node imports. */
 	static scriptnode::dsl::Compiler::Output processGraph(const Provider::Ptr& provider,
 		const scriptnode::dsl::Compiler::Input& input, const scriptnode::metadata::Catalogue& catalogue,
@@ -135,7 +145,8 @@ public:
 	/** Resolve active project includes. Enable suites only for the standalone library under test. */
 	static hise::UriError prepareHandwritten(const Provider::Ptr& provider, String& code,
 		const hise::UriLocation& origin, const ExternalPreprocessorDefinition::List& definitions,
-		StringArray* linkedNamespaces = nullptr, bool compileLibrarySuites = false, SourceLines* lines = nullptr);
+		StringArray* linkedNamespaces = nullptr, bool compileLibrarySuites = false, SourceLines* lines = nullptr,
+		scriptnode::dsl::Compiler::LibrarySymbol::Scope* interfaces = nullptr);
 
 	/** Capture saved sources from an explicit project root. Never searches parent directories. */
 	explicit SourceLibraries(const File& projectRoot);
@@ -156,13 +167,29 @@ public:
 	/** Replay this snapshot's lookups against a replacement and compare the selected source contents. */
 	bool isStale(const Dependencies& deps, const SourceLibraries& replacement) const;
 
+	/** Editor discovery also depends on new files and previously unresolved imports. */
+	bool sameSnapshot(const SourceLibraries& other) const
+	{
+		return project == other.project && files == other.files && rejected == other.rejected;
+	}
+
 	/** Return discovery problems, including families not requested by this consumer. */
 	const StringArray& getIssues() const { return issues; }
 
+	/** Resolve a snapshot-relative name, local file URI or absolute path within this library tree. */
+	String resolvePath(const String& path) const;
+	Target libraryRoot(const String& uri) const;
+	/** Find releases that own the implementation through active quoted includes. */
+	StringArray getOwners(const String& path) const;
+	/** Overlay only the active editor buffer. Other documents keep their saved contents. */
+	Provider::Ptr withDocument(const String& path, const String& code) const;
+
 private:
+	void recordDependency(const Target& target) const;
+	std::function<void(const File&)> onDependency;
+	String relativePath(const String& path) const;
 	struct Helpers;
 	struct Traversal;
-	Target libraryRoot(const String& uri) const;
 	bool hasFamily(const String& from, const String& id) const;
 	struct Family
 	{

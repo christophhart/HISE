@@ -1583,8 +1583,56 @@ Diagnostics::Report::Ptr Diagnostics::createReport(const Source& s)
 	// Inherited setter discovery parses declarations, so node markers must expand as in prepareSource().
 	pp.addDefinitionsFromScope(GlobalScope::getDefaultDefinitions());
 #endif
-	pp.setIncludableLibraryNamespaces(SnexObjectDatabase::getAvailableLibraryList());
+	const auto builtins = SnexObjectDatabase::getAvailableLibraryList();
+	pp.setIncludableLibraryNamespaces(builtins);
 	String code;
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
+	if (s.sourceLibraries)
+	{
+		auto input = s;
+		const auto& uri = input.baseLocation.uri;
+		auto libraries = input.sourceLibraries->getOrCreate();
+		if (!libraries) return prepare(s, pp, code);
+		const auto path = libraries->resolvePath(uri);
+		StringArray owners;
+		input.libraryOwner.clear();
+		if (path.isNotEmpty())
+		{
+			if (auto overlay = libraries->withDocument(path, s.code))
+			{
+				input.sourceLibraries = overlay;
+				libraries = overlay->getOrCreate();
+			}
+			if (path.endsWith(".snexlib"))
+				input.libraryOwner = path;
+			else
+			{
+				owners = libraries->getOwners(path);
+				if (owners.size() == 1) input.libraryOwner = owners[0];
+				else if (owners.contains(s.libraryOwner)) input.libraryOwner = s.libraryOwner;
+			}
+		}
+		// Parse the editor's own buffer in authored coordinates. Linked symbols are queried separately.
+		pp.compileLibrarySuites = input.libraryOwner.isNotEmpty();
+		bool included = false;
+		pp.libraryInclude = [&](int, const String& name, bool quoted)
+		{
+			if (!quoted && builtins.contains(Identifier(name))) return false;
+			if (quoted && path.isEmpty()) return false;
+			SourceLibraries::Dependencies deps;
+			const auto from = path.isEmpty() ? String() : libraries->libraryRoot(path).path;
+			auto target = quoted ? libraries->include(deps, from, name) : libraries->select(deps, from, name);
+			if (target.error.isNotEmpty()) return false;
+			included = true;
+			return true;
+		};
+		auto report = prepare(input, pp, code);
+		report->hasLibraryIncludes = included;
+		if (pp.compileLibrarySuites) report->testRanges = pp.getTestRanges();
+		if (input.libraryOwner.isEmpty()) report->libraryOwners = owners;
+		return report;
+	}
+#endif
 	return prepare(s, pp, code);
 }
 

@@ -232,6 +232,8 @@ public:
 	ThreadedTokenCollection::Ptr tokenCollection;
 
 	void setTokenTooltipFunction(const TokenTooltipFunction& f);
+	/** Language help when no breakpoint inspection is active. */
+	std::function<TooltipWithArea::Data(const CodeDocument::Position&)> languageTooltip;
 
 	void clearTooltip()
 	{

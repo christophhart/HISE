@@ -219,8 +219,17 @@ public:
 	void clearIncludedFiles();
 	void removeIncludedFile(int index);
 
+#if USE_BACKEND
+	void checkLibraryFiles();
+	LambdaBroadcaster<File> libraryFilesChanged;
+	void enqueueLibraryValidation(std::function<void()> job);
+#endif
+
 	void refreshExternalFiles(bool force)
 	{
+#if USE_BACKEND
+		checkLibraryFiles();
+#endif
 		for (int i = 0; i < getNumExternalScriptFiles(); i++)
 		{
 			if (auto ef = getExternalScriptFile(i))
@@ -264,6 +273,9 @@ public:
 
 private:
 	
+#if USE_BACKEND
+	std::unique_ptr<juce::ThreadPool> libraryValidation;
+#endif
 	File webViewRoot;
 
 	Array<std::tuple<Identifier, WebViewData::Ptr>> webviews;

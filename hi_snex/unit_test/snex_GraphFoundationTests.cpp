@@ -163,6 +163,133 @@ struct GraphFoundationTests : public FilterableUnitTest
 			}
 		}
 
+		if (shouldRunTest("Library F5 result classification"))
+		{
+			/** Setup: A standalone author entry with no consumer.
+			 *  Scenario: Validate, introduce a compilation error, fail assertions, then repair and retry.
+			 *  Expected: Only compilation errors request root failure. Assertions carry authored locations.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "tone.snexlib";
+			auto run = [&](const String& code)
+			{
+				source.code = code;
+				source.sourceLibraries = new SourceLibraries::Provider("Project", { { source.baseLocation.uri, code } });
+				return snex::jit::runLibraryTests(source);
+			};
+			auto valid = run("#lib\nusing Drive = math.tanh; export Drive;\n#endlib\n");
+			expect(valid.error.wasOk() && valid.summary.contains("0/0"), valid.error.errorMessage);
+			auto broken = run("int n = missing;\n#lib\n#endlib\n");
+			expect(broken.error.failed() && !broken.assertionFailed);
+			expectEquals(broken.error.uri, source.baseLocation.uri);
+			auto observation = run("#lib\nrun 0.0 => { 1.0 - input } => ?;\n#endlib\n");
+			expect(observation.error.wasOk() && !observation.assertionFailed && observation.summary.contains("0/0"));
+			expect(!observation.issues.isEmpty() && observation.issues.getFirst().errorMessage.contains("probe 1"));
+			auto cable = run("#lib\nrun 0.0 => { 1.0 - input } => 0.0?;\n#endlib\n");
+			expect(cable.error.failed() && cable.assertionFailed, cable.error.errorMessage);
+			expectEquals(cable.error.line, 2);
+#if SNEX_INTERPRETER_BACKEND
+			const String suite = "#test\nenum unit_tests {\n/** Counter check. */\nfirst };\n"
+			                     "void check() { Console.expect(0, unit_tests::first); }\n#endtest\n"
+			                     "#lib\n/** Check state. */\nrun check();\nrun 0.0 => { 1.0 - input } => 1.0?;\n#endlib\n";
+			auto failed = run(suite);
+			expect(failed.assertionFailed && failed.issues.size() == 1, failed.error.errorMessage);
+			expect(failed.error.errorMessage.contains("Check state.") && failed.error.errorMessage.contains("Counter check."));
+			expectEquals(failed.error.line, 5);
+			auto repaired = run(suite.replace("expect(0", "expect(1"));
+			expect(repaired.error.wasOk() && repaired.summary.contains("2/2"), repaired.error.errorMessage);
+#endif
+		}
+
+		if (shouldRunTest("Library test documentation"))
+		{
+			/** Setup: Method, directive, single transform and bare observation labels in an editor buffer.
+			 *  Scenario: Ask for help without compiling tests or constructing a network.
+			 *  Expected: Directive wins over method, transform wins over expression, probes are distinct.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "tone.snexlib";
+			source.code = "#test\n/** Method help. */\nvoid check() {}\nvoid plain() {}\n#endtest\n"
+			              "#lib\n/** Transform help. */\nusing Flip = { 1.0 - input };\n"
+			              "run check();\n/** Directive help. */\nrun check();\nrun plain();\n"
+			              "run 0.0 => Flip => ? => ?;\n#endlib\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", { { source.baseLocation.uri, source.code } });
+			auto report = Diagnostics::createReport(source);
+			auto help = [&](int pos) { return report->testHelpAt(pos).second; };
+			expectEquals(help(source.code.indexOf("run check")), String("Method help."));
+			expectEquals(help(source.code.lastIndexOf("run check") + 5), String("Directive help."));
+			expectEquals(help(source.code.indexOf("run plain")), String("plain()"));
+			expectEquals(help(source.code.indexOf("run 0")), String("Transform help."));
+			expectEquals(help(source.code.indexOfChar('?')), String("Transform help.: ? (probe 1)"));
+			expectEquals(help(source.code.lastIndexOfChar('?')), String("Transform help.: ? (probe 2)"));
+		}
+
+		if (shouldRunTest("Resolved dependencies survive failed parses"))
+		{
+			/** Setup: A real project with a graph import, a transitive release and a private include.
+			 *  Scenario: Break then repair the deepest dependency without changing the release or graph.
+			 *  Expected: Registration precedes parsing, never includes unrelated files and works on retry.
+			 */
+			TemporaryFile temp;
+			const auto root = temp.getFile();
+			const auto dir = root.getChildFile("DspNetworks/Libraries");
+			expect(dir.createDirectory().wasOk());
+			const auto entry = dir.getChildFile("analog.snexlib");
+			const auto child = dir.getChildFile("stage.1.0.0.snexlib");
+			const auto helper = dir.getChildFile("Helper.snex");
+			expect(entry.replaceWithText("#lib\nimport stage; export stage::Drive;\n#endlib\n"));
+			expect(child.replaceWithText("#include \"Helper.snex\"\n#lib\nusing Drive = math.tanh; export Drive;\n#endlib\n"));
+			expect(dir.getChildFile("unused.snexlib").replaceWithText("#lib\n#endlib\n"));
+			scriptnode::metadata::Catalogue catalogue;
+			expect(scriptnode::metadata::Catalogue::createBuiltin(catalogue).wasOk());
+			for (bool broken : { false, true, false })
+			{
+				expect(helper.replaceWithText(broken ? "#include \"Missing.snex\"\n" : "struct Helper { int n = 1; };\n"));
+				Array<File> watched;
+				SourceLibraries::Provider::Ptr provider = new SourceLibraries::Provider(root,
+					[&](const File& file) { watched.addIfNotAlreadyThere(file); });
+				provider->getOrCreate()->getPublicIds();
+				expect(watched.isEmpty());
+				scriptnode::dsl::Compiler::Input input;
+				input.graphId = "Consumer";
+				input.source = "import analog; export analog::Drive;";
+				auto result = SourceLibraries::processGraph(provider, input, catalogue, false);
+				expect(result.errors.isEmpty() != broken);
+				expect(watched.size() == 3 && watched.contains(entry) && watched.contains(child) && watched.contains(helper));
+			}
+			expect(root.deleteRecursively());
+		}
+
+		if (shouldRunTest("Private library editor context"))
+		{
+			/** Setup: Two releases share a nested implementation. A third has an inactive include.
+			 *  Scenario: Open directly, then navigate from a chosen release and edit the private buffer.
+			 *  Expected: Direct open has two choices. The selected owner and unsaved code stay request-local.
+			 */
+			Diagnostics::Source source;
+			source.baseLocation.uri = "pkg/private.snex";
+			source.code = "int edited = 1;";
+			const String entry = "#include \"nested.snex\"\n#lib\n#endlib\n";
+			source.sourceLibraries = new SourceLibraries::Provider("Project", {
+				{ "pkg/pkg.1.0.0.snexlib", entry }, { "pkg/pkg.2.0.0.snexlib", entry },
+				{ "pkg/unused.snexlib", "#if 0\n#include \"private.snex\"\n#endif\n#lib\n#endlib\n" },
+				{ "pkg/nested.snex", "#include \"private.snex\"\n" }, { "pkg/private.snex", "int saved = 0;" }
+			});
+			auto direct = Diagnostics::createReport(source);
+			expectEquals(direct->libraryOwners.size(), 2);
+			expect(direct->source.libraryOwner.isEmpty());
+			source.libraryOwner = "pkg/pkg.1.0.0.snexlib";
+			auto selected = Diagnostics::createReport(source);
+			expectEquals(selected->source.libraryOwner, source.libraryOwner);
+			expect(selected->libraryOwners.isEmpty());
+			auto original = source.sourceLibraries->getOrCreate();
+			auto current = selected->source.sourceLibraries->getOrCreate();
+			auto file = original->libraryRoot(source.baseLocation.uri);
+			expect(current->read(file) && *current->read(file) == source.code);
+			expect(original->read(file) && *original->read(file) == "int saved = 0;");
+			expect(original->resolvePath("../private.snex").isEmpty());
+		}
+
 		if (shouldRunTest("Native library declaration origins"))
 		{
 			/** Setup: The selected release exports a native namespace with a private include.

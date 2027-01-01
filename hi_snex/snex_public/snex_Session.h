@@ -13,6 +13,23 @@ namespace jit
 {
 /** Compile one disposable cable network and report all observations and failures synchronously. */
 using CableAssertion = std::function<void(const String&, const String&, const hise::UriLocation&)>;
+
+struct LibraryTestResult
+{
+	hise::UriError error = hise::UriError::ok();
+	bool assertionFailed = false;
+	String summary;
+	Array<hise::UriError> issues;
+};
+
+/** Compile and run the supplied library snapshot synchronously. */
+LibraryTestResult runLibraryTests(const Diagnostics::Source& source);
+
+/** Shared entry for the CLI and editor. A false return means the plan could not be compiled. */
+bool runSourceTests(const Diagnostics::Source& source, bool standalone,
+                    const ExternalPreprocessorDefinition::List& definitions, hise::UriErrorLogger& logger,
+                    const CableAssertion& record, int& passed, int& total);
+
 /** A standalone library's production source, including private handwritten node interfaces for DSL binding. */
 struct LibraryTestSource
 {

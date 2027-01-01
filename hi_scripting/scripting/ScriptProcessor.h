@@ -272,6 +272,9 @@ public:
 	virtual void fileChanged() = 0;
 
 	ExternalScriptFile::Ptr addFileWatcher(const File &file);
+#if USE_BACKEND
+	void ensureExternalReloader();
+#endif
 
 	void setFileResult(const UriError& e);
 
@@ -565,6 +568,35 @@ public:
 	void compileScript(const ResultFunction& f = ResultFunction());
 	void compileFromF5(const ResultFunction& f = ResultFunction());
 
+#if USE_BACKEND
+	bool watchesLibrary(const File& file) const;
+	void failLibraryCompilation(const UriError& error);
+
+	/** One watch set for onInit, plus one per independently selectable graph. */
+	struct LibraryCompilation
+	{
+		LibraryCompilation(JavascriptProcessor& processor, const String& graphId = {});
+		~LibraryCompilation();
+
+		JavascriptProcessor& owner;
+		const String id;
+		const Thread::ThreadID thread = Thread::getCurrentThreadId();
+		std::shared_ptr<Array<File>> files = std::make_shared<Array<File>>();
+		bool succeeded = false;
+	};
+
+	struct LibraryWatches
+	{
+		std::function<void(const File&)> dependencyCallback();
+		CriticalSection lock;
+		std::vector<LibraryCompilation*> active;
+		std::map<String, ReferenceCountedArray<ExternalScriptFile>> roots;
+	};
+
+	std::weak_ptr<LibraryWatches> getLibraryWatches() const { return libraryWatches; }
+	void clearGraphLibraryWatches();
+#endif
+
 	struct ErrorProvider : public ApiProviderBase,
 						   public UriErrorLogger,
 						   public ApiProviderBase::Holder
@@ -830,8 +862,8 @@ protected:
 
 	UriError lastResult;
 
-	void scheduleCompilation(const ResultFunction& f, bool rebuildGraphs);
-	virtual UriError compileInternal(bool rebuildGraphs);
+	void scheduleCompilation(const ResultFunction& f, bool rebuildGraphs, const UriError& libraryError = UriError::ok());
+	virtual UriError compileInternal(bool rebuildGraphs, const UriError& libraryError);
 
 	String connectedFileReference;
 
@@ -848,6 +880,9 @@ private:
 
 	void initialiseCompileTimeCallables();
 
+#if USE_BACKEND
+	std::shared_ptr<LibraryWatches> libraryWatches = std::make_shared<LibraryWatches>();
+#endif
 	ReferenceCountedArray<SnexSession> snexSessions;
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	mutable CriticalSection graphSessionLock;

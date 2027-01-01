@@ -5,6 +5,199 @@ namespace snex
 #if HISE_INCLUDE_SNEX_PREPROCESSOR && HISE_INCLUDE_GRAPH_PREPROCESSOR
 namespace jit
 {
+bool runSourceTests(const Diagnostics::Source& source, bool standalone,
+                    const ExternalPreprocessorDefinition::List& scopeDefinitions, hise::UriErrorLogger& logger,
+                    const CableAssertion& record, int& passed, int& total)
+{
+	using namespace hise;
+	using Graph = scriptnode::dsl::Compiler;
+	const auto& text = source.code;
+	const auto& base = source.baseLocation;
+	const auto filename = base.uri.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false);
+	const auto stem = filename.upToLastOccurrenceOf(".", false, false);
+	const auto entry = stem.upToFirstOccurrenceOf(".", false, false);
+	bool failed = false;
+	auto locate = [&](UriLocation& location)
+	{
+		if (location.uri.isEmpty()) location.uri = base.uri;
+		if (location.uri != base.uri || location.charIndex < 0) return;
+		const auto prefix = text.substring(0, location.charIndex);
+		location.line = prefix.length() - prefix.removeCharacters("\n").length() + 1;
+		location.col = prefix.length() - prefix.lastIndexOfChar('\n');
+	};
+	auto report = [&](UriError issue)
+	{
+		locate(issue);
+		for (auto& frame : issue.callstack) locate(frame.second);
+		failed |= issue.errorType == UriError::Error;
+		logger.logUriError(UriError::Compilation, issue, sendNotificationSync);
+	};
+
+	Preprocessor pp(text);
+	if (standalone)
+	{
+		// The library compiler resolves includes separately for production and test code.
+		pp.libraryInclude = [](int, const String&, bool) { return true; };
+	}
+	pp.setCurrentFileName(base.uri);
+	pp.setIncludableLibraryNamespaces(Types::SnexObjectDatabase::getAvailableLibraryList());
+	auto definitions = scopeDefinitions;
+	auto processed = pp.processWithResult(definitions, true);
+	if (pp.getResult().failed())
+	{
+		auto message = pp.getResult().getErrorMessage();
+		auto issue = UriError::fail(message.fromFirstOccurrenceOf(":", false, false));
+		issue.fillLocation(base);
+		issue.charIndex = message.getIntValue();
+		report(issue);
+		return false;
+	}
+
+	// Inspect handwritten interfaces only. Test compilation needs the original DSL blocks.
+	auto blocks = std::move(pp.blocksFound);
+	pp.blocksFound.clear();
+	for (const auto& block : blocks)
+		if (block.parameters) pp.blocksFound.push_back(block);
+	LibraryTestSource library;
+	if (standalone && !library.prepare(source, scopeDefinitions, logger)) return false;
+	auto analysis = standalone ? library.analysis : Diagnostics::inspect(source, processed, pp);
+	if (!standalone)
+		for (const auto& issue : analysis->blockIssues) report(issue);
+
+	scriptnode::metadata::Catalogue catalogue;
+	if (auto r = scriptnode::metadata::Catalogue::createBuiltin(catalogue); r.failed())
+		throw UriError::fail(r.getErrorMessage());
+
+	SourceLibraries::Document libraries;
+	auto makeInput = [&](const Preprocessor::SourceBlock& block)
+	{
+		Graph::Input input;
+		input.source = block.source;
+		input.originalIndices = block.originalIndices;
+		input.origin = base;
+		input.origin.charIndex = block.header;
+		input.graphId = block.name.isEmpty() ? (block.library ? entry : stem) : block.name;
+		input.available = &analysis->embeddedNodes;
+		return input;
+	};
+	for (const auto& block : blocks)
+	{
+		if (!block.library) continue;
+		auto input = makeInput(block);
+		if (!libraries.blocks.emplace(input.graphId, input).second)
+		{
+			auto issue = UriError::fail("Duplicate #lib block: " + input.graphId);
+			issue.fillLocation(input.origin);
+			report(issue);
+		}
+	}
+
+	std::vector<Graph::CableTest> runs;
+	if (standalone && !libraries.blocks.count(entry))
+		throw UriError::fail("Missing library entry #lib block");
+	for (const auto& block : blocks)
+	{
+		if (block.parameters) continue;
+		if (standalone && !block.library) throw UriError::fail("Expected #lib, not #graph");
+		auto input = makeInput(block);
+		input.compileCableTests = true;
+		Graph::Output result;
+		if (!block.library)
+			result = SourceLibraries::processGraph(source.sourceLibraries, input, catalogue, false, &pp);
+		else
+			result = SourceLibraries::compileLibraryTests(source.sourceLibraries, input, libraries, catalogue, pp);
+		for (const auto& issue : result.errors) report(issue);
+		for (const auto& issue : result.warnings) report(issue);
+		for (auto& test : result.cableTests)
+		{
+			locate(test.location);
+			for (auto& probe : test.probes) locate(probe.location);
+			if (standalone || test.suiteName.isEmpty()) runs.push_back(std::move(test));
+		}
+	}
+	if (failed) return false;
+	passed = 0;
+	total = (int)runs.size();
+	if (standalone) return library.runLibraryTests(runs, logger, record, passed);
+	for (const auto& test : runs)
+	{
+		try
+		{
+			if (runCableTest(test, logger, record)) ++passed;
+		}
+		catch (UriError& e)
+		{
+			if (e.uri.isEmpty()) e.fillLocation(test.location);
+			report(e);
+		}
+	}
+	return true;
+}
+
+LibraryTestResult runLibraryTests(const Diagnostics::Source& source)
+{
+	using namespace hise;
+	struct Logger : UriErrorLogger
+	{
+		explicit Logger(const Diagnostics::Source& s) : input(s) {}
+		void handleAsyncUpdate() override {} // Collect results synchronously on the compilation thread.
+		String getUriProcessorId() const override { return input.baseLocation.processorId; }
+		std::pair<bool, String> getUriContent(const String& uri) const override
+		{
+			if (uri == input.baseLocation.uri) return { true, input.code };
+			return { false, "Unknown SNEX source: " + uri };
+		}
+		void logUriError(SourceType type, const UriError& e, NotificationType) override
+		{
+			if (type == UriError::Log || e.errorType == UriError::Warning)
+			{
+				result.issues.add(e);
+				return;
+			}
+			if (e.errorType != UriError::Error || result.error.failed()) return;
+			result.error = e;
+			result.error.sourceType = type;
+			if (result.error.uri.isEmpty()) result.error.fillLocation(input.baseLocation);
+		}
+		const Diagnostics::Source& input;
+		LibraryTestResult result;
+	} logger(source);
+
+	auto& result = logger.result;
+	int assertions = 0, failedAssertions = 0, passed = 0, total = 0;
+	auto assertionError = UriError::ok();
+	auto record = [&](const String& name, const String& failure, const UriLocation& location)
+	{
+		++assertions;
+		if (failure.isEmpty()) return;
+		auto issue = UriError::fail("test failed: " + name + " - " + failure);
+		issue.sourceType = UriError::Runtime;
+		issue.fillLocation(location);
+		if (++failedAssertions == 1) assertionError = issue;
+		result.issues.add(issue);
+	};
+	try
+	{
+		GlobalScope scope;
+		if (!runSourceTests(source, true, scope.getPreprocessorDefinitions(), logger, record, passed, total)
+		    && result.error.wasOk())
+			throw UriError::fail("Library compilation failed");
+	}
+	catch (const UriError& e)
+	{
+		logger.logUriError(UriError::Compilation, e, sendNotificationSync);
+	}
+	if (result.error.failed()) return result;
+	result.summary = "Library tests passed: " + String(passed) + "/" + String(total) + "; assertions: "
+	               + String(assertions - failedAssertions) + "/" + String(assertions);
+	if (failedAssertions != 0)
+	{
+		result.assertionFailed = true;
+		result.error = assertionError;
+	}
+	return result;
+}
+
 bool LibraryTestSource::prepare(const Diagnostics::Source& source,
                                 const ExternalPreprocessorDefinition::List& definitions,
                                 hise::UriErrorLogger& logger, bool suites)
@@ -20,7 +213,8 @@ bool LibraryTestSource::prepare(const Diagnostics::Source& source,
 	                                                  &linked, suites, &lines);
 	if (issue.failed())
 	{
-		if (issue.line < 1 && (issue.uri == origin.uri || issue.uri == File(origin.uri).getFileName()))
+		const auto filename = origin.uri.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false);
+		if (issue.line < 1 && (issue.uri == origin.uri || issue.uri == filename))
 		{
 			UriLocationBuilder root(source.code, source.code);
 			root.baseLocation = origin;
@@ -52,6 +246,7 @@ bool LibraryTestSource::prepare(const Diagnostics::Source& source,
 	pp.blocksFound.erase(std::remove_if(pp.blocksFound.begin(), pp.blocksFound.end(),
 		[](const auto& b) { return !b.parameters; }), pp.blocksFound.end());
 	auto input = source;
+	input.singleNetwork = false;
 	input.code = code;
 	input.sourceLines = locations->sourceLines;
 	analysis = Diagnostics::inspect(input, processed, pp);

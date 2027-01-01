@@ -65,7 +65,7 @@ struct Parser : public TokenIterator<GraphToken>, public PassBase
 	struct Directive
 	{
 		StringArray parts;
-		String alias, pin;
+		String alias, pin, comment;
 		int offset = 0, end = 0, aliasOffset = -1;
 		bool wildcard = false, relative = false;
 	};
@@ -345,7 +345,10 @@ private:
 					throw TokenLocation::Error{ at, "Duplicate namespace export " + name };
 			}
 			else
+			{
 				exports.push_back(directive(true));
+				exports.back().comment = comment.raw;
+			}
 		}
 		else if (matchIf(T::import_))
 		{
@@ -660,6 +663,7 @@ private:
 	}
 
 	size_t testLength = 0;
+	int observationIndex = 0;
 
 	void parseTest(const Comment& comment)
 	{
@@ -751,6 +755,7 @@ private:
 		document(probe.offset, comment);
 		probe.label = description(comment);
 		if (probe.label.isEmpty()) probe.label = program.substring(stage.offset, stage.end);
+		if (probe.label == "?") probe.label << " (probe " << ++observationIndex << ")";
 		parseArrow(stage.next);
 		return stage;
 	}

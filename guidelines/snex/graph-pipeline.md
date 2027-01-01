@@ -53,6 +53,38 @@ detect missing callbacks. See [cable syntax](graph-dsl.md#cable-tests-and-observ
 The temporary JIT factory and scaling checks are tracked in `snex-scriptnode-metadata#C4.1`. These JIT
 bindings are not a standalone SNOB deployment guarantee (`snex-network-to-snob#M4.1`).
 
+## Library editor queries
+
+`Diagnostics::createReport` overlays the current library buffer on the project snapshot. Only the active
+file has unsaved edits. A save invalidates project editor snapshots rather than tracking other open buffers.
+`SourceLibraries::getOwners` follows quoted
+includes in reverse to distinguish a unique owner from a choice of releases. A chosen owner applies only
+when it actually includes that private document. `bindAuthor` resolves an entry or private block in that
+release without executing `run` or instantiating a consumer network.
+
+`Model::libraryScope` holds visible bindings and their import and export routes. Keep route documentation
+separate from shared declaration identity: aliases can give the same target different public help.
+`GraphCompletion` uses these bindings and can recover imports while the current expression is unfinished.
+For handwritten queries, `HandwrittenCompletion` uses the ordinary linker and its original-line map in a
+separate view. It requests test visibility only at preprocessor-reported test offsets. Embedded and LSP
+navigation consume the same token locations and owner context. Never use foreign offsets in the current
+editor document or offer private generated implementation names as public completions.
+
+## Library refresh and explicit recompilation
+
+A compile-scoped `SourceLibraries::Provider` callback records each resolved entry and private include before
+parsing. `JavascriptProcessor` keeps `ExternalScriptFile` references separately for script and graph roots so
+HiseScript shadow parsing cannot discard them. A successful attempt replaces its watch set. A failed one
+keeps the previous set and adds newly reached files. Existing external reload checks notify open editors;
+they do not schedule tests or graph replacement. The language server compares saved project snapshots on
+save notifications and editor queries, including newly resolvable imports and same-version edits.
+
+Library F5 and CLI `test-library` share `jit::runSourceTests`. The HISE adapter validates off the audio
+thread, then routes success through `compileFromF5()` on one actual consumer. Assertion-only failures
+report authored locations and skip the rebuild. Compilation errors use the processor's suspended root
+failure path, stopping graphs without losing the source IDs needed for retry. An editor with no matching
+consumer only reports standalone results. See [F5 recovery](graph-dsl.md#f5-in-a-library-editor).
+
 ## Source library binding
 
 Call [`SourceLibraries::bind`](../../hi_snex/snex_parser/snex_SourceLibraries.cpp) with a consumer

@@ -51,13 +51,16 @@ L0-L3 can proceed alongside `snex-compile-performance`. Before L4, compare the t
   Status: accepted
   Requires: #L5.3
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - symbol identity, source ranges and diagnostics.
-- [ ] L6.1 - Complete, document and navigate library symbols
+- [x] L6.1 - Complete, document and navigate library symbols
+  Status: accepted
   Requires: #L6
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - consumer, author and private file services.
-- [ ] L6.2 - Refresh project dependents on library changes
+- [x] L6.2 - Refresh project dependents on library changes
+  Status: accepted
   Requires: #L6.1
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - F5, external saves and transitive invalidation.
-- [ ] L6.3 - Validate and run libraries on F5 with shared test hover
+- [x] L6.3 - Validate and run libraries on F5 with shared test hover
+  Status: accepted
   Requires: #L6.2
   Interview: [L6 authoring and testing decisions](SPEC.md#l6-authoring-and-testing-decisions) - ordered execution and test documentation.
 - [ ] L6.4 - Debug library placements and display live cable probes

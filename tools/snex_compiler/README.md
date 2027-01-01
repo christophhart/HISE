@@ -840,6 +840,19 @@ Validation stops before function compilation and root constructors. It uses two 
 callable signatures. Fixture scripts are not executed, so names supplied only by JavaScript (such as `Probe`
 in `Timeline.snex`) may be unresolved.
 
+When the client's `initialize.rootUri` points to a local folder containing `project_info.xml`, files under
+that root can complete public project library names in DSL `import` and SNEX `#include <...>` positions.
+For example, request completion after `import analog:` for exact pins. Angle includes use the latest release.
+The server does not search parent folders or assign the project to untitled or out-of-root documents.
+Hover and definition use the selected release for graph exports, wrapped types and native members. See
+[the two-release example](../../guidelines/snex/graph-dsl.md#try-library-navigation-in-hise).
+Open an ambiguous private file via definition to carry the owning release. Direct opens do not guess.
+Only the document being queried overlays saved library sources. `textDocument/didSave` and
+`workspace/didChangeWatchedFiles` refresh saved project libraries. Without a notification the next editor
+query or pending diagnostics check picks up changes. This includes transitive edits to the same release;
+no language-server notification executes library tests. The standalone strict syntax pass is
+skipped for author and linked documents that require project resolution; use the compiler for validation.
+
 Request completion explicitly or type `.` or `::`. Completion uses the recoverable parser even after strict
 validation fails. Clients supporting snippets can tab through function arguments and template parameters.
 Lookup supports locals, simple receivers and qualified names, not arbitrary chains such as `analyser.get<0>().`.

@@ -7,6 +7,16 @@ Use exactly one `export` per block. Names are case sensitive. End declarations, 
 with `;`. Separate bracket attributes with commas. See the [parser](../../hi_dsp_library/dsl/dsl_Parser.cpp)
 and [source fixtures](../../tools/snex_compiler/graph_tests/). Examples below include fragments.
 
+On the empty Script FX landing page, **Create new DspNetwork (.xml)** starts a visual network.
+**Create new SNEX graph (.snex)** starts a graph with `export core.gain;` and opens its source.
+Both use `DspNetworks/Networks`. **Create library (.snexlib)** opens a standalone library under
+`DspNetworks/Libraries` without attaching it to the processor. Enter `tone` or a release such as
+`tone.1.0.0` without the extension. To use its starter export in a graph, write `import tone;` followed
+by `export tone::Gain;` between `#graph` and `#endgraph`.
+
+The dropdown lists one item per network ID: `Drive (DspNetwork)` for XML, `Drive (SNEX graph)` for
+SNEX, or `Drive (detached DspNetwork)` when both exist and XML takes precedence.
+
 To inspect a network in the experimental backend, right-click its root and choose
 **Export Node > Compile to DSL**. This also works on networks loaded from DSL. It saves the current
 visual graph, including unsaved graph edits, to
@@ -136,9 +146,29 @@ production validation and imports. It introduces no scope. Put test-only helpers
 inside it. You can also use it inside a struct to expose an inspection method only during testing.
 Tests can use private code. Imported libraries never have their tests enabled.
 
-Use a separate enum index for each assertion. Failure reports use Javadoc on `run`, then on the method,
-then the method name. An enum member's Javadoc supplements its name. See the
+Use a separate enum index for each assertion. Hover and failure reports use Javadoc on `run`, then on the
+method or single referenced `using`, then the method name or cable expression. An enum member's Javadoc
+supplements its name. Bare `?` observations get distinct probe numbers within the block. See the
 [complete example](../../tools/snex_compiler/fixtures/LibraryTests.snexlib).
+
+### F5 in a library editor
+
+F5 saves external files, validates the library in isolation and runs its declared tests. A private file
+uses its owning release; choose one if several releases share that file. No consumer is required.
+
+- Success rebuilds **one** processor that actually uses the release: the navigation source, otherwise the
+  current workspace consumer, otherwise the first matching watcher. A tab's UI connection is not enough.
+- A compilation error fails that processor like a root script error and stops the old DSP. The previous
+  dependency chain and graph selection remain available for retry. Fix the source and press F5 again.
+- If compilation succeeded but an assertion failed, the consumer is not rebuilt or stopped.
+- An external save refreshes editor information, not tests or live DSP. Save changes in other tabs before
+  relying on them for completion. Explicit F5 is required to apply the new library to the processor.
+
+To check recovery, load the [two-release example](#try-library-navigation-in-hise) in two processors.
+Follow `Saturator` from the first to `Drive` and break its declaration. F5 should fail only the first
+processor. Repair it and press F5 in the same tab. Then add `run 0.0 => { 1.0 - input } => 0.0?;` before
+`#endlib` in that release. F5 should report the failed assertion without stopping playback. Change the
+expected value to `1.0?` and retry.
 
 ## Cable tests and observations
 
@@ -304,6 +334,49 @@ Keep top-level `define @id` instances in the consumer. IDs inside reusable compo
 per placement. Template arguments bind in the caller, while the body uses the defining library's
 names. Syntax and name errors in imported blocks are reported even for unused declarations.
 Unused templates are not instantiated; their node properties are checked on use.
+
+With a project selected, complete `import ana` in `#graph` or `#lib` to discover `analog`, or type
+`import analog:` to list exact pins. Completion help shows the selected release and the Javadoc immediately
+before its entry `#lib`. Handwritten `#include <ana` offers library names, never pins.
+
+### Try library navigation in HISE
+
+Save these two files in `DspNetworks/Libraries` before opening the consumer:
+
+```cpp
+// tone.1.0.0.snexlib
+#lib
+/** Original drive. */
+using Drive = math.tanh;
+export Drive;
+#endlib
+```
+
+```cpp
+// tone.2.0.0.snexlib
+/** Tone controls. */
+#lib
+import :1.0.0 as prev;
+/** Public saturation stage. */
+export prev::Drive as Saturator;
+#endlib
+```
+
+In a graph consumer, complete `t::` below. Only the public alias should appear. Hover `Saturator` to
+see the public help and forwarding path. F12 should open `Drive` in `tone.1.0.0.snexlib`, not the
+forwarding statement. Use `import tone:1.0.0 as t;` instead and the available name changes to `Drive`.
+
+```cpp
+#graph
+import tone as t;
+export t::Saturator;
+#endgraph
+```
+
+Use the HISE File Browser to edit a `.snexlib` or its private `.snex` file. Opening a shared private
+file directly offers an owner selector when several releases include it. Navigating to the file from a
+resolved use carries that release context. Completion in `#test` includes test helpers; production
+consumers do not see them. Save dependencies before opening consumers. No automatic import is inserted.
 
 For example, if `template Level<T> = T[Gain:-3];` is exported by `analog.snexlib`, then
 `using Left = Level<core.gain>; using Right = Level<math.clear>; export Left -> Right;` after
