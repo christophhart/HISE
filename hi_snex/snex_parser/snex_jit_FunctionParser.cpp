@@ -310,9 +310,57 @@ snex::jit::BlockParser::StatementPtr CodeParser::parseWhileLoop()
 	return new Operations::WhileLoop(whileLocation, cond, body);
 }
 
+// Consume one statement without resolving names or instantiating dependent template calls.
+void CodeParser::skipDiscardedStatement()
+{
+	if (matchIf(JitTokens::openBrace))
+	{
+		skipToBoundary({ JitTokens::closeBrace });
+		match(JitTokens::closeBrace);
+	}
+	else if (matchesAny(JitTokens::if_, JitTokens::while_, JitTokens::for_))
+	{
+		const bool isIf = currentType == JitTokens::if_;
+		skip();
+		if (isIf)
+			matchIf(JitTokens::constexpr_);
+		match(JitTokens::openParen);
+		skipToBoundary({ JitTokens::closeParen, JitTokens::closeBrace });
+		match(JitTokens::closeParen);
+		skipDiscardedStatement();
+		if (isIf && matchIf(JitTokens::else_))
+			skipDiscardedStatement();
+	}
+	else
+	{
+		skipToBoundary({ JitTokens::semicolon, JitTokens::closeBrace });
+		match(JitTokens::semicolon);
+	}
+}
+
 snex::jit::BlockParser::StatementPtr CodeParser::parseIfStatement()
 {
 	auto loc = matchAndReturnLocation(JitTokens::if_);
+	if (matchIf(JitTokens::constexpr_))
+	{
+		match(JitTokens::openParen);
+		const bool takeTrue = parseConstExpression(false).toDouble() != 0.0;
+		match(JitTokens::closeParen);
+
+		if (takeTrue)
+		{
+			auto selected = parseStatement();
+			if (matchIf(JitTokens::else_))
+				skipDiscardedStatement();
+			return selected;
+		}
+
+		skipDiscardedStatement();
+		if (matchIf(JitTokens::else_))
+			return parseStatement();
+		return new Operations::Noop(loc);
+	}
+
 	match(JitTokens::openParen);
 
 	ExprPtr cond = contextualBool(parseExpression());

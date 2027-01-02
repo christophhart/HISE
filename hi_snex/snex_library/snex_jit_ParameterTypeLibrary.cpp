@@ -448,6 +448,14 @@ Result ParameterLibraryBuilder::registerTypes()
 
 	listP.addVariadicTypeTemplateParameter("Parameters");
 	listP.setInitialiseStructFunction(TemplateClassBuilder::VariadicHelpers::initVariadicMembers<0>);
+	listP.addFunction([](StructType* st)
+	{
+		FunctionData f;
+		f.id = st->id.getChildId("getNumParameters");
+		f.returnType = TypeInfo(Types::ID::Integer);
+		f.inliner = Inliner::createConstantInt(st->getNumMembers());
+		return f;
+	});
 	listP.addFunction(PH::getParameterFunction);
 	listP.addFunction(PH::setParameterFunction);
 	SET_SNEX_DOCS(&listP, parameter::list);

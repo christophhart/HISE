@@ -269,6 +269,18 @@ SyntaxTreeInlineData* InlineData::toSyntaxTreeData() const
 	return dynamic_cast<SyntaxTreeInlineData*>(const_cast<InlineData*>(this));
 }
 
+Inliner* Inliner::createConstantInt(int value)
+{
+	auto result = new Inliner([value](InlineData* b)
+	{
+		auto d = b->toSyntaxTreeData();
+		d->target = new Operations::Immediate(d->location, value);
+		return Result::ok();
+	});
+	result->constantResult = VariableStorage(value);
+	return result;
+}
+
 juce::Result Inliner::process(InlineData* d) const
 {
 	if (dynamic_cast<ReturnTypeInlineData*>(d))

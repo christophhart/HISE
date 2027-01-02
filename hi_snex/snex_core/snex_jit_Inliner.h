@@ -79,6 +79,10 @@ struct Inliner : public ReferenceCountedObject
 
 	const Func highLevelFunc;
 
+	// Receiver-independent queries can also fold before the normal type-checking pass.
+	static Inliner* createConstantInt(int value);
+	VariableStorage constantResult;
+
 	// Optional: returns a list of all inliners that need to be compiled before this function
 	Func precodeGenFunc;
 	// Optional: returns a TypeInfo

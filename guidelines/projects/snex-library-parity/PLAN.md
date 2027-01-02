@@ -13,8 +13,21 @@ SNEX library parity must be a foundational prerequisite, not a downstream conseq
   Status: accepted
   Requires: #P0
   Interview: [P0.1 decisions](FUTURE.md#p01---classify-snex-implementation-strategies) - catalogue strategy, not availability or verification.
-- [ ] P1 - Prove reusable bindings with all nine xfader modes
+- [x] P1.1 - Support compile-time selection and dependent member calls
+  Status: accepted
   Requires: #P0.1
+  Interview: [P1.1 decisions](FUTURE.md#p11---support-compile-time-selection-and-dependent-member-calls) - mandatory branch selection, shared syntax and bounds tests.
+- [ ] P1.2 - Load builtin SNEX source libraries
+  Requires: #P1.1
+  Interview: pending
+- [ ] P1.3 - Verify dual-compiled faders::linear
+  Requires: #P1.2
+  Interview: pending
+- [ ] P1.4 - Verify generic xfader with linear dispatch
+  Requires: #P1.3
+  Interview: pending
+- [ ] P1 - Prove reusable bindings with all nine xfader modes
+  Requires: #P1.4
   Interview: pending
 - [ ] P2 - Verify library replacements for the nine synthetic controls
   Requires: #P1

@@ -11,16 +11,40 @@
 - Compare ordinary handwritten SNEX using reusable types with native C++ under the same inputs and lifecycle. No exporter, DSL or generated substitute may supply node behaviour or expected results. Registration, API presence and compilation are not evidence of equivalent behaviour.
 - Apply P0 criteria to every assigned configuration, including combinations across families. Retain executable regressions and link results to the inventory. Document native template mappings, public usage and qualified facts for metadata consumers. Close each family only with Verified results or explicit maintainer-approved architectural exclusions.
 
-## P1 - Prove reusable bindings with all nine xfader modes
+## P1.2 - Load builtin SNEX source libraries
+
+- Reuse the source-library namespace linker. Resolve resource packaging and coexistence with native declarations without adding node-specific compiler paths.
+
+### Acceptance
+
+- Load a builtin source type from ordinary handwritten SNEX without exporter, DSL or a user-supplied library file. Test namespace coexistence, duplicate or missing declarations and source-type inventory discovery. Distinguish discoverability from behavioural evidence.
+
+## P1.3 - Verify dual-compiled faders::linear
+
+- Compile the same common-subset mode source as C++ and builtin SNEX. Keep the original native implementation independent as the reference.
+
+### Acceptance
+
+- Compare linear mode results for 2..8 slots at endpoints and intermediate inputs against the original native algorithm. Apply the full execution matrix and check optimized versus unoptimized behaviour. Record the shared-source constraints and specialization evidence.
+
+## P1.4 - Verify generic xfader with linear dispatch
 
 - Resolve native template order, mode types, SNEX-owned parameter lists, dispatch and state lifetime. Evaluate shared declarations and `ConfigurationSignature` / `TargetBinding` against real signatures before introducing new machinery. Record the chosen binding pattern and its limits.
+
+### Acceptance
+
+- Implement ordinary generic `control::xfader<ParameterList, faders::linear>` and verify all seven linear configurations against native C++ using the complete P1 delivery, lifecycle, isolation, negative and backend criteria below. Retain these fixtures for the other modes.
+
+## P1 - Prove reusable bindings with all nine xfader modes
+
+- Add the other eight source modes and rerun all 63 configurations, including P1.4. This remains the prerequisite for P2, P4, P5 and P6.
 
 ### Acceptance
 
 - Run handwritten `control::xfader<ParameterList, faders::linear>` and all eight other modes with 2..8 slots. Match ordered native deliveries for endpoints, intermediate and repeated inputs, empty slots and independently ranged fan-out. Reject invalid configurations.
 - Verify prepare, reset and independent instances on interpreter, MIR and source-free SNOB reload. Publish a runnable example. Demonstrate that the comparison catches a deliberately wrong delivery, not just compilation failure.
 
-- Sync progress: The proposed source-library foundation starts with dual-compiled faders::linear, then extends to all nine modes and generic xfader. Compile-time parameter::list::getNumParameters(), builtin source loading, source-type inventory checks and optimized versus unoptimized behaviour remain to be verified.
+- Confirm source-type inventory coverage and optimized versus unoptimized behaviour for the completed family. Link the full evidence to the inventory and publish the template mappings and binding limits.
 
 ## P2 - Verify library replacements for the nine synthetic controls
 

@@ -59,6 +59,7 @@ public:
 	StatementPtr parseLoopStatement();
 	StatementPtr parseWhileLoop();
 	StatementPtr parseIfStatement();
+	void skipDiscardedStatement();
 
 	void finaliseSyntaxTree(SyntaxTree* tree) override;
 };

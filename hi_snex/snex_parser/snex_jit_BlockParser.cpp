@@ -107,6 +107,7 @@ snex::VariableStorage BlockParser::parseConstExpression(bool isTemplateArgument)
 	else
 	{
 		ScopedTemplateArgParser s(*this, isTemplateArgument);
+		ScopedValueSetter<bool> constant(parsingConstant, true);
 
 		auto expr = parseExpression();
 
@@ -1214,6 +1215,7 @@ BlockParser::ExprPtr BlockParser::parseDotOperator(ExprPtr p)
 {
 	while (matchIf(JitTokens::dot))
 	{
+		const bool explicitTemplate = matchIf(JitTokens::template_);
 		if (auto symbol = dynamic_cast<Operations::VariableReference*>(p.get()))
 		{
 			symbol->tryToResolveType(compiler);
@@ -1223,7 +1225,7 @@ BlockParser::ExprPtr BlockParser::parseDotOperator(ExprPtr p)
 				auto constantId = st->id.getChildId(Identifier(currentValue.toString()));
 				auto value = compiler->namespaceHandler.getConstantValue(constantId);
 
-				if (!value.isVoid())
+				if (!explicitTemplate && !value.isVoid())
 				{
 					match(JitTokens::identifier);
 					p = new Operations::Immediate(location, value);
@@ -1233,6 +1235,8 @@ BlockParser::ExprPtr BlockParser::parseDotOperator(ExprPtr p)
 		}
 
 		auto e = parseReference(false);
+		if (explicitTemplate && currentType != JitTokens::lessThan)
+			location.throwError("Expected template arguments after member name");
 		auto dp = new Operations::DotOperator(location, p, e);
 		p = dp;
 		dp->tryToResolveType(compiler);
@@ -1332,7 +1336,13 @@ BlockParser::ExprPtr BlockParser::parseCall(ExprPtr p)
 
 		auto f = matches.getFirst();
 
-
+		if (parsingConstant && matches.size() == 1 && f.inliner != nullptr &&
+			!f.inliner->constantResult.isVoid() && as<VariableReference>(p->getSubExpr(0)) != nullptr)
+		{
+			match(JitTokens::openParen);
+			match(JitTokens::closeParen);
+			return new Immediate(functionLocation, f.inliner->constantResult);
+		}
 
 		if (!f.templateParameters.isEmpty() && templateParameters.isEmpty())
 		{
@@ -1676,6 +1686,23 @@ BlockParser::ExprPtr BlockParser::parseReference(bool mustBeResolvedAtCompileTim
 	{
 		currentTypeInfo = {};
 		currentSymbol = Symbol(parseIdentifier());
+	}
+
+	if (mustBeResolvedAtCompileTime && currentScope != nullptr && (parsingConstant || currentType == JitTokens::dot))
+	{
+		if (auto fs = currentScope->getParentScopeOfType<FunctionScope>())
+		{
+			if (auto st = dynamic_cast<StructType*>(fs->getClassType().get()))
+			{
+				for (const auto& tp : st->getTemplateInstanceParameters())
+					if (tp.constantDefined && tp.argumentId == currentSymbol.id)
+						return new Operations::Immediate(varLocation, VariableStorage(tp.constant));
+
+				auto name = currentSymbol.id.getIdentifier();
+				if (currentSymbol.id.getParent() == st->id && st->hasMember(name))
+					currentSymbol = Symbol(currentSymbol.id, st->getMemberTypeInfo(name));
+			}
+		}
 	}
 
 	for (const auto& tp : compiler->namespaceHandler.getCurrentTemplateParameters())

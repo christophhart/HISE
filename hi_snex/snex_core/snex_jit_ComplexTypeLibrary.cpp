@@ -129,13 +129,7 @@ snex::jit::FunctionClass* SpanType::getFunctionClass()
 		auto sizeFunction = new FunctionData();
 		sizeFunction->id = NamespacedIdentifier("size");
 		sizeFunction->returnType = TypeInfo(Types::ID::Integer);
-		sizeFunction->inliner = Inliner::createHighLevelInliner(sizeFunction->id, [numElements](InlineData* d)
-		{
-			auto s = d->toSyntaxTreeData();
-			auto value = VariableStorage(Types::ID::Integer, numElements);
-			s->target = new Operations::Immediate(s->expression->location, value);
-			return Result::ok();
-		});
+		sizeFunction->inliner = Inliner::createConstantInt(numElements);
 
 		st->addFunction(sizeFunction);
 	}

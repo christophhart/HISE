@@ -118,6 +118,11 @@ inline auto create()
 	 */
 	return Class("parameter::list").withInclude("parameter")
 		.withVariadicTypeTemplateParameter("Parameters", "")
+		/** @method parameter::list.getNumParameters
+		 *  Count the slots at compile time for indexed dispatch with `if constexpr`.
+		 *  @returns Number of slots, including empty connections.
+		 */
+		.withMethod(Method("getNumParameters").withReturnType("int", ""))
 		/** @method parameter::list.get
 		 *  Select a connection to configure its target.
 		 *  @param Index: Zero-based position in `Parameters`.

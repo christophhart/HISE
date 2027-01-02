@@ -151,3 +151,31 @@ The [C4.1 architecture and coverage audit](../../proposals/guidelines/projects/s
 - Native math.mul already uses hmath::vmuls for blocks and scalar multiplication for frames. Existing SNEX vector operations cover several math nodes, but vabs and vclip exposure and vsqrt semantics need checking.
 
 <!-- end implementation reflection -->
+
+
+## P1.1 - Support compile-time selection and dependent member calls
+
+### Implementation reflection
+
+#### Discoveries
+
+- Member calls can resolve dependent operations during parsing. Selecting the branch there avoids invalid specializations at O0. Fixed span size and parameter list count share a constant integer inliner.
+
+#### Friction
+
+- The new method documentation triggered a missing-description assertion until the embedded SNEX resource was regenerated with the existing Debug Hizywizard and checked.
+
+<!-- end implementation reflection -->
+
+- archive: Implemented optimization-independent if constexpr, optional dependent .template calls and compile-time parameter list and span sizes using TDD with eight new SNEX fixtures. At O0 only index 6 emitted the guarded assignment; indices 7 and 8 emitted Noop. The inverted guard produced a compile-time bounds error. All 482 file tests and 43 graph foundation tests passed. All six positive fixtures passed on interpreter and MIR with and without optimizations. Maintainer acceptance remains pending.
+
+- accepted: Support compile-time selection and dependent member calls
+
+### Interview decisions
+
+- Use TDD with handwritten SNEX files in `tools/snex_playground/test_files/template/`. Support optional `.template` without breaking existing member calls. Select `if constexpr` branches before dependent resolution, independently of optimization. Include the maintainer's fixed-span bounds case.
+
+### Acceptance
+
+- Exercise nested selection, dynamic-condition rejection, dependent list calls and compile-time `parameter::list::getNumParameters()` including empty slots. Check `span<int, 7>` indices 6, 7 and 8: only 6 emits the guarded assignment at O0. Selecting the invalid write must still diagnose it.
+- Run positive fixtures on interpreter and MIR with and without optimizations. Retain the file suite and graph foundation regressions. This compiler checkpoint does not verify a node.

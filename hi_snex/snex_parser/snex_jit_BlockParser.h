@@ -210,6 +210,7 @@ public:
 	}
 
 	VariableStorage parseConstExpression(bool isTemplateArgument);
+	bool parsingConstant = false;
 
 	/** Folds a simple constexpr call against declarations already parsed in this scope.
 	 *  Returns the original call when evaluation is optional and cannot produce a constant.
