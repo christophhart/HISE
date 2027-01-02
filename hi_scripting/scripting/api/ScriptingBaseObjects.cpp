@@ -654,8 +654,10 @@ WeakCallbackHolder::WeakCallbackHolder(const WeakCallbackHolder& copy) :
 	capturedLocals(copy.capturedLocals),
 	trackIndex(copy.trackIndex),
 	pCall(copy.pCall),
-	pTrigger(copy.pTrigger),
-	asyncCallstack(copy.asyncCallstack)
+	pTrigger(copy.pTrigger)
+#if ENABLE_SCRIPTING_BREAKPOINTS
+	, asyncCallstack(copy.asyncCallstack)
+#endif
 {
 	args.addArray(copy.args);
 }
@@ -673,8 +675,10 @@ WeakCallbackHolder::WeakCallbackHolder(WeakCallbackHolder&& other):
 	capturedLocals(other.capturedLocals),
 	trackIndex(other.trackIndex),
 	pCall(other.pCall),
-	pTrigger(other.pTrigger),
-	asyncCallstack(other.asyncCallstack)
+	pTrigger(other.pTrigger)
+#if ENABLE_SCRIPTING_BREAKPOINTS
+	, asyncCallstack(other.asyncCallstack)
+#endif
 {
 	args.swapWith(other.args);
 }
@@ -699,7 +703,9 @@ hise::WeakCallbackHolder& WeakCallbackHolder::operator=(WeakCallbackHolder&& oth
 	trackIndex = other.trackIndex;
 	pCall = other.pCall;
 	pTrigger = other.pTrigger;
+#if ENABLE_SCRIPTING_BREAKPOINTS
 	asyncCallstack = other.asyncCallstack;
+#endif
 	
 	return *this;
 }
@@ -893,7 +899,10 @@ UriError WeakCallbackHolder::callSync(const var::NativeFunctionArgs& a, var* ret
 		if(!capturedLocals.isEmpty())
 			weakCallback->storeCapturedLocals(capturedLocals, false);
 
-		JavascriptThreadPool::ScopedAsyncCallstack sac(getScriptProcessor()->getMainController_()->getJavascriptThreadPool(), *this);
+#if ENABLE_SCRIPTING_BREAKPOINTS
+		JavascriptThreadPool::ScopedAsyncCallstack sac(
+			getScriptProcessor()->getMainController_()->getJavascriptThreadPool(), *this);
+#endif
 		return weakCallback->call(engineToUse, a, returnValue);
 	}
 	else

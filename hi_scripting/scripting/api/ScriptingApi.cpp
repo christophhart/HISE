@@ -3498,6 +3498,13 @@ var ScriptingApi::Engine::createSnexObject(String fileName, String instanceId)
 	if (!getScriptProcessor()->objectsCanBeCreated())
 		reportScriptError("SNEX objects can only be created onInit");
 	
+	auto jp = dynamic_cast<JavascriptProcessor*>(getScriptProcessor());
+	if (jp == nullptr || jp->getSnexFactoryReference() == nullptr)
+	{
+		reportScriptError("No SNEX callable factory is available in this build");
+		return var::undefined();
+	}
+
 	return new ScriptingObjects::ScriptSnexObject(getScriptProcessor(), fileName, instanceId);
 }
 

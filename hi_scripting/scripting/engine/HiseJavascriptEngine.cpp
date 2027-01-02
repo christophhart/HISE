@@ -73,6 +73,7 @@ namespace TokenTypes
 #pragma warning (disable: 4702)
 #endif
 
+#if USE_BACKEND
 HiseJavascriptPreprocessor::ScopedBackendDeactivator::ScopedBackendDeactivator(JavascriptProcessor* jp_):
   jp(jp_)
 {
@@ -101,6 +102,7 @@ HiseJavascriptPreprocessor::ScopedBackendDeactivator::~ScopedBackendDeactivator(
 		}
 	}
 }
+#endif
 
 HiseJavascriptEngine::~HiseJavascriptEngine()
 {
@@ -1376,7 +1378,7 @@ String HiseJavascriptEngine::checkValidParameter(int index, const var& valueToTe
     }
     
 #else
-    ignoreUnused(location, index, valueToTest);
+	ignoreUnused(index, valueToTest, expectedType);
 #endif
 
 	return {};

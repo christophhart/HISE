@@ -751,7 +751,9 @@ void FileChangeListener::addFileContentToValueTree(JavascriptProcessor* jp, Valu
     
 	String fileContent = scriptFile.loadFileAsString();
     
+#if USE_BACKEND
 	HiseJavascriptPreprocessor::ScopedBackendDeactivator sps(jp);
+#endif
 
     auto ok = jp->getScriptEngine()->preprocessor->process(fileContent, fileName);
     
@@ -3029,6 +3031,7 @@ void JavascriptThreadPool::enqueueBreakpointEvaluation(UriBreakpoint::Owner* own
 
 void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const String& backend)
 {
+#if USE_BACKEND
 	if (owner == nullptr || (backend != "interpreter" && backend != "jit"))
 	{
 		jassertfalse;
@@ -3054,7 +3057,7 @@ void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const Stri
 		{
 			if (auto* session = safeOwner.get())
 			{
-#if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
+#if HISE_INCLUDE_GRAPH_PREPROCESSOR
 				if (auto graph = dynamic_cast<JavascriptProcessor::GraphDebugSession*>(session))
 				{
 					if (graph->getParent() != nullptr)
@@ -3069,6 +3072,9 @@ void JavascriptThreadPool::toggleBackend(UriBreakpoint::Owner* owner, const Stri
 
 			return SafeFunctionCall::OK;
 		}, MainController::KillStateHandler::TargetThread::ScriptingThread);
+#else
+	ignoreUnused(owner, backend);
+#endif
 }
 
 void JavascriptThreadPool::deactivateSleepUntilCompilation()

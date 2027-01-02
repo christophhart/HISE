@@ -45,6 +45,7 @@ public:
     
     using Ptr = ReferenceCountedObjectPtr<HiseJavascriptPreprocessor>;
     
+#if USE_BACKEND
 	struct ScopedBackendDeactivator
 	{
 		ScopedBackendDeactivator(JavascriptProcessor* jp);
@@ -52,6 +53,7 @@ public:
 
 		JavascriptProcessor* jp;
 	};
+#endif
 
     HiseJavascriptPreprocessor() {};
     

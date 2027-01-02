@@ -395,7 +395,9 @@ void FloatingTabComponent::popupMenuClickOnTab(int tabIndex, const String& /*tab
 	m.addItem(ExportAsJSON, "Export Tab as JSON", !getComponent(tabIndex)->isVital());
 	m.addItem(ReplaceWithJSON, "Replace Tab with JSON in clipboard", !getComponent(tabIndex)->isVital());
 	m.addItem(CloseAllTabs, "Close all tabs", getNumTabs() != 0);
+#if USE_BACKEND
 	m.addItem(CloseDuplicateTabs, "Close duplicate tabs", getNumTabs() != 0);
+#endif
 	m.addItem(CloseOtherTabs, "Close other tabs", getNumTabs() > 1);
 	m.addItem(MoveToFront, "Move to front", getComponent(tabIndex) != nullptr, tabIndex == 0);
 	m.addItem(6, "Sort tabs");
@@ -425,6 +427,7 @@ void FloatingTabComponent::popupMenuClickOnTab(int tabIndex, const String& /*tab
 	{
 		closeOtherTabs(tabIndex);
 	}
+#if USE_BACKEND
 	else if (result == CloseDuplicateTabs)
 	{
 		Array<UriLocation> existingLocations;
@@ -463,6 +466,7 @@ void FloatingTabComponent::popupMenuClickOnTab(int tabIndex, const String& /*tab
 			}
 		}
 	}
+#endif
 	else if (result == MoveToFront)
 	{
 		moveTab(tabIndex, 0, true);

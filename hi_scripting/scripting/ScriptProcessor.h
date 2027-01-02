@@ -682,7 +682,11 @@ public:
 	std::pair<AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp) override;
 
 	void onUriBreakpointEvent(const UriBreakpoint& resolvedBreakpoint, const UriError& breakpointEvent) override;
-
+#else
+	std::pair<AttachState, UriBreakpoint> attachBreakpoint(const UriBreakpoint& bp) override
+	{
+		return { AttachState::Unresolved, bp };
+	}
 #endif
 
 	void setupApi();
@@ -830,11 +834,13 @@ public:
 	void clearGraphDebugSessions();
 #endif
 
+#if USE_BACKEND
 	void addSnexSession(SnexSession::Ptr session);
 
 	SnexSession::Ptr getFirstSnexSession(const File& f);
 
 	SnexSession::Ptr getSnexSession(const UriLocation& baseLocation);
+#endif
 
 protected:
 
@@ -889,8 +895,8 @@ private:
 
 #if USE_BACKEND
 	std::shared_ptr<LibraryWatches> libraryWatches = std::make_shared<LibraryWatches>();
-#endif
 	ReferenceCountedArray<SnexSession> snexSessions;
+#endif
 #if USE_BACKEND && HISE_INCLUDE_GRAPH_PREPROCESSOR
 	mutable CriticalSection graphSessionLock;
 	ReferenceCountedArray<GraphDebugSession> graphDebugSessions;
@@ -1116,6 +1122,7 @@ public:
 
 	bool  isCurrentlySleeping() const;;
 
+#if ENABLE_SCRIPTING_BREAKPOINTS
 	struct ScopedAsyncCallstack
 	{
 		ScopedAsyncCallstack(JavascriptThreadPool& t, const WeakCallbackHolder& wh):
@@ -1137,6 +1144,7 @@ public:
 		JavascriptThreadPool& p;
 		bool pushedSomething = false;
 	};
+#endif
 
 	void attachAsyncCallstack(UriError& event)
 	{

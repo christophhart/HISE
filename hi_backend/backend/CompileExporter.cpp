@@ -3113,6 +3113,13 @@ void CompileExporter::HeaderHelpers::addStaticDspFactoryRegistration(String& plu
     
 	pluginDataHeaderFile << "}" << "\n";
 
+	// SNEX callables are independent of the scriptnode factory. Once snex_objects.cpp is exported,
+	// emit a call to snex2cpp::createFactory() instead of the empty fallback for those projects.
+	pluginDataHeaderFile << "namespace snex\n{\n"
+	                     << "std::unique_ptr<SnexCallableObjectBase::Factory>\n"
+	                     << "SnexCallableObjectBase::Holder::getSnexCallableObjectFactory()\n"
+	                     << "{\n\treturn {};\n}\n}\n\n";
+
 	auto nodeIncludeFile = GET_PROJECT_HANDLER(exporter->chainToExport).getSubDirectory(FileHandlerBase::AdditionalSourceCode).getChildFile("nodes").getChildFile("includes.h");
 	
 	// We need to add this function body or the linker will complain (if the file exists, it'll be defined
