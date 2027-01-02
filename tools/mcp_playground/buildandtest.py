@@ -117,10 +117,20 @@ def check(config, args):
         results = run(command, LOGS / 'Debug-server.log', args.verbose, timeout=30 + 45 * len(args.sdk_python))
         if not args.verbose:
             print('\n'.join(results))
+        command = [sys.executable, str(ROOT / 'check_instances.py'), str(executable), *args.sdk_python]
+        results = run(command, LOGS / 'Debug-instances.log', args.verbose, timeout=90 + 90 * len(args.sdk_python))
+        if not args.verbose:
+            print('\n'.join(results))
     if enabled and args.live_prompt:
         lines = run([str(executable), '--prompt', args.live_prompt], LOGS / 'Debug-live.log', args.verbose, timeout=45)
         if not args.verbose:
             print('\n'.join(lines))
+    if enabled:
+        for i, prompt in enumerate(args.live_decide):
+            lines = run([str(executable), '--decide', prompt], LOGS / f'Debug-decision-{i}.log',
+                        args.verbose, timeout=50)
+            if not args.verbose:
+                print('\n'.join(lines))
     print(f"{config}: PASS")
 
 
@@ -133,9 +143,11 @@ def main():
     parser.add_argument('--sdk-python', action='append', default=[],
                         help='Debug: Python executable with mcp 1.26.0 or 2.4.1 installed (repeat for both)')
     parser.add_argument('--live-prompt', help='Opt in to a Debug prompt using the configured default provider')
+    parser.add_argument('--live-decide', action='append', default=[],
+                        help='Send a prompt to paid OpenRouter Jev and optionally the configured LLM (repeatable)')
     args = parser.parse_args()
-    if args.live_prompt and (args.features == 'server' or args.config == 'Release'):
-        parser.error('--live-prompt requires Debug with the agent enabled')
+    if (args.live_prompt or args.live_decide) and (args.features == 'server' or args.config == 'Release'):
+        parser.error('Live prompts require Debug with the agent enabled')
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
         for config in (("Debug", "Release") if args.config == "both" else (args.config,)):

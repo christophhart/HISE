@@ -227,14 +227,10 @@ static Result receive(WebInputStream& stream, Deadline& deadline, std::string& b
 	}
 	return deadline.failure();
 }
-}
 
-juce::Result OpenAIClient::complete(const std::vector<Message>& messages, const juce::Array<juce::var>& tools,
-                                    Message& reply, int timeoutMs, const std::atomic<bool>& cancelled)
+static Result post(const OpenAIClient::Config& config, const String& path, const var& request,
+                   Deadline& deadline, std::string& bytes)
 {
-	using namespace juce;
-	using namespace chatCompletions;
-	Deadline deadline(timeoutMs, cancelled);
 	if (deadline.stopped()) return deadline.failure();
 #if JUCE_LINUX && !JUCE_USE_CURL
 	// The raw socket backend lacks TLS and unconditionally honours http_proxy even
@@ -245,6 +241,42 @@ juce::Result OpenAIClient::complete(const std::vector<Message>& messages, const 
 	    || !config.apiKey.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/="))
 		return Result::fail("Invalid inference configuration");
 
+	String headers = "Content-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n";
+	if (config.apiKey.isNotEmpty()) headers << "Authorization: Bearer " << config.apiKey << "\r\n";
+	const URL url(config.baseUrl.trimCharactersAtEnd("/") + path);
+	WebInputStream stream(url.withPOSTData(JSON::toString(request, true)), true);
+	if (deadline.stopped()) return deadline.failure();
+	stream.withExtraHeaders(headers).withNumRedirectsToFollow(0).withConnectionTimeout(jmax(1, deadline.remaining()));
+	const auto result = receive(stream, deadline, bytes);
+	return deadline.stopped() ? deadline.failure() : result;
+}
+}
+
+juce::Result OpenAIClient::decide(const juce::var& state, const juce::var& questions, juce::var& response,
+                                 int timeoutMs, const std::atomic<bool>& cancelled) const
+{
+	using namespace juce;
+	using namespace chatCompletions;
+	Deadline deadline(timeoutMs, cancelled);
+	var request(new DynamicObject());
+	request.getDynamicObject()->setProperty("model", config.model);
+	request.getDynamicObject()->setProperty("state", state);
+	request.getDynamicObject()->setProperty("questions", questions);
+	std::string bytes;
+	if (auto r = post(config, "/decisions", request, deadline, bytes); r.failed())
+		return r;
+	if (mcp::parseWireJson(mcp::decodeWireText(bytes), response).failed() || response.hasProperty("error")
+	    || !response["answers"].isObject())
+		return Result::fail("Invalid decisions response");
+	return deadline.stopped() ? deadline.failure() : Result::ok();
+}
+
+juce::Result OpenAIClient::complete(const std::vector<Message>& messages, const juce::Array<juce::var>& tools,
+                                    Message& reply, int timeoutMs, const std::atomic<bool>& cancelled)
+{
+	using namespace juce;
+	using namespace chatCompletions;
+	Deadline deadline(timeoutMs, cancelled);
 	var request(new DynamicObject());
 	Array<var> history;
 	for (const auto& message : messages) history.add(encode(message));
@@ -255,17 +287,9 @@ juce::Result OpenAIClient::complete(const std::vector<Message>& messages, const 
 		request.getDynamicObject()->setProperty("reasoning_effort", config.reasoningEffort);
 	Names names;
 	if (!addTools(*request.getDynamicObject(), tools, names)) return Result::fail("Invalid inference tools");
-
-	String headers = "Content-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n";
-	if (config.apiKey.isNotEmpty()) headers << "Authorization: Bearer " << config.apiKey << "\r\n";
-	const URL url(config.baseUrl.trimCharactersAtEnd("/") + "/chat/completions");
-	WebInputStream stream(url.withPOSTData(JSON::toString(request, true)), true);
-	if (deadline.stopped()) return deadline.failure();
-	stream.withExtraHeaders(headers).withNumRedirectsToFollow(0).withConnectionTimeout(jmax(1, deadline.remaining()));
 	std::string bytes;
-	const auto result = receive(stream, deadline, bytes);
-	if (deadline.stopped()) return deadline.failure();
-	if (result.failed()) return result;
+	if (auto r = post(config, "/chat/completions", request, deadline, bytes); r.failed())
+		return r;
 	Message parsed;
 	const bool valid = decode(bytes, names, parsed);
 	if (deadline.stopped()) return deadline.failure();

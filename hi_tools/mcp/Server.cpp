@@ -28,7 +28,8 @@ bool Context::wait(int milliseconds) const
 	return true;
 }
 
-Server::Server(int timeoutMs) : timeout(jmax(1, timeoutMs)) {}
+Server::Server(int timeoutMs, Resources documents) :
+	timeout(jmax(1, timeoutMs)), resources(std::move(documents)) {}
 void Server::shutdown() { stopping.signal(); }
 
 static var rpcObject(std::initializer_list<std::pair<Identifier, var>> fields)
@@ -101,7 +102,9 @@ Server::Reply Server::handleRequest(const String& json, CheckEnvelope check, std
 		return error(-32603, "Server stopping or deadline exceeded");
 
 	const auto info = rpcObject({ { "name", "HISE" }, { "version", "1.0" } });
-	const auto capabilities = rpcObject({ { "tools", rpcObject({}) } });
+	auto capabilities = rpcObject({ { "tools", rpcObject({}) } });
+	if (!resources.empty())
+		capabilities.getDynamicObject()->setProperty("resources", rpcObject({}));
 	var result;
 	if (modern && method == "server/discover")
 		result = rpcObject({ { "supportedVersions", supported }, { "capabilities", capabilities } });
@@ -116,22 +119,56 @@ Server::Reply Server::handleRequest(const String& json, CheckEnvelope check, std
 	}
 	else if (!modern && method == "ping")
 		result = rpcObject({});
+	else if (!resources.empty() && method == "resources/list")
+	{
+		Array<var> entries;
+		for (const auto& doc : resources)
+			entries.add(rpcObject({ { "uri", doc.uri }, { "name", doc.name },
+			                        { "description", doc.description }, { "mimeType", doc.mimeType } }));
+		result = rpcObject({ { "resources", entries } });
+	}
+	else if (!resources.empty() && method == "resources/templates/list")
+		result = rpcObject({ { "resourceTemplates", Array<var>() } });
+	else if (!resources.empty() && method == "resources/read")
+	{
+		const auto uri = params["uri"].toString();
+		if (!params["uri"].isString() || uri.isEmpty())
+			return error(-32602, "Expected a resource URI");
+		for (const auto& doc : resources)
+		{
+			if (doc.uri != uri)
+				continue;
+			auto item = rpcObject({ { "uri", uri }, { "mimeType", doc.mimeType }, { "text", doc.text } });
+			result = rpcObject({ { "contents", Array<var> { item } } });
+			break;
+		}
+		if (result.isVoid())
+			return error(-32002, "Resource not found", rpcObject({ { "uri", uri } }));
+	}
 	else if (method == "tools/list")
-		result = rpcObject({ { "tools", tools.list() } });
+	{
+		auto items = tools.list();
+		if (directory != nullptr)
+			items.getArray()->addArray(*directory->list().getArray());
+		result = rpcObject({ { "tools", items } });
+	}
 	else if (method == "tools/call")
 	{
 		const auto name = params["name"].toString();
-		if (!params["name"].isString() || !tools.contains(name))
+		auto& registry = directory != nullptr && directory->contains(name) ? *directory : tools;
+		if (!params["name"].isString() || !registry.contains(name))
 			return error(-32602, "Unknown tool: " + name);
 		const var arguments = params.hasProperty("arguments") ? params["arguments"] : rpcObject({});
-		result = tools.call(name, arguments, context, control);
+		if (capture && &registry == &tools)
+			capture(context, arguments);
+		result = registry.call(name, arguments, context, control);
 	}
 	else
 		return error(-32601, "Method not found");
 
 	if (modern)
 	{
-		if (method == "tools/list" || method == "server/discover")
+		if (method == "tools/list" || method == "server/discover" || method.startsWith("resources/"))
 		{
 			result.getDynamicObject()->setProperty("cacheScope", "private");
 			result.getDynamicObject()->setProperty("ttlMs", 0);

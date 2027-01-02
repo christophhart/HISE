@@ -139,3 +139,65 @@
   Record a live end-to-end transcript with inference and tool counts when an endpoint is available.
 - Test malformed responses, disallowed tools, cancellation, timeout and exhausted inference, tool and
   write budgets. Verify failed edits are not reported as successes and a new prompt starts with no history.
+
+
+## M2 - Discover mounts and route session calls over local IPC
+
+### Implementation reflection
+
+#### Discoveries
+
+- Pinned JUCE supports loopback TCP and reports the OS-assigned port. Its discovery implementation broadcasts on LAN interfaces, generates its own UUID and ignores listener bind failures. Company filtering occurs after UDP delivery, so listeners sharing a loopback port cannot rely on receiving all announcements.
+- GlobalRoutingManager provides a lazy, MainController-owned instance manager precedent. OSC domains and ports are manually configured namespaces, not automatic instance identities; OSC provides no UUID generation, collision resolution or central registry.
+- Bundled httplib defaults can enable SO_REUSEPORT. Override socket options for exclusive listener election. The existing Registry gate bounds external calls to one executing plus one waiting; additional calls report busy.
+- Pi-Bolt reached recreated instances without a session reload. After the last playground process stopped, the endpoint refused connections as expected.
+
+#### Dead ends
+
+- The existing ChocWebSocket server is coupled to WebViewData, broadcasts outgoing messages to every client and lacks a native C++ WebSocket client. Its persistent bidirectional connection model was useful, but JUCE IPC can provide that model without WebSocket framing.
+
+#### Deviations
+
+- Interview supersedes UDP announcements, explicit restart and independent external execution. Armed mounts use reverse TCP registration with automatic recovery, owner self-registration and serialized UUID-targeted calls. No JUCE edits.
+
+#### Follow-ups
+
+- M3 should persist only preferred display names in DAW state, not runtime UUIDs or arming. Company checks do not authorize callers. Keep real writes gated by M7.
+
+<!-- end implementation reflection -->
+
+- implemented: Implemented playground IPC routing and automatic recovery without JUCE changes. Same-process and cross-process routing, simultaneous election, owner loss, name collisions, UUID preservation, cancellation, deadlines and disconnection passed. Both SDK clients remained open across server replacement and queried the surviving mount. Debug, Release and isolated feature builds passed. Playground usage documented in tools/mcp_playground/README.md. Windows verification and maintainer review remain outstanding.
+
+- accepted: Maintainer signed off after interactive Pi-Bolt verification of instance discovery, UUID targeting and process restarts.
+
+- Implement the [discovery design](PROPOSAL.md#local-discovery-and-routing). Keep JUCE LAN behavior by
+  default. Confirm the local-only option, exposed advertiser UUID, reported bind failures and actual IPC
+  port on the pinned JUCE revision. Keep escaped advertisements within the 1023-byte receive limit.
+- Use dummy mounts to verify owner self-discovery, company filtering, timeout removal, session selection,
+  queued-call identity, reselection on disappearance and explicit restart. Test same-process and separate
+  process routes where permitted. Demonstrate that blocking one target does not stall another.
+
+
+## M2a - Decision model prototyping
+
+### Implementation reflection
+
+#### Discoveries
+
+- The ungated local model followed an off-topic joke instruction despite the instrument-focused prompt. Restricting available tools did not restrict the subject of its answer.
+- The local model generated a valid eight-note C major scale in one inference and one tool call without consulting the manual.
+- The local model recognized an impossible timing request and explained the sequencer's monophonic limitation after an indexed overlap error. It did not claim successful playback or silently substitute another phrase.
+- With an explicit fallback for excessive velocity, the local model chose 127 on its first submission. This demonstrated proactive constraint handling, not live correction after rejection.
+- Jev initially rejected a darker and wetter edit despite correctly identifying both control directions. Adding instrument type and control IDs raised scope confidence from 28% to 100% and edit intent from 16% to 100% without lowering thresholds. Median round trip rose from 306 ms to 352 ms in the five-prompt sample.
+
+#### Dead ends
+
+- The original read-only generative fallback produced correct MIDI JSON but could not invoke play_notes. Distinguishing explanation from delegated execution allowed structured requests to reach the existing bounded agent.
+
+<!-- end implementation reflection -->
+
+- archive: Added native Markdown help resources and embedded read_help access. Both SDK generations discovered and read the resources across server replacement. Mock inference and Debug, Release and isolated feature builds passed.
+
+- archive: Exposed simulated play_notes through --prompt and --serve with sequencer documentation and ASCII piano roll output. Mock checks rejected invalid velocity and overlapping notes before dispatch, then rendered a corrected sequence exactly once. SDK and build checks passed.
+
+- archive: Large fixture includes 11 sections, five banks, ten categories, 14 tags, 50 untagged presets and duplicate names across banks. Discovery returns at most eight results per page. Automated pagination, hierarchical lookup, validation and confirmation checks passed. Live large-instrument inference remains unverified.

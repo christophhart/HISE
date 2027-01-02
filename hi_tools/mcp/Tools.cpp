@@ -15,6 +15,7 @@ struct Registry::Impl
 	{
 		String name;
 		Callback callback;
+		Preflight check;
 		Policy policy;
 		ValidatedJSON input { nullptr }, output { nullptr };
 		var descriptor { new DynamicObject() };
@@ -139,6 +140,10 @@ struct Registry::Impl
 		if (auto r = validate(tool.input, input); r.failed())
 			return result("Invalid arguments: " + r.getErrorMessage(), true);
 
+		if (tool.check)
+			if (auto r = tool.check(input); r.failed())
+				return result("Invalid arguments: " + r.getErrorMessage(), true);
+
 		if (context.shouldStop())
 			return stopped();
 
@@ -186,7 +191,7 @@ Registry::Registry() : impl(std::make_unique<Impl>()) {}
 Registry::~Registry() = default;
 
 Result Registry::add(const String& name, const String& description, const var& inputSchema,
-                     const var& outputSchema, Callback callback, Policy policy)
+                     const var& outputSchema, Callback callback, Policy policy, Preflight check)
 {
 	if (name.isEmpty() || name.length() > 128
 		|| !name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"))
@@ -199,6 +204,7 @@ Result Registry::add(const String& name, const String& description, const var& i
 	tool->name = name;
 	tool->callback = std::move(callback);
 	tool->policy = policy;
+	tool->check = std::move(check);
 	tool->descriptor.getDynamicObject()->setProperty("name", name);
 	tool->descriptor.getDynamicObject()->setProperty("description", description);
 	if (auto r = tool->define("inputSchema", inputSchema, tool->input); r.failed())

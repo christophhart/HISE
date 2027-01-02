@@ -26,6 +26,11 @@ struct HttpTransport::Impl
 			    || (req.has_header("Origin") && (req.get_header_value_count("Origin") != 1
 			        || req.get_header_value("Origin") != "http://" + host)))
 				res.status = 403;
+			else if (!discovery.empty() && req.path == "/hise/instance" && req.method == "GET")
+			{
+				res.set_header("Cache-Control", "no-store");
+				res.set_content(discovery, "application/json");
+			}
 			else if (req.path != "/mcp")
 				res.status = 404;
 			else if (req.method != "POST")
@@ -98,17 +103,48 @@ struct HttpTransport::Impl
 
 	Server& endpoint;
 	httplib::Server http;
-	std::string host;
+	std::string host, discovery;
 	std::thread listener;
 };
 
 HttpTransport::HttpTransport(Server& server) : impl(new Impl(server)) {}
 HttpTransport::~HttpTransport() { stop(); }
 
-int HttpTransport::start(int port)
+String HttpTransport::discover(int port)
+{
+	httplib::Client client("127.0.0.1", port);
+	client.set_connection_timeout(0, 250000);
+	client.set_read_timeout(0, 300000);
+	client.set_max_timeout(600);
+	std::string body;
+	auto result = client.Get("/hise/instance", [&](const char* data, size_t size)
+	{
+		if (size > 4096 - body.size())
+			return false;
+		body.append(data, size);
+		return true;
+	});
+	if (!result)
+		return {};
+	const auto text = decodeWireText(body);
+	return result->status == 200 && text.isNotEmpty() ? text : String("invalid endpoint");
+}
+
+int HttpTransport::start(int port, const String& discovery)
 {
 	if (!impl->host.empty() || port < 0 || port > 65535)
 		return -1;
+	impl->discovery = discovery.toStdString();
+	// Never use httplib's default SO_REUSEPORT: binding this listener elects the owner.
+	impl->http.set_socket_options([](socket_t socket)
+	{
+		const int enabled = 1;
+#if JUCE_WINDOWS
+		setsockopt(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&enabled), sizeof(enabled));
+#else
+		setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled));
+#endif
+	});
 	if (port == 0)
 		port = impl->http.bind_to_any_port("127.0.0.1");
 	else if (!impl->http.bind_to_port("127.0.0.1", port))

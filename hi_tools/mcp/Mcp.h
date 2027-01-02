@@ -3,6 +3,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace hise
 {
@@ -17,6 +18,9 @@ public:
 
 private:
 	friend class Server;
+	friend class Instance;
+	// Pin the connection, not just the UUID, before entering the execution gate.
+	std::function<juce::Result(const Context&, const juce::var&, juce::var&)> forward;
 	using Clock = std::chrono::steady_clock;
 	Context(const juce::WaitableEvent& stop, int timeout, std::function<bool()> cancelled);
 	const juce::WaitableEvent& shutdown;
@@ -53,8 +57,10 @@ public:
 	Registry();
 	~Registry();
 	using Callback = std::function<juce::Result(const Context&, const juce::var&, juce::var&)>;
+	/** Optional side-effect-free check after schema validation, before confirmation or dispatch. */
+	using Preflight = std::function<juce::Result(const juce::var&)>;
 	juce::Result add(const juce::String& name, const juce::String& description, const juce::var& inputSchema,
-	                 const juce::var& outputSchema, Callback callback, Policy policy = {});
+	                 const juce::var& outputSchema, Callback callback, Policy policy = {}, Preflight check = {});
 	Policy policyFor(const juce::String& name) const;
 	juce::var list() const;
 	bool contains(const juce::String& name) const;
@@ -66,11 +72,18 @@ private:
 	std::unique_ptr<Impl> impl;
 };
 
+/** Immutable text served by exact URI, without file or network resolution. */
+struct TextResource
+{
+	juce::String uri, name, description, mimeType, text;
+};
+using Resources = std::vector<TextResource>;
+
 /** Stateless JSON-RPC endpoint shared by local and network callers. */
 class Server
 {
 public:
-	explicit Server(int timeoutMs = 30000);
+	explicit Server(int timeoutMs = 30000, Resources documents = {});
 	Registry tools;
 
 	struct Reply
@@ -85,18 +98,42 @@ public:
 	void shutdown();
 
 private:
+	friend class Instance;
+	Registry* directory = nullptr;
+	std::function<void(Context&, const juce::var&)> capture;
 	juce::WaitableEvent stopping { true };
 	const int timeout;
+	const Resources resources;
 };
 
 #if HISE_INCLUDE_MCP_SERVER
+/** One per processor. The local registry must outlive the mount. Arm/disarm off the audio thread. */
+class Instance
+{
+public:
+	Instance(Registry& localTools, juce::String company, juce::String plugin, int portOverride = 0,
+	         int timeoutMs = 30000, Resources documents = {});
+	~Instance();
+	void arm(juce::String preferredName = {});
+	void disarm();
+	juce::String id() const;
+	juce::String name() const;
+	juce::String error() const;
+	int port() const;
+
+private:
+	struct Impl;
+	std::unique_ptr<Impl> impl;
+};
+
 /** Single-use loopback listener. Stop joins its workers; the server must outlive it. */
 class HttpTransport
 {
 public:
 	explicit HttpTransport(Server& server);
 	~HttpTransport();
-	int start(int port = 0);
+	int start(int port = 0, const juce::String& discovery = {});
+	static juce::String discover(int port);
 	void stop();
 
 private:

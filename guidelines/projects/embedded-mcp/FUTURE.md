@@ -17,14 +17,40 @@
 - M0 accepted on [macOS arm64 evidence](HISTORY.md#destination-verification---macos-arm64).
   Follow-up: verify Windows VS2026 x64 with `py -3 tools/mcp_playground/buildandtest.py --config both`.
 
-## M2 - Discover mounts and route session calls over local IPC
+## M2a - Decision model prototyping
 
-- Implement the [discovery design](PROPOSAL.md#local-discovery-and-routing). Keep JUCE LAN behavior by
-  default. Confirm the local-only option, exposed advertiser UUID, reported bind failures and actual IPC
-  port on the pinned JUCE revision. Keep escaped advertisements within the 1023-byte receive limit.
-- Use dummy mounts to verify owner self-discovery, company filtering, timeout removal, session selection,
-  queued-call identity, reselection on disappearance and explicit restart. Test same-process and separate
-  process routes where permitted. Demonstrate that blocking one target does not stall another.
+Playground only. Keep M2 focused on multi-instance IPC. M2a builds on M1a and is not a prerequisite
+for M3. No production provider dependency, HiseScript API or exported plugin changes.
+
+### Interview and existing evidence
+
+- Keep `--prompt` as the generative baseline. `--decide` opts into paid OpenRouter Jev judgments.
+  The small synth demonstrated rejection, direct relative edits, read-only help and delegated execution.
+  Adding instrument context improved the initial five-prompt sample from four to five correct routes.
+  This is exploratory evidence, not a general accuracy claim.
+- Reuse the shared Markdown manual, simulated `play_notes` validation and large synthetic instrument:
+  104 native-unit controls, 500 Bank/Category/Preset paths, optional tags and paged discovery.
+  Large mode currently uses Jev for scope and intent only. Context selection is not implemented.
+
+### Next experiment and acceptance checks
+
+- Compare on-demand discovery with Jev selecting relevant sections from compact metadata. Assemble
+  bounded initial context locally from relevant descriptions, current values and documentation.
+  Keep the same permitted discovery tools available when a relevant section is missed. Relevance
+  must not change authorization, validation, confirmation or the one-write limit.
+- Use matched prompts and the same generative model and tool permissions. Include ambiguous edits,
+  documentation questions and preset searches. Record correctness, total input tokens, inference
+  rounds and end-to-end latency including decision overhead. Distinguish measured and estimated data.
+- Keep automated checks offline with fixtures and live inference explicitly opt-in. Record whether
+  context selection earns its cost; retaining on-demand discovery alone is a valid outcome.
+
+- Sync progress: archive - [History](HISTORY.md#m2a---decision-model-prototyping)
+
+- Sync progress: Live NInfer retrieved the presets manual on its first call and returned the exact Dark Fantasy values without loading the preset.
+
+- Sync progress: Maintainer judged the structured input and validation experiment a pass. This does not constitute M2a sign-off.
+
+- Sync progress: Live four-route checks measured Jev round trips of 408 ms for delegated MIDI execution, 339 ms for direct editing, 333 ms for read-only help and 322 ms for rejection. Debug and Release checks passed.
 
 ## M3 - Verify read-only selection across exported instances
 

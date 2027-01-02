@@ -42,6 +42,8 @@ def exercise(child, endpoint, clients):
             headers = {'MCP-Protocol-Version': MODERN, 'Mcp-Method': method}
             if method == 'tools/call':
                 headers['Mcp-Name'] = params['name']
+            elif method == 'resources/read':
+                headers['Mcp-Name'] = params['uri']
         headers.update(override or {})
         data = {'jsonrpc': '2.0', 'id': 42, 'method': method, 'params': params}
         reply = send(json.dumps(data), status, headers)
@@ -59,12 +61,26 @@ def exercise(child, endpoint, clients):
     for revision in ('2025-06-18', '2025-11-25'):
         info = rpc('initialize', {'protocolVersion': revision, 'capabilities': {},
                                   'clientInfo': {'name': 'playground', 'version': '1'}})['result']
-        require(info['protocolVersion'] == revision, info)
+        require(info['protocolVersion'] == revision and 'resources' in info['capabilities'], info)
         send('{"jsonrpc":"2.0","method":"notifications/initialized"}', 202)
     require(rpc('ping')['result'] == {}, 'Legacy ping')
     require(rpc('ping', modern=True, status=404)['error']['code'] == -32601, 'Modern ping')
     discover = rpc('server/discover', modern=True)['result']
-    require(MODERN in discover['supportedVersions'], discover)
+    require(MODERN in discover['supportedVersions'] and 'resources' in discover['capabilities'], discover)
+    prefix = 'hise://playground/synth/'
+    for modern in (False, True):
+        listing = rpc('resources/list', modern=modern)['result']['resources']
+        require({item['uri'] for item in listing} == {prefix + t for t in ('overview', 'controls', 'presets', 'sequencer')}, listing)
+        require(rpc('resources/templates/list', modern=modern)['result']['resourceTemplates'] == [], listing)
+        for item in listing:
+            page = rpc('resources/read', {'uri': item['uri']}, modern)['result']['contents'][0]
+            keyword = 'play_notes' if item['uri'].endswith('/sequencer') else 'FilterCutoff'
+            require(page['uri'] == item['uri'] and page['mimeType'] == 'text/markdown' and keyword in page['text'], page)
+        require(rpc('resources/read', {'uri': prefix + 'unknown'}, modern)['error']['code'] == -32002, listing)
+    require(rpc('resources/read', {})['error']['code'] == -32602, listing)
+    wrong = rpc('resources/read', {'uri': prefix + 'overview'}, True, 400, {'Mcp-Name': prefix + 'controls'})
+    require(wrong['error']['code'] == -32020, wrong)
+    print('MCP synth resources, URI errors and header matching: PASS', flush=True)
     mismatch = rpc('tools/list', modern=True, status=400, override={'Mcp-Method': 'ping'})
     require(mismatch['error']['code'] == -32020, mismatch)
     listing = rpc('tools/list', modern=True)['result']['tools']
@@ -79,6 +95,24 @@ def exercise(child, endpoint, clients):
     broken = call('broken_result')
     require(broken['isError'] and 'structuredContent' not in broken, broken)
     print('MCP protocol, schemas and diagnostics: PASS', flush=True)
+
+    scale = [dict(note=n, start=i * 240, length=240, velocity=100)
+             for i, n in enumerate([60, 62, 64, 65, 67, 69, 71, 72])]
+    for notes, path in [([], 'notes'), (scale * 3, 'notes'), ([{}], 'notes[0]'),
+                        ([dict(scale[0], velocity=128)], 'velocity'), ([dict(scale[0], note=60.5)], 'note'),
+                        ([dict(scale[0], extra=True)], 'extra'), ([scale[0], scale[0]], 'notes[1].start'),
+                        ([dict(scale[0], start=3601)], 'notes[0].length')]:
+        failure = call('play_notes', {'notes': notes})
+        require(failure['isError'] and path in failure['content'][0]['text'], failure)
+    for notes, end in [(scale, 1920), ([dict(scale[0], note=127, start=3839, length=1)], 3840)]:
+        result = call('play_notes', {'notes': notes})['structuredContent']
+        require(result['simulated'] and result['endTick'] == end and result['numNotes'] == len(notes), result)
+        require(child.stdout.readline().strip().startswith('Simulated piano roll'), result)
+        for row in result['pianoRoll'].splitlines():
+            require(child.stdout.readline().rstrip() == row, row)
+        if notes == scale:
+            require('C4 |X...............|' in result['pianoRoll'] and 'C5 |.......X........|' in result['pianoRoll'], result)
+    print('Sequencer: schema, timing, scale and final tick: PASS', flush=True)
 
     for python in clients:
         subprocess.run([python, str(Path(__file__).with_name('interop.py')), endpoint], check=True, timeout=40)

@@ -99,3 +99,27 @@ See [implementation references](PROPOSAL.md#implementation-references) for sourc
 - M1a: Use a playground-only provider configuration in ~/.hise/mcp_playground.json outside the repository instead of environment-only configuration. Support named providers, a default provider and CLI selection. Pass configuration to the inference client, omit authorization for empty keys and require no credentials or configuration for replay tests. Defer exported plugin provider and credential management to scripting API design.
 
 - M1a: Use local inference or OpenRouter with an inexpensive tool-calling model for live development through OpenAI-compatible Chat Completions. This replaces the initial plan to use a personal OpenAI account for hosted testing. Exclude subscription OAuth, Pi-Bolt credential reuse and Responses API integration from M1a.
+
+- M1a: Allow HTTP for loopback inference by default. Replace the blanket ban on non-loopback HTTP with an explicit allowInsecureHttp opt-in for trusted endpoints, defaulting to false. Keep routing independent of Tailscale.
+
+- M2: External MCP is off by default with no networking until explicitly armed. Armed instances register over persistent loopback TCP connections using JUCE InterprocessConnection instead of UDP advertisements and per-instance IPC listeners. The first armed instance to claim the company endpoint hosts the server. Remaining armed instances automatically re-elect an owner after disarm or destruction, superseding explicit server startup and manual restart. No seamless ownership transfer or automatic replay of interrupted calls.
+
+- M2: Keep runtime UUIDs stable across reconnections. Verify recovery across actual server replacement with both legacy and modern official MCP SDKs; automatic external client reconnection is not guaranteed.
+
+- M2: Use sequential instance display names such as piano-001, visible in the plugin UI, rather than DAW track names. Retain the preferred name across reconnections and resolve registration collisions by assigning another name. Continue routing by runtime UUID.
+
+- M3: Persist the preferred instance display name in DAW plugin state independently of user presets. Never persist the runtime UUID or armed state. Generate a fresh UUID on reload and require explicit arming; duplicated instances resolve preferred-name collisions at registration.
+
+- M2: Serialize external tool calls across all instances using the existing deadline-aware HTTP worker execution gate, superseding independent per-instance external execution and the proposed dedicated FIFO queue. Keep discovery, connection management and cancellation responsive. Embedded calls remain local with target-side serialization.
+
+- M2: Use one configurable execution timeout for reads and mutations, defaulting to 30 seconds. Cancel queued calls without execution, request cooperative cancellation for running calls and fail outstanding calls on target disconnect. Timeout does not guarantee rollback.
+
+- M2: Derive the default HTTP port deterministically from the normalized company name using JUCE String::hashCode() mapped to 10000-48999. Allow a developer override and expose the port through HiseScript. Replace the proposed adjacent fixed IPC port with an OS-assigned port discoverable through an internal HTTP endpoint. Verify company identity and report collisions explicitly.
+
+- M2: Use exclusive HTTP port binding for owner election instead of dedicated election infrastructure. Armed instances try connecting first, then binding if unavailable, and retry connecting after losing the bind race. The owner registers and routes through the same IPC connection path as other mounts, without a separate local routing adapter.
+
+- M2a: For the playground decision gate, replace the original three routes with rejection, direct decision-based edits, read-only generative help and delegated generative tool execution. Preserve validation, confirmation and the one-write limit for delegated execution.
+
+- M2a: Use a synthetic large instrument rather than importing a real HISE project, with approximately 100 controls and 500 presets organized by Bank/Category/Preset with optional predefined tags.
+
+- M2a: Evaluate Jev as a context selector against on-demand discovery in a separate playground milestone. Keep discovery available for missed sections and compare input tokens, inference rounds, end-to-end latency and correctness before adopting context selection.

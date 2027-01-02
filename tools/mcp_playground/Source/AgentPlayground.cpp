@@ -1,4 +1,6 @@
 // Included by Main.cpp only when the embedded agent is enabled.
+#include "LargeSynth.h"
+#include "DecisionGate.h"
 namespace
 {
 using namespace juce;
@@ -8,7 +10,7 @@ struct PlaygroundSynth
 	// The registry validates the whole patch before entering the callback and serialises all access.
 	var values = JSON::fromString(R"({"ReverbMix":0.25,"FilterCutoff":0.75,"Volume":0.5})");
 
-	Result registerTools(hise::mcp::Registry& registry)
+	Result registerTools(hise::mcp::Registry& registry, bool readOnly = false)
 	{
 		using Context = hise::mcp::Context;
 		const auto empty = JSON::fromString(R"({"type":"object","properties":{},"additionalProperties":false})");
@@ -77,9 +79,13 @@ struct PlaygroundSynth
 			return getValues(context, input, output);
 		};
 
-		if (auto r = registry.add("set_values", "Set one or more normalized controls in a single atomic batch.",
-		                          patch, patch, setValues, { false, hise::mcp::Confirmation::Never }); r.failed())
-			return r;
+		if (!readOnly)
+		{
+			auto r = registry.add("set_values", "Set one or more normalized controls in a single atomic batch.",
+			                      patch, patch, setValues, { false, hise::mcp::Confirmation::Never });
+			if (r.failed())
+				return r;
+		}
 
 		auto listPresets = [](const Context&, const var&, var& output)
 		{
@@ -90,6 +96,9 @@ struct PlaygroundSynth
 		if (auto r = registry.add("list_presets", "List available synth presets.",
 		                          empty, presets, listPresets, { true }); r.failed())
 			return r;
+
+		if (readOnly)
+			return Result::ok();
 
 		auto loadPreset = [this, init = values, getValues](const Context& context, const var& input, var& output)
 		{
@@ -102,6 +111,38 @@ struct PlaygroundSynth
 		                    preset, patch, loadPreset);
 	}
 };
+
+/** Chat Completions has functions but no MCP resource browser. Adapt the local manual only. */
+Result registerHelp(hise::mcp::Server& server, const hise::mcp::Resources& docs)
+{
+	auto input = JSON::fromString(R"({
+		"type":"object","properties":{"topic":{"type":"string"}},
+		"required":["topic"],"additionalProperties":false
+	})");
+	const auto output = JSON::fromString(R"({
+		"type":"object","properties":{"text":{"type":"string"}},
+		"required":["text"],"additionalProperties":false
+	})");
+	Array<var> topics;
+	for (const auto& doc : docs)
+		topics.add(doc.uri.fromLastOccurrenceOf("/", false, false));
+	input["properties"]["topic"].getDynamicObject()->setProperty("enum", topics);
+	auto read = [&server](const hise::mcp::Context& context, const var& args, var& out)
+	{
+		auto request = JSON::fromString(R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{}})");
+		const auto uri = "hise://playground/synth/" + args["topic"].toString();
+		request["params"].getDynamicObject()->setProperty("uri", uri);
+		auto response = server.handleRequest(JSON::toString(request, true), {}, [&] { return context.shouldStop(); });
+		const auto& text = response.body["result"]["contents"][0]["text"];
+		if (!text.isString())
+			return Result::fail("Manual page unavailable");
+		out = new DynamicObject();
+		out.getDynamicObject()->setProperty("text", text);
+		return Result::ok();
+	};
+	return server.tools.add("read_help", "Read the synth manual: structure, controls, presets or sequencer.",
+	                        input, output, read, { true });
+}
 
 struct PlaygroundTranscript final : hise::ai::Agent::Listener
 {
@@ -137,11 +178,13 @@ static int runAgentPlayground(int argc, char** argv)
 	using namespace juce;
 	using Agent = hise::ai::Agent;
 	using State = Agent::Outcome::State;
-	String prompt, provider, configPath;
+	String prompt, provider, configPath, instrument;
 	Agent::Config options;
+	bool gated = false;
 	auto usage = []
 	{
-		std::cerr << "Usage: mcp_playground --prompt TEXT [--provider NAME] [--summarize]" << std::endl;
+		std::cerr << "Usage: mcp_playground (--prompt|--decide) TEXT [--instrument small|large] "
+		             "[--provider NAME] [--summarize]" << std::endl;
 		return 1;
 	};
 
@@ -161,8 +204,13 @@ static int runAgentPlayground(int argc, char** argv)
 		if (value.trim().isEmpty() || value.startsWith("--"))
 			return usage();
 
-		if (flag == "--prompt" && prompt.isEmpty())
+		if ((flag == "--prompt" || flag == "--decide") && prompt.isEmpty())
+		{
+			gated = flag == "--decide";
 			prompt = value;
+		}
+		else if (flag == "--instrument" && instrument.isEmpty() && (value == "large" || value == "small"))
+			instrument = value;
 		else if (flag == "--provider" && provider.isEmpty())
 			provider = value;
 		else if (flag == "--config" && configPath.isEmpty()) // Mock endpoint fixtures only.
@@ -181,6 +229,38 @@ static int runAgentPlayground(int argc, char** argv)
 	if (provider.isEmpty() && config["default"].isString())
 		provider = config["default"].toString();
 
+	const bool large = instrument == "large";
+	PlaygroundSynth synth;
+	std::unique_ptr<LargeSynth> catalog;
+	const auto docs = synthHelp(large);
+	hise::mcp::Server server(30000, docs);
+	bool readOnly = false;
+	if (gated)
+	{
+		DecisionGate gate;
+		if (auto r = gate.classify(prompt, config["decisions"], configPath.isNotEmpty(), large); r.failed())
+		{
+			std::cerr << r.getErrorMessage() << std::endl;
+			return 1;
+		}
+		if (gate.route == DecisionGate::Route::Reject)
+		{
+			std::cout << "Gate: rejected (off-topic or uncertain scope)" << std::endl;
+			return 0;
+		}
+		if (gate.route == DecisionGate::Route::Edit)
+		{
+			auto r = synth.registerTools(server.tools);
+			if (r.wasOk())
+				r = gate.apply(server);
+			if (r.failed())
+				std::cerr << r.getErrorMessage() << std::endl;
+			return r.wasOk() ? 0 : 1;
+		}
+		readOnly = gate.route != DecisionGate::Route::Execute;
+		std::cout << (readOnly ? "Gate: read-only LLM" : "Gate: LLM with tool execution") << std::endl;
+	}
+
 	const auto entry = provider.isEmpty() ? var() : config["providers"][Identifier(provider)];
 	if (!entry["baseUrl"].isString() || entry["baseUrl"].toString().trim().isEmpty()
 	    || !entry["model"].isString() || entry["model"].toString().trim().isEmpty()
@@ -192,20 +272,46 @@ static int runAgentPlayground(int argc, char** argv)
 		return 1;
 	}
 
-	PlaygroundSynth synth;
-	hise::mcp::Server server;
-	if (auto r = synth.registerTools(server.tools); r.failed())
+	if (!readOnly)
+	{
+		if (auto r = PlaygroundSequencer::add(server.tools); r.failed())
+		{
+			std::cerr << r.getErrorMessage() << std::endl;
+			return 1;
+		}
+	}
+	if (auto r = registerHelp(server, docs); r.failed())
 	{
 		std::cerr << r.getErrorMessage() << std::endl;
+		return 1;
+	}
+	if (large)
+		catalog = std::make_unique<LargeSynth>();
+	const auto registration = large ? catalog->registerTools(server.tools, readOnly)
+	                                : synth.registerTools(server.tools, readOnly);
+	if (registration.failed())
+	{
+		std::cerr << registration.getErrorMessage() << std::endl;
 		return 1;
 	}
 
 	PlaygroundTranscript transcript(entry["apiKey"].toString());
 	hise::ai::OpenAIClient client({ entry["baseUrl"].toString(), entry["model"].toString(), transcript.apiKey,
 	                               entry["reasoning_effort"].toString(), (bool)entry["allowInsecureHttp"] });
-	options.instructions = "Control this disposable synth only. Discover relevant controls and read current values "
-	                       "before editing. Use at most one write: batch all changes in set_values or load one preset. "
+	options.instructions = "For help questions, consult read_help and explain without editing. "
+	                       "Control this disposable synth only. Discover relevant controls and read current values "
+	                       "before patch edits. For note requests, use play_notes for one simulated bar. "
+	                       "Use at most one write. Correct invalid arguments before retrying. "
 	                       "Report ambiguity without asking follow-up questions. Never claim an unverified edit.";
+	if (readOnly)
+		options.instructions = "Answer instrument questions using read_help and available reads. "
+		                       "Explain requests without making or claiming edits. Decline unrelated requests.";
+	if (large)
+	{
+		options.maxIterations = 8;
+		options.instructions << " Use list_sections for available filters. Discover exact IDs and native units "
+		                        "with search_controls. Use search_presets for full paths; finding is not loading.";
+	}
 	Agent agent(client, server, options, &transcript);
 	auto outcome = agent.perform(prompt);
 	if (outcome.state == State::AwaitingConfirmation)

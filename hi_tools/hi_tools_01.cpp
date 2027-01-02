@@ -73,6 +73,9 @@
 #include "mcp/StrictJson.cpp"
 #include "mcp/Tools.cpp"
 #include "mcp/Server.cpp"
+#if HISE_INCLUDE_MCP_SERVER
+#include "mcp/Instances.cpp"
+#endif
 #endif
 
 #if HISE_INCLUDE_EMBEDDED_AGENT

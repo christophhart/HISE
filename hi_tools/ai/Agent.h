@@ -38,6 +38,9 @@ public:
 		bool allowInsecureHttp = false;
 	};
 	explicit OpenAIClient(Config c) : config(std::move(c)) {}
+	/** Typed judgments use /decisions, not a Chat Completions message. */
+	juce::Result decide(const juce::var& state, const juce::var& questions, juce::var& response,
+	                    int timeoutMs, const std::atomic<bool>& cancelled) const;
 	juce::Result complete(const std::vector<Message>& messages, const juce::Array<juce::var>& tools,
 	                      Message& reply, int timeoutMs, const std::atomic<bool>& cancelled) override;
 private:

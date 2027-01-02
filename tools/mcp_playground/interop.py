@@ -15,10 +15,47 @@ from importlib.metadata import version
 TOOL = "calculate_statistics"
 
 
-async def check_tools(client, *, modern):
+async def check_tools(client, args, *, modern):
+    instance = args.instance
+    await probe(client, instance, modern=modern)
+    if instance and args.wait_for_owner:
+        print('Ready for replacement', flush=True)
+        if await asyncio.to_thread(input) != 'resume':
+            raise RuntimeError('Expected replacement signal')
+        await probe(client, instance, modern=modern)
+        print('Same client after replacement: PASS')
+
+
+async def probe(client, instance, *, modern):
+    resources = await client.list_resources()
+    pages = {str(item.uri): item for item in resources.resources}
+    uri = 'hise://playground/synth/presets'
+    if len(pages) != 4 or uri not in pages or 'hise://playground/synth/sequencer' not in pages:
+        raise RuntimeError(f'Unexpected documentation: {pages}')
+    page = await client.read_resource(pages[uri].uri)
+    if 'Dark Fantasy' not in page.contents[0].text:
+        raise RuntimeError(f'Missing preset reference: {page}')
+    print('Synth resource discovery and read: PASS')
     listing = await client.list_tools()
     names = [tool.name for tool in listing.tools]
     print(f"tools/list -> {', '.join(names)}")
+    if instance:
+        target, plugin = instance
+        if sorted(names) != ['get_plugin_info', 'list_instances']:
+            raise RuntimeError(f'Unexpected mounted tools: {names}')
+        for name, args in [('list_instances', {}), ('get_plugin_info', {'instanceId': target})]:
+            result = await client.call_tool(name, arguments=args)
+            failed = result.is_error if modern else result.isError
+            data = result.structured_content if modern else result.structuredContent
+            if failed or not isinstance(data, dict):
+                raise RuntimeError(f'{name} failed: {result.content}')
+            if name == 'list_instances':
+                if not any(row['instanceId'] == target and row['plugin'] == plugin for row in data['instances']):
+                    raise RuntimeError(f'Missing {target}: {data}')
+            elif data != {'instanceId': target, 'plugin': plugin}:
+                raise RuntimeError(f'Wrong target: {data}')
+            print(f'{name} -> {data}')
+        return
     if TOOL not in names:
         raise RuntimeError(f"tools/list did not advertise {TOOL}")
 
@@ -39,7 +76,7 @@ async def check_tools(client, *, modern):
     print(f"tools/call -> structuredContent.mean={data['mean']}")
 
 
-async def legacy(url):
+async def legacy(url, args):
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
@@ -49,10 +86,10 @@ async def legacy(url):
             print(f"initialize -> {info.protocolVersion} ({info.serverInfo.name}); notifications/initialized")
             if info.capabilities.tools is None:
                 raise RuntimeError("initialize did not advertise tools")
-            await check_tools(session, modern=False)
+            await check_tools(session, args, modern=False)
 
 
-async def modern(url):
+async def modern(url, args):
     from mcp import Client
 
     # Pinning mode to a version would skip the discovery request entirely.
@@ -63,12 +100,14 @@ async def modern(url):
         print(f"server/discover -> {client.protocol_version}; supportedVersions={discovery.supported_versions}")
         if discovery.capabilities.tools is None:
             raise RuntimeError("server/discover did not advertise tools")
-        await check_tools(client, modern=True)
+        await check_tools(client, args, modern=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Check MCP discovery and calculate_statistics over Streamable HTTP.")
     parser.add_argument("url", help="Full MCP endpoint URL, including the path")
+    parser.add_argument('--instance', nargs=2, metavar=('UUID', 'PLUGIN'), help='Check a mounted plugin instead')
+    parser.add_argument('--wait-for-owner', action='store_true', help='Repeat on same client after stdin resume')
     args = parser.parse_args()
     sdk = version("mcp")
     checks = {"1.26.0": legacy, "2.4.1": modern}
@@ -76,7 +115,7 @@ def main():
         parser.error(f"Found mcp=={sdk}; use mcp==1.26.0 or mcp==2.4.1")
     check = checks[sdk]
     print(f"mcp=={sdk} ({check.__name__}) {args.url}", flush=True)
-    asyncio.run(asyncio.wait_for(check(args.url), timeout=30))
+    asyncio.run(asyncio.wait_for(check(args.url, args), timeout=30))
     print("PASS")
 
 
