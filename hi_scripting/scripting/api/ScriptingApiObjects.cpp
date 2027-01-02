@@ -1627,9 +1627,7 @@ ScriptingObjects::ScriptAudioFile::ScriptAudioFile(ProcessorWithScriptingContent
 	ADD_API_METHOD_0(getCurrentlyLoadedFile);
 	ADD_API_METHOD_0(getCurrentlyDisplayedIndex);
 	ADD_TYPED_API_METHOD_1(setDisplayCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(displayCallback, setDisplayCallback, 0);
 	ADD_TYPED_API_METHOD_1(setContentCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(contentCallback, setContentCallback, 0);
 	ADD_API_METHOD_1(linkTo);
 	ADD_API_METHOD_3(loadBuffer);
 }
@@ -2104,9 +2102,7 @@ ScriptingObjects::ScriptTableData::ScriptTableData(ProcessorWithScriptingContent
 	ADD_API_METHOD_1(getTableValueNormalised);
 	ADD_API_METHOD_0(getCurrentlyDisplayedIndex);
 	ADD_TYPED_API_METHOD_1(setDisplayCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(displayCallback, setDisplayCallback, 0);
 	ADD_TYPED_API_METHOD_1(setContentCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(contentCallback, setContentCallback, 0);
 	ADD_API_METHOD_1(setTablePointsFromArray);
 	ADD_API_METHOD_0(getTablePointsAsArray);
     ADD_API_METHOD_1(linkTo);
@@ -2243,9 +2239,7 @@ ScriptingObjects::ScriptSliderPackData::ScriptSliderPackData(ProcessorWithScript
 	ADD_API_METHOD_3(setRange);
 	ADD_API_METHOD_0(getCurrentlyDisplayedIndex);
 	ADD_TYPED_API_METHOD_1(setDisplayCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(displayCallback, setDisplayCallback, 0);
 	ADD_TYPED_API_METHOD_1(setContentCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(contentCallback, setContentCallback, 0);
     ADD_API_METHOD_1(setUsePreallocatedLength);
     ADD_API_METHOD_1(linkTo);
 	ADD_API_METHOD_1(setAllValuesWithUndo);
@@ -5499,7 +5493,6 @@ ScriptingObjects::TimerObject::TimerObject(ProcessorWithScriptingContent *p) :
 	ADD_API_METHOD_1(startTimer);
 	ADD_API_METHOD_0(stopTimer);
 	ADD_TYPED_API_METHOD_1(setTimerCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(tc, setTimerCallback, 0);
 	ADD_API_METHOD_0(resetCounter);
 	ADD_API_METHOD_0(getMilliSecondsSinceCounterReset);
 }
@@ -8240,7 +8233,6 @@ ScriptingObjects::ScriptBackgroundTask::ScriptBackgroundTask(ProcessorWithScript
 	ADD_API_METHOD_1(getProperty);
 	ADD_API_METHOD_3(runProcess);
 	ADD_TYPED_API_METHOD_1(setFinishCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(finishCallback, setFinishCallback, 0);
 	ADD_API_METHOD_1(callOnBackgroundThread);
 	ADD_API_METHOD_1(killVoicesAndCall);
 	ADD_API_METHOD_0(getProgress);
@@ -8652,9 +8644,7 @@ ScriptingObjects::ScriptFFT::ScriptFFT(ProcessorWithScriptingContent* p) :
 	ADD_API_METHOD_1(setOverlap);
 	ADD_API_METHOD_1(process);
 	ADD_TYPED_API_METHOD_2(setMagnitudeFunction, VarTypeChecker::Function, VarTypeChecker::Number);
-	ADD_CALLBACK_DIAGNOSTIC(magnitudeFunction, setMagnitudeFunction, 0);
 	ADD_TYPED_API_METHOD_1(setPhaseFunction, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(phaseFunction, setPhaseFunction, 0);
 	ADD_API_METHOD_1(setEnableSpectrum2D);
 	ADD_API_METHOD_1(setEnableInverseFFT);
 	ADD_API_METHOD_1(setSpectrum2DParameters);

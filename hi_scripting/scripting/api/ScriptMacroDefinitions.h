@@ -28,48 +28,22 @@
 #define PTR_API_METHOD_4(name) static const Identifier name ## _id (#name); c->addFunction4(name ## _id, &Wrapper::name)
 #define PTR_API_METHOD_5(name) static const Identifier name ## _id (#name); c->addFunction5(name ## _id, &Wrapper::name)
 
-#define PTR_API_METHOD_0_WITH_DIAGNOSTIC(method) PTR_API_METHOD_0(method); c->addDiagnostic(#method, check<Checks::method>);
-#define PTR_API_METHOD_1_WITH_DIAGNOSTIC(method) PTR_API_METHOD_1(method); c->addDiagnostic(#method, check<Checks::method>);
-#define PTR_API_METHOD_2_WITH_DIAGNOSTIC(method) PTR_API_METHOD_2(method); c->addDiagnostic(#method, check<Checks::method>);
-#define PTR_API_METHOD_3_WITH_DIAGNOSTIC(method) PTR_API_METHOD_3(method); c->addDiagnostic(#method, check<Checks::method>);
-#define PTR_API_METHOD_4_WITH_DIAGNOSTIC(method) PTR_API_METHOD_4(method); c->addDiagnostic(#method, check<Checks::method>);
-#define PTR_API_METHOD_5_WITH_DIAGNOSTIC(method) PTR_API_METHOD_5(method); c->addDiagnostic(#method, check<Checks::method>);
+#define PTR_API_METHOD_0_WITH_DIAGNOSTIC(method) PTR_API_METHOD_0(method);
+#define PTR_API_METHOD_1_WITH_DIAGNOSTIC(method) PTR_API_METHOD_1(method);
+#define PTR_API_METHOD_2_WITH_DIAGNOSTIC(method) PTR_API_METHOD_2(method);
+#define PTR_API_METHOD_3_WITH_DIAGNOSTIC(method) PTR_API_METHOD_3(method);
+#define PTR_API_METHOD_4_WITH_DIAGNOSTIC(method) PTR_API_METHOD_4(method);
+#define PTR_API_METHOD_5_WITH_DIAGNOSTIC(method) PTR_API_METHOD_5(method);
 
 #define ADD_CALLABLE_SIGNATURE(name, sigString) addCallableSignature(#name, Callable::parseSignature(sigString));
 
-// MACROS FOR DIAGNOSTICS ======================================================================
-
-#if USE_BACKEND
-// appends a callback argument check
-#define ADD_CALLBACK_DIAGNOSTIC(wc, id, idx) wc.addCallbackDiagnostic(this, #id, idx);
-#define ADD_CALLBACK_DIAGNOSTIC_RAW(methodName, ...) addDiagnostic(Identifier(#methodName), [](DiagnosticBase* c, const Identifier& id, const Array<var>& args) \
-{ \
-	return (__VA_ARGS__)(c, id, args); \
-});
-
-#define DIAGNOSTIC_MARK_DEPRECATED(methodName, text) addDiagnostic(Identifier(#methodName), [](DiagnosticBase* c, const Identifier& id, const Array<var>& args) \
-{ \
-	return DiagnosticResult("this method is deprecated") \
-		.withSuggestion(text) \
-		.withClassification(DiagnosticBase::DiagnosticResult::Classification::Deprecation) \
-		.withSeverity(DiagnosticBase::DiagnosticResult::Severity::Warning); \
-});
-
-
-
-#else
-#define ADD_CALLBACK_DIAGNOSTIC(wc, id, idx)
-#define ADD_CALLBACK_DIAGNOSTIC_RAW(methodName, ...) ;
-#define DIAGNOSTIC_MARK_DEPRECATED(methodName, text)
-#define API_RETURN_OBJECT_TYPE(name, ClassName)
-#endif
-
-#define ADD_API_METHOD_0_DEPRECATED(methodName, text) ADD_API_METHOD_0(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
-#define ADD_API_METHOD_1_DEPRECATED(methodName, text) ADD_API_METHOD_1(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
-#define ADD_API_METHOD_2_DEPRECATED(methodName, text) ADD_API_METHOD_2(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
-#define ADD_API_METHOD_3_DEPRECATED(methodName, text) ADD_API_METHOD_3(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
-#define ADD_API_METHOD_4_DEPRECATED(methodName, text) ADD_API_METHOD_4(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
-#define ADD_API_METHOD_5_DEPRECATED(methodName, text) ADD_API_METHOD_5(methodName); DIAGNOSTIC_MARK_DEPRECATED(methodName, text);
+// Legacy registration macros only install runtime methods. Validators belong to the shadow API.
+#define ADD_API_METHOD_0_DEPRECATED(methodName, text) ADD_API_METHOD_0(methodName);
+#define ADD_API_METHOD_1_DEPRECATED(methodName, text) ADD_API_METHOD_1(methodName);
+#define ADD_API_METHOD_2_DEPRECATED(methodName, text) ADD_API_METHOD_2(methodName);
+#define ADD_API_METHOD_3_DEPRECATED(methodName, text) ADD_API_METHOD_3(methodName);
+#define ADD_API_METHOD_4_DEPRECATED(methodName, text) ADD_API_METHOD_4(methodName);
+#define ADD_API_METHOD_5_DEPRECATED(methodName, text) ADD_API_METHOD_5(methodName);
 
 // TYPED METHOD REGISTRATIONS ======================================================================
 

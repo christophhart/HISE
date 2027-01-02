@@ -586,13 +586,6 @@ struct DiagnosticBase: public ReferenceCountedObject
 		Strict
 	};
 
-    typedef var(*call0)(ApiClass*);
-    typedef var(*call1)(ApiClass*, var);
-    typedef var(*call2)(ApiClass*, var, var);
-    typedef var(*call3)(ApiClass*, var, var, var);
-    typedef var(*call4)(ApiClass*, var, var, var, var);
-    typedef var(*call5)(ApiClass*, var, var, var, var, var);
-    
     struct ShadowParseData
     {
         struct Options
@@ -1016,13 +1009,6 @@ struct DiagnosticBase: public ReferenceCountedObject
     
     virtual ~DiagnosticBase() {};
     
-    virtual void addFunction(const Identifier &id, call0 newFunction) = 0;
-    virtual void addFunction1(const Identifier &id, call1 newFunction) = 0;
-    virtual void addFunction2(const Identifier &id, call2 newFunction) = 0;
-    virtual void addFunction3(const Identifier &id, call3 newFunction) = 0;
-    virtual void addFunction4(const Identifier &id, call4 newFunction) = 0;
-    virtual void addFunction5(const Identifier &id, call5 newFunction) = 0;
-    
     ShadowParserBase* currentShadowParser;
 };
 
@@ -1075,23 +1061,23 @@ struct DiagnosticBase: public ReferenceCountedObject
  *
  *  For a living example of an API class take a look at eg. the Math class or the ScriptingApi::Engine class.
  */
-class ApiClass : public DiagnosticBase,
+class ApiClass : public ReferenceCountedObject,
 				 public DebugableObjectBase
 {
 public:
+	typedef var(*call0)(ApiClass*);
+	typedef var(*call1)(ApiClass*, var);
+	typedef var(*call2)(ApiClass*, var, var);
+	typedef var(*call3)(ApiClass*, var, var, var);
+	typedef var(*call4)(ApiClass*, var, var, var, var);
+	typedef var(*call5)(ApiClass*, var, var, var, var, var);
 
-	// ================================================================================================================
-
-	
-
-	// ================================================================================================================
-
-    /** Creates a Api class with the given amount of constants.
+	/** Creates an API class with the given amount of constants.
     *
     *   If numConstants_ is not zero, you'll need to add the constants in your subclass constructor using addConstant().
     *   You also need to register every function in your class there.
     */
-	ApiClass(int numConstants_);;
+	ApiClass(int numConstants_);
 	virtual ~ApiClass();
 
 	/** You can overwrite this method and return true if you want to allow illegal calls that would otherwise
@@ -1124,32 +1110,32 @@ public:
     /** Adds a function with no parameters. 
     *
     *   You don't need to use this directly, but use the macro ADD_API_METHOD_0() for it. */
-	void addFunction(const Identifier &id, call0 newFunction) override;;
+	void addFunction(const Identifier &id, call0 newFunction);
 	
     /** Adds a function with one parameter.
      *
      *   You don't need to use this directly, but use the macro ADD_API_METHOD_1() for it. */
-    void addFunction1(const Identifier &id, call1 newFunction) override;
+    void addFunction1(const Identifier &id, call1 newFunction);
 	
     /** Adds a function with two parameters.
      *
      *   You don't need to use this directly, but use the macro ADD_API_METHOD_2() for it. */
-    void addFunction2(const Identifier &id, call2 newFunction) override;
+    void addFunction2(const Identifier &id, call2 newFunction);
 	
     /** Adds a function with three parameters.
      *
      *   You don't need to use this directly, but use the macro ADD_API_METHOD_3() for it. */
-    void addFunction3(const Identifier &id, call3 newFunction) override;
+    void addFunction3(const Identifier &id, call3 newFunction);
 	
     /** Adds a function with four parameters.
      *
      *   You don't need to use this directly, but use the macro ADD_API_METHOD_4() for it. */
-    void addFunction4(const Identifier &id, call4 newFunction) override;
+    void addFunction4(const Identifier &id, call4 newFunction);
 	
     /** Adds a function with five parameters.
      *
      *   You don't need to use this directly, but use the macro ADD_API_METHOD_5() for it. */
-    void addFunction5(const Identifier &id, call5 newFunction) override;
+    void addFunction5(const Identifier &id, call5 newFunction);
 
 #if ENABLE_SCRIPTING_SAFE_CHECKS
     void addForcedParameterTypes(const Identifier& id, const VarTypeChecker::ParameterTypes& types)
@@ -1195,7 +1181,7 @@ public:
     *
     *   The JavascriptEngine uses this to resolve the function call into a function pointer at compile time.
     *   When the script is executed, this information will be used for blazing fast access to the methods.*/
-	bool getIndexAndNumArgsForFunction(const Identifier &id, int &index, int &numArgs) const override;
+	bool getIndexAndNumArgsForFunction(const Identifier &id, int &index, int &numArgs) const;
     
     /** Calls the function with the index and the argument data.
     *
@@ -1282,20 +1268,6 @@ public:
 		currentLocation.uri = file;
 		currentLocation.charIndex = charNumber;
 	}
-
-#if USE_BACKEND
-    void addDiagnostic(const Identifier& methodName, const DiagnosticResult::QueryFunction& qf) override
-    {
-        int unused;
-        auto ok = getIndexAndNumArgsForFunction(methodName, unused, unused);
-
-        // if you hit this you need to add the function first...
-        jassert(ok);
-        ignoreUnused(ok);
-        
-        DiagnosticBase::addDiagnostic(methodName, qf);
-    }
-#endif
 
 private:
 

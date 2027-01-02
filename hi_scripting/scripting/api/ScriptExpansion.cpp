@@ -84,13 +84,9 @@ ScriptUserPresetHandler::ScriptUserPresetHandler(ProcessorWithScriptingContent* 
     ADD_API_METHOD_0(isInternalPresetLoad);
 	ADD_API_METHOD_0(isCurrentlyLoadingPreset);
 	ADD_TYPED_API_METHOD_1(setPostCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(postCallback, setPostCallback, 0);
 	ADD_TYPED_API_METHOD_1(setPostSaveCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(postSaveCallback, setPostSaveCallback, 0);
 	ADD_TYPED_API_METHOD_1(setPatchLoadedCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(patchLoadedCallback, setPatchLoadedCallback, 0);
 	ADD_TYPED_API_METHOD_1(setPreCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(preCallback, setPreCallback, 0);
 	ADD_API_METHOD_2(setEnableUserPresetPreprocessing);
 	ADD_API_METHOD_1(setCustomAutomation);
 	ADD_API_METHOD_3(setUseCustomUserPresetModel);
@@ -108,7 +104,6 @@ ScriptUserPresetHandler::ScriptUserPresetHandler(ProcessorWithScriptingContent* 
 	ADD_API_METHOD_0(resetToDefaultUserPreset);
 	ADD_API_METHOD_0(runTest);
 	ADD_TYPED_API_METHOD_1(setParameterGestureCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(parameterGestureCallback, setParameterGestureCallback, 0);
 	ADD_API_METHOD_1(setPluginParameterGroupNames);
 	ADD_API_METHOD_3(sendParameterGesture);
 	ADD_API_METHOD_1(setPluginParameterSortFunction);
@@ -1186,14 +1181,12 @@ ScriptExpansionHandler::ScriptExpansionHandler(JavascriptProcessor* jp_) :
 	getMainController()->getExpansionHandler().addListener(this);
 
 	ADD_TYPED_API_METHOD_1(setErrorFunction, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(errorFunction, setErrorFunction, 0);
 	ADD_API_METHOD_1(setErrorMessage);
 	ADD_API_METHOD_1(setCredentials);
 	ADD_API_METHOD_1(setEncryptionKey);
 	ADD_API_METHOD_0(getExpansionList);
 	ADD_API_METHOD_1(getExpansion);
 	ADD_TYPED_API_METHOD_1(setExpansionCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(expansionCallback, setExpansionCallback, 0);
 	ADD_API_METHOD_1(setCurrentExpansion);
 	ADD_API_METHOD_1(setInstallFullDynamics);
 	ADD_API_METHOD_1(encodeWithCredentials);
@@ -1202,7 +1195,6 @@ ScriptExpansionHandler::ScriptExpansionHandler(JavascriptProcessor* jp_) :
 	ADD_API_METHOD_1(setAllowedExpansionTypes);
 	ADD_API_METHOD_0(getCurrentExpansion);
 	ADD_TYPED_API_METHOD_1(setInstallCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(installCallback, setInstallCallback, 0);
 	ADD_API_METHOD_1(getMetaDataFromPackage);
 	ADD_API_METHOD_1(getExpansionForInstallPackage);
 

@@ -40,8 +40,8 @@ using namespace juce;
 struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIterator
 {
 #if USE_BACKEND
-	using CS = ApiClass::DiagnosticResult::Classification;
-	using SV = ApiClass::DiagnosticResult::Severity;
+	using CS = DiagnosticBase::DiagnosticResult::Classification;
+	using SV = DiagnosticBase::DiagnosticResult::Severity;
 #endif
 
 	ExpressionTreeBuilder(RootObject& r, const String& processorId, const String code, const String externalFile, HiseJavascriptPreprocessor::Ptr preprocessor_) :
@@ -1354,7 +1354,7 @@ private:
 				String f1 = "inline function " + currentValue.toString() + "()";
 				String f2 = "const var " + currentValue.toString() + " = function()";
 
-				recordDiagnostic(location, msg, { f1, f2 }, ApiClass::DiagnosticResult::Severity::Warning, CS::Language);
+				recordDiagnostic(location, msg, { f1, f2 }, DiagnosticBase::DiagnosticResult::Severity::Warning, CS::Language);
 			}
 #endif
 		}
@@ -3275,8 +3275,8 @@ Array<UriError> HiseJavascriptEngine::shadowParse(const DiagnosticBase::ShadowPa
 		catch (UriError& e)
 		{
 			auto dr = DR::fail(e.errorMessage)
-				.withSeverity(ApiClass::DiagnosticResult::Severity::Error)
-				.withClassification(ApiClass::DiagnosticResult::Classification::Syntax);
+				.withSeverity(DiagnosticBase::DiagnosticResult::Severity::Error)
+				.withClassification(DiagnosticBase::DiagnosticResult::Classification::Syntax);
 
 			e.errorType = UriError::ErrorType::Error;
 			e.metadata = dr.createMetadata(true);
@@ -3287,8 +3287,8 @@ Array<UriError> HiseJavascriptEngine::shadowParse(const DiagnosticBase::ShadowPa
 		catch (String& error)
 		{
 			auto dr = DR::fail(error)
-				.withSeverity(ApiClass::DiagnosticResult::Severity::Error)
-				.withClassification(ApiClass::DiagnosticResult::Classification::Syntax);
+				.withSeverity(DiagnosticBase::DiagnosticResult::Severity::Error)
+				.withClassification(DiagnosticBase::DiagnosticResult::Classification::Syntax);
 
 			tb.getDiagnostics().add(dr.createUriError(callbackLocation));
 		}

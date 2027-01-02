@@ -323,12 +323,6 @@ struct LightweightDiagnostics : public DiagnosticBase,
     void addFunction(const FunctionInfo& fi) { functions.add(fi); }
     void addFunctionWithArgs(const Identifier& function, int numArgs) { functions.add(FunctionInfo(function).withNumArgs(numArgs)); }
 
-    void addFunction(const Identifier& id, call0 unused) override { functions.add(FunctionInfo(id).withNumArgs(0)); }
-    void addFunction1(const Identifier& id, call1 unused) override { functions.add(FunctionInfo(id).withNumArgs(1)); }
-    void addFunction2(const Identifier& id, call2 unused) override { functions.add(FunctionInfo(id).withNumArgs(2)); }
-    void addFunction3(const Identifier& id, call3 unused) override { functions.add(FunctionInfo(id).withNumArgs(3)); }
-    void addFunction4(const Identifier& id, call4 unused) override { functions.add(FunctionInfo(id).withNumArgs(4)); }
-    void addFunction5(const Identifier& id, call5 unused) override { functions.add(FunctionInfo(id).withNumArgs(5)); }
 
     void fillAutocompleteTokens(mcl::TokenCollection::List& list, const String& prevToken);
 

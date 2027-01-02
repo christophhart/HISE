@@ -9,7 +9,8 @@ Restore plugin export on the snex_fft branch while eliminating shadow parser ove
 - [x] M1 - Remove legacy callscope analysis
   Status: accepted
   Interview: pending
-- [ ] M2 - Decouple runtime API classes from diagnostics
+- [x] M2 - Decouple runtime API classes from diagnostics
+  Status: accepted
   Interview: pending
 - [ ] M3 - Exclude shadow parser infrastructure
   Interview: pending

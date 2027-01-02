@@ -154,42 +154,6 @@ private:
 
 	Identifier name;
 
-	using CreateFunction = std::function<DiagnosticBase*(ProcessorWithScriptingContent*)>;
-	
-	static std::map<Identifier, CreateFunction>& getDiagnosticPrototypeFactory()
-	{
-		static std::map<Identifier, CreateFunction> map;
-		return map;
-	}
-	
-public:
-
-	static ReferenceCountedObjectPtr<DiagnosticBase> createDiagnosticPrototype(const Identifier& className,
-		ProcessorWithScriptingContent* pwsc)
-	{
-		auto& map = getDiagnosticPrototypeFactory();
-		auto it = map.find(className);
-
-		if (it != map.end())
-			return it->second(pwsc);
-
-		return nullptr;
-	}
-
-protected:
-
-	template <typename T, typename...As> void registerDiagnosticPrototype(T& obj, As... arguments)
-	{
-		auto id = obj.getObjectName();
-
-		getDiagnosticPrototypeFactory()[id] = [arguments...](ProcessorWithScriptingContent* pwsc)
-		{
-			return new T(pwsc, arguments...);
-		};
-	}
-
-private:
-
 	JUCE_DECLARE_WEAK_REFERENCEABLE(ConstScriptingObject);
 };
 
@@ -424,26 +388,6 @@ struct WeakCallbackHolder : private ScriptingObject
 	{
 		trackIndex = trackIndexToUse;
 	}
-
-#if USE_BACKEND
-	void addCallbackDiagnostic(DiagnosticBase* c, const Identifier& methodName, int fIndex = 0)
-	{
-		auto numArgs = numExpectedArgs;
-
-		c->addDiagnostic(methodName, [numArgs, fIndex](DiagnosticBase*, const Identifier&, const Array<var>& args)
-		{
-			if (auto f = dynamic_cast<CallableObject*>(args[fIndex].getObject()))
-			{
-				auto numActual = f->getNumArguments();
-
-				if (numActual != numArgs)
-					return ApiClass::DiagnosticResult::fail("wrong argument count for callback").withExpectation(String(numActual) + " params", String(numArgs) + " params");
-			}
-
-			return ApiClass::DiagnosticResult::unknown();
-		});
-	}
-#endif
 
 private:
 

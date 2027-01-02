@@ -701,7 +701,6 @@ public:
 
 		struct Wrapper;
 		struct Diagnostics;
-		struct Validators;
 
 		bool isConnectedToProcessor() const;;
 

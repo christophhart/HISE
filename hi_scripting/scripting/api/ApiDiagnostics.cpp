@@ -944,15 +944,15 @@ struct ScriptingApi::Synth::Diagnostics : public LightweightDiagnostics
                 auto pid = dynamic_cast<Processor*>(p)->getId();
 
                 if (pid == id)
-                    return ApiClass::DiagnosticResult::ok();
+                    return DiagnosticBase::DiagnosticResult::ok();
 
                 sa.add(pid);
             }
 
-            return ApiClass::DiagnosticResult::fail("module not found").withWrongToken(id).withFuzzySuggestion(sa);
+            return DiagnosticBase::DiagnosticResult::fail("module not found").withWrongToken(id).withFuzzySuggestion(sa);
         }
 
-        return ApiClass::DiagnosticResult::unknown();
+        return DiagnosticBase::DiagnosticResult::unknown();
     }
 
     Diagnostics(ProcessorWithScriptingContent* pwsc, const ValueTree& v, const String&) :

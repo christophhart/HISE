@@ -479,7 +479,6 @@ allNotesOffCallback(p, nullptr, var(), 0)
     ADD_TYPED_API_METHOD_1(setStartOffset, VarTypeChecker::Number);
     ADD_TYPED_API_METHOD_1(store, VarTypeChecker::ScriptObject);
     ADD_TYPED_API_METHOD_1(setAllNotesOffCallback, VarTypeChecker::Function);
-    ADD_CALLBACK_DIAGNOSTIC(allNotesOffCallback, setAllNotesOffCallback, 0);
     
 	ADD_API_METHOD_0(getControllerNumber);
 	ADD_API_METHOD_0(getControllerValue);

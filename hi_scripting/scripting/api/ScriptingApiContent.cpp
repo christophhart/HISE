@@ -339,45 +339,6 @@ struct ScriptingApi::Content::ScriptComponent::GlobalCableConnection : public sc
 };
 
 
-struct ScriptingApi::Content::ScriptComponent::Validators
-{
-#if USE_BACKEND
-	using DiagnosticResult = ApiClass::DiagnosticResult;
-
-	static DiagnosticResult checkProperty(DiagnosticBase* c, const Identifier&, const Array<var>& args)
-	{
-		if (auto sc = dynamic_cast<ScriptComponent*>(c))
-		{
-			// if the parameter call is not resolvable at parse time
-			// (eg. not an literal), then this is undefined
-			if (!args[0].isUndefined())
-			{
-				auto propertyId = args[0].toString();
-
-				StringArray sa;
-
-				for (const auto& p : sc->propertyIds)
-					sa.add(p.toString());
-
-				if (!sa.contains(propertyId))
-					return DiagnosticResult::fail("unknown property").withWrongToken(propertyId).withFuzzySuggestion(sa);
-
-				if (sc->deactivatedProperties.contains(Identifier(propertyId)))
-					return DiagnosticResult::fail("deactivated property").withWrongToken(propertyId);
-
-				return DiagnosticResult::ok();
-			};
-
-			// couldn't defer the property string, 
-			return DiagnosticResult::unknown();
-		}
-
-		return DiagnosticResult::fail("not a ScriptComponent");
-	};
-#endif
-};
-
-
 ScriptingApi::Content::ScriptComponent::ScriptComponent(ProcessorWithScriptingContent* base, Identifier name_, int numConstants /*= 0*/) :
 	ConstScriptingObject(base, numConstants),
 	UpdateDispatcher::Listener(base->getScriptingContent()->getUpdateDispatcher()),
@@ -502,8 +463,6 @@ ScriptingApi::Content::ScriptComponent::ScriptComponent(ProcessorWithScriptingCo
 	useRectangleClass = HISE_GET_PREPROCESSOR(getScriptProcessor()->getMainController_(), HISE_USE_SCRIPT_RECTANGLE_OBJECT);
 
 	// same lambda, same logic...
-	ADD_CALLBACK_DIAGNOSTIC_RAW(set, Validators::checkProperty);
-	ADD_CALLBACK_DIAGNOSTIC_RAW(get, Validators::checkProperty);
 
 	//setName(name_.toString());
 
@@ -4592,13 +4551,9 @@ void ScriptingApi::Content::ScriptPanel::init()
 	ADD_API_METHOD_1(setPaintRoutine);
 	ADD_API_METHOD_3(setImage);
 	ADD_TYPED_API_METHOD_1(setMouseCallback, VarTypeChecker::Function);		
-	ADD_CALLBACK_DIAGNOSTIC(mouseRoutine, setMouseCallback, 0);
 	ADD_TYPED_API_METHOD_1(setLoadingCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(loadRoutine, setLoadingCallback, 0);
 	ADD_TYPED_API_METHOD_1(setTimerCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(timerRoutine, setTimerCallback, 0);
 	ADD_TYPED_API_METHOD_3(setFileDropCallback, VarTypeChecker::String, VarTypeChecker::String, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(fileDropRoutine, setFileDropCallback, 2);
 	ADD_API_METHOD_1(startTimer);
 	ADD_API_METHOD_0(stopTimer);
 	ADD_API_METHOD_2(loadImage);
@@ -6313,14 +6268,12 @@ ScriptingApi::Content::ScriptDynamicContainer::ChildReference::ChildReference(Sc
 	ADD_API_METHOD_0(changed);
 	ADD_API_METHOD_0(getValue);
 	ADD_TYPED_API_METHOD_1(setControlCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(valueCallback, setControlCallback, 0);
 	ADD_API_METHOD_1(sendRepaintMessage); 
 	ADD_API_METHOD_1(updateValueFromProcessorConnection); 
 	ADD_API_METHOD_1(loseFocus); 
 	ADD_API_METHOD_1(resetValueToDefault);
 	ADD_API_METHOD_1(setPaintRoutine);
 	ADD_TYPED_API_METHOD_1(setChildCallback, VarTypeChecker::Function);
-	ADD_CALLBACK_DIAGNOSTIC(childCallback, setChildCallback, 0);
 	ADD_API_METHOD_1(isEqual);
 	ADD_API_METHOD_0(getNumChildComponents);
 	ADD_API_METHOD_1(getChildComponentIndex);
