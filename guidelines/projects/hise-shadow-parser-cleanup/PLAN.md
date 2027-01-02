@@ -1,0 +1,16 @@
+# hise-shadow-parser-cleanup
+
+North Star: Cleanup pass over the current HiseScript shadow parser to restore plugin export - No features, just removal / refactoring to be able to compile plugins again.
+
+Restore plugin export on the snex_fft branch while eliminating shadow parser overhead from frontend builds and removing obsolete diagnostic and callscope infrastructure.
+
+## Milestones
+
+- [ ] M1 - Remove legacy callscope analysis
+  Interview: pending
+- [ ] M2 - Decouple runtime API classes from diagnostics
+  Interview: pending
+- [ ] M3 - Exclude shadow parser infrastructure
+  Interview: pending
+- [ ] M4 - Compiler-driven cleanup and verification
+  Interview: pending
