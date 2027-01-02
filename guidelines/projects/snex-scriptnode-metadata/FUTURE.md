@@ -23,6 +23,12 @@
 - Replay L5.2 cable fixtures before and after migration. Verify identical wiring and values for raw and scaled connections, probe taps and indexed fan-out, and continued rejection of unsupported bindings. Do not retain a parallel factory whitelist.
 - Prove cold headless lookup without runtime node registration or UI help. Compare projected wrapper, control, scaling, voice, mode, switch count and resource decisions to native references, including unknown facts and qualified ID collisions. Check both tools and preserve byte-identical DLL goldens.
 
+- Sync progress: Confirmed the integrated DSL library baseline on snex-exporter-refinements at ce62e0f8c, including L5.2 cable handling and C7.4 MIDI wrapper changes. Prior integration suites were not rerun locally.
+
+- Sync progress: Completed the 197-record catalogue audit and coverage matrix in reference/C4.1-audit.md and reference/C4.1-catalogue.csv. Native family regression tests and six focused cable tests passed. No implementation changes made.
+
+- Sync progress: Maintainer paused implementation for a meta-project review of current coverage and scope. The implementation boundary and remaining verification are unresolved.
+
 ## C6 - Project node catalogue and shared language metadata
 
 - [CLI handoff](../../snex/runtime.md#cli-project-nodes): use `ProjectInventory::Node` metadata and `dependencies(voices)`, plus inventory `dependents` and `resolve`. Preserve errors and distinguish missing poly from invalid pairs. Do not scrape CLI reports.

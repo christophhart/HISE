@@ -45,6 +45,7 @@ static V makeSchema()
 	field(n, "outputUnit", units.toRawUTF8());
 	field(n, "forwardUnit", "int");
 	field(n, "compilation", "enum:either,forbidden,required");
+	field(n, "snexExclusion", "int", true);
 	field(n, "needsMidiParent", "int");
 	field(n, "unitGroup", "Array[String]", true);
 	auto conversions = list(n, "conversions");
@@ -247,6 +248,7 @@ var Catalogue::toJSON() const
 			{ "native", encode(n.native) }, { "documentation", encode(n.documentation) }, { "properties", properties },
 			{ "outputCountProperty", n.outputCountProperty }, { "normalizedOutput", (int)n.normalizedOutput },
 			{ "outputUnit", unitName(n.outputUnit) }, { "forwardUnit", n.forwardUnit },
+			{ "snexExclusion", (int)n.snexExclusion },
 			{ "compilation", n.compilation == Node::Support::Yes ? "required" :
 			                 n.compilation == Node::Support::No ? "forbidden" : "either" },
 			{ "needsMidiParent", n.needsMidiParent },
@@ -309,6 +311,8 @@ Result Catalogue::load(const var& data)
 		n.forwardUnit = item["forwardUnit"];
 		n.needsMidiParent = item["needsMidiParent"];
 		n.compilation = (Node::Support)(int)record["compilation"];
+		if (item.hasProperty("snexExclusion"))
+			n.snexExclusion = (Node::SnexExclusion)(int)item["snexExclusion"];
 		if (auto group = item["unitGroup"].getArray())
 			for (const auto& id : *group) n.unitGroup.add(id.toString());
 		if (auto modes = item["conversions"].getArray())

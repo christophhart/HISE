@@ -427,3 +427,24 @@ Revisit these source observations at wrap-up. See the [C5.3 family review](refer
 - C7 follows the completed `snex-javadoc-internal` milestones. Keep structural lookup independent of documentation visibility. Registration alone does not establish execution support: `wrap::init` is registered and internal, but failed the initializer probe on both backends (see [M2](../snex-network-to-snob/FUTURE.md#m2---d-verify-effective-wrapped-callbacks-and-properties)). This is not a C7 blocker.
 
 - Interview context for C7.1-C7.4: the original review was read-only. SNEX prototypes are not compatibility references. Keep dedicated clone handling outside this work and preserve existing DSL syntax.
+
+
+## C4.1 - Supply qualified headless metadata to ValueTreeBuilder after R
+
+### Implementation reflection
+
+#### Discoveries
+
+- Of 148 leaves, 80 have some SNEX implementation but the exporter accepts only 17. XML probes confirmed rejection of 63 native nodes, including 40 without special resource or modulation requirements. Even math.mul is rejected in an ordinary network unless the control generation path is active.
+- All 70 native registrations match catalogue records and channel configurations. All 51 resource-bearing nodes declare slot capacities, but 20 of 64 modulation sources lack known output scaling and leaf records lack SNEX voice argument placement.
+- None of the 48 controls is registered as a standalone SNEX node type. Nine execute through generated code. The xfader cable result demonstrates generated forwarding through a Linear-only native helper, not a reusable control::xfader template or execution of the other eight declared modes.
+
+#### Dead ends
+
+- The proposed Linear-only xfader metadata would have encoded a prototype implementation gap as a permanent feature restriction. The review shifted to auditing the full catalogue rather than treating cable fixtures as the feature specification.
+
+#### Friction
+
+- Debug CLI documentation checks for analyse.cable_probe failed on missing summary tags and Value help. Both failures persisted after removing the temporary catalogue extraction hook and rebuilding; they did not block the audit.
+
+<!-- end implementation reflection -->

@@ -1974,7 +1974,16 @@ export { Level[0 .. 2 $gain, DefaultValue:1]; };
 					if (plain) break;
 				}
 			}
-			expectEquals(records, 175); // 148 leaves and 27 ordinary containers.
+			expectEquals(records, 181); // 153 leaves and 28 containers in this catalogue snapshot.
+			for (auto path : { "core.snex_osc", "core.snex_node", "core.snex_shaper", "core.faust", "math.neural" })
+			{
+				auto* host = catalogue.find(path);
+				expect(host && host->snexExclusion != d::Node::SnexExclusion::None
+				       && host->compilation != d::Node::Support::No && host->snexInclude.isEmpty(), path);
+			}
+			auto* clone = catalogue.find("container.clone");
+			expect(clone && clone->kind == d::Node::Container && clone->snexExclusion == d::Node::SnexExclusion::None
+			       && clone->findParameter("NumClones") && clone->findParameter("SplitSignal"));
 			expectEquals(imports, 70);
 			for (auto id : { "control.ppq", "core.clock_ramp" })
 			{

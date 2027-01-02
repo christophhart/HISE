@@ -141,10 +141,10 @@ public:
 		}
 	}
 
-private:
 	static bool valid(const jit::FunctionData& f) { return f.isResolved(); }
 	static bool valid(snob::Runtime::BoundFunction f) { return f != nullptr; }
 
+private:
 	static bool selected(const String& filter, const String& key, const Configuration& config,
 	                     const Coverage& coverage)
 	{
@@ -167,6 +167,8 @@ private:
 		       || filter == key + "/" + config.id;
 	}
 
+public:
+	// Library parity uses the same compiler, export and source-free reload path without tier sampling.
 	template <typename Execute>
 	static Result runConfiguration(const Configuration& config, String source, int channels,
 	                               const Coverage& coverage, Execute execute)

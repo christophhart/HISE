@@ -273,8 +273,16 @@ Node Factory::declaration(const String& path)
 	if (facts.publicMod || path == "envelope.voice_manager" || path == "control.tempo_sync"
 	    || path == "control.ppq" || path == "control.transport")
 		n.outsideSignalPath = S::Yes;
+	using Exclusion = Node::SnexExclusion;
 	if (path == "analyse.specs" || path == "routing.global_receive" || path == "routing.global_send")
+	{
 		n.compilation = S::No;
+		n.snexExclusion = path == "analyse.specs" ? Exclusion::DebugTool : Exclusion::HostSignal;
+	}
+	else if (path == "core.snex_osc" || path == "core.snex_node" || path == "core.snex_shaper")
+		n.snexExclusion = Exclusion::LegacyHost;
+	else if (path == "core.faust" || path == "math.neural")
+		n.snexExclusion = Exclusion::ExternalDsp;
 
 	// SN_EMPTY_MOD declares a callable stub and false normalization, not an unscaled output.
 	if (path == "core.recorder" || path == "core.file_player" || path == "core.smoother"
@@ -489,6 +497,8 @@ Result Catalogue::addValidated(Node node)
 		return Result::fail(path + ": invalid runtime target configuration");
 	if (auto r = node.configuration.validate(node.kind == Node::Wrapper); r.failed())
 		return Result::fail(path + ": " + r.getErrorMessage());
+	if (!isPositiveAndBelow((int)node.snexExclusion, (int)Node::SnexExclusion::ExternalDsp + 1))
+		return Result::fail(path + ": invalid SNEX exclusion");
 	using V = Node::VoicePolicy;
 	if (!isPositiveAndBelow((int)node.voicePolicy, (int)V::Illegal + 1) || node.fixedChannels < 0
 	    || (node.voicePolicy != V::Unknown && (node.voicePolicy == V::Illegal) != node.illegalPoly))
@@ -851,6 +861,26 @@ Result Catalogue::createBuiltin(Catalogue& output)
 	if (auto r = catalogue.addEnvelope(); r.failed()) return r;
 	pilot.push_back(Factory{"envelope"}.registeredNode<envelope::voice_manager>());
 	NodeBuilder::emptyEventHandler(pilot.back());
+	// Keep native factory identities even when there is no corresponding SNEX target.
+	using Voice = Node::VoicePolicy;
+	networkNode("core.snex_osc").voicePolicy = Voice::Separate;
+	networkNode("core.snex_node").voicePolicy = Voice::MonoFallback;
+	networkNode("core.snex_shaper").voicePolicy = Voice::MonoFallback;
+	networkNode("math.neural").voicePolicy = Voice::Separate;
+#if HISE_INCLUDE_FAUST_JIT
+	networkNode("core.faust").voicePolicy = Voice::Separate;
+#else
+	networkNode("core.faust").voicePolicy = Voice::MonoFallback;
+#endif
+
+	// CloneNode::createInternalParameterList. No serial composition is implied by its Serial mode.
+	auto& clone = networkNode("container.clone");
+	clone.kind = Node::Container;
+	clone.voicePolicy = Node::VoicePolicy::MonoFallback;
+	clone.callbacks = { { Callback::Process }, { Callback::ProcessFrame }, { Callback::Prepare }, { Callback::Reset },
+	                    { Callback::HandleHiseEvent } };
+	input(clone, "NumClones", { 1, 16, 1 }, 1);
+	input(clone, "SplitSignal", { 0, 2, 1 }, 2).names = { "Serial", "Parallel", "Copy" };
 	auto& branch = networkNode("container.branch");
 	branch.kind = Node::Container;
 	branch.composition.base = ContainerComposition::Branch;

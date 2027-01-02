@@ -1,6 +1,7 @@
 struct Trace
 {
 	SNEX_NODE(Trace);
+	template <int P> void setParameter(double value) {}
 	int count = 0;
 	int last = 0;
 

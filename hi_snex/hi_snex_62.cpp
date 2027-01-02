@@ -20,6 +20,9 @@
 #include "snex_snob/IndexSourceParityTests.cpp"
 #if SNEX_STANDALONE_PLAYGROUND
 #include "unit_test/system/SystemTests.cpp"
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+#include "../tools/snex_playground/system_tests/LibraryParity.cpp"
+#endif
 #endif
 
 namespace snex
@@ -33,6 +36,9 @@ void registerSnobTests(OwnedArray<UnitTest>& tests)
 	tests.add(new snex::snob::IndexSourceParityTests());
 #if SNEX_STANDALONE_PLAYGROUND
 	tests.add(new system_tests::SystemTests());
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+	tests.add(new system_tests::LibraryParity());
+#endif
 #endif
 }
 }

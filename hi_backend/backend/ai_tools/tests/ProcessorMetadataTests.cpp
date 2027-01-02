@@ -86,6 +86,9 @@ public:
         testRegistryWaveSynthEntry();
         testRegistryAllEntriesValid();
         testRegistryToJSON();
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+		testScriptnodeFactories();
+#endif
 
 
 
@@ -155,6 +158,50 @@ private:
     };
 
     std::unique_ptr<TestContext> ctx;
+
+#if HISE_INCLUDE_SCRIPTNODE_METADATA || HISE_INCLUDE_GRAPH_PREPROCESSOR
+	/** Setup: A live ScriptFX with an in-memory root and the headless builtin catalogue.
+	 *  Scenario: Compare factory paths in both directions, including non-compilable nodes.
+	 *  Expected: Every builtin factory has metadata and every physical catalogue entry is available.
+	 */
+	void testScriptnodeFactories()
+	{
+		beginTest("Scriptnode builtin factory coverage");
+		scriptnode::metadata::Catalogue catalogue;
+		auto result = scriptnode::metadata::Catalogue::createBuiltin(catalogue);
+		expect(result.wasOk(), result.getErrorMessage());
+		if (result.failed()) return;
+
+		JavascriptMasterEffect effect(ctx->mc, "FactoryCoverage");
+		ValueTree tree(scriptnode::PropertyIds::Network), root(scriptnode::PropertyIds::Node);
+		tree.setProperty(scriptnode::PropertyIds::ID, "Coverage", nullptr);
+		root.setProperty(scriptnode::PropertyIds::ID, "Coverage", nullptr);
+		root.setProperty(scriptnode::PropertyIds::FactoryPath, "container.chain", nullptr);
+		tree.addChild(root, -1, nullptr);
+		auto* network = static_cast<scriptnode::DspNetwork::Holder&>(effect).getOrCreate(tree);
+		expect(network != nullptr);
+		if (network == nullptr) return;
+
+		auto actual = network->getListOfAllAvailableModuleIds();
+		for (const auto& id : actual)
+		{
+			// These factories come from the user's project, not the builtin library.
+			if (id.startsWith("project.") || id.startsWith("template.")) continue;
+			auto* node = catalogue.find(id);
+			expect(node != nullptr && node->kind != scriptnode::metadata::Node::Wrapper,
+			       "Missing builtin metadata: " + id);
+		}
+		for (const auto& entry : catalogue.entries())
+		{
+			if (entry.second.kind == scriptnode::metadata::Node::Wrapper) continue;
+#if !HISE_INCLUDE_SNEX
+			// HiseNodeFactory.cpp only registers the legacy hosts in SNEX-enabled builds.
+			if (entry.second.snexExclusion == scriptnode::metadata::Node::SnexExclusion::LegacyHost) continue;
+#endif
+			expect(actual.contains(entry.first), "Missing scriptnode factory: " + entry.first);
+		}
+	}
+#endif
 
     //==========================================================================
     // Static metadata tests - operate on LfoModulator::createMetadata() directly

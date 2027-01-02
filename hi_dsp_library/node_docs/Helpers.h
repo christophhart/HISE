@@ -224,6 +224,9 @@ struct Node
 	} native;
 	Support controlNode = Support::Unknown, polyphonic = Support::Unknown;
 	Support compilation = Support::Unknown; // Yes = required, No = forbidden, Unknown = unconstrained.
+	// Maintainer-reviewed SNEX exclusions only. Native C++ compilation is independent.
+	enum class SnexExclusion { None, DebugTool, HostSignal, LegacyHost, ExternalDsp };
+	SnexExclusion snexExclusion = SnexExclusion::None;
 	bool needsMidiParent = false;
 	Support normalizedOutput = Support::Unknown; // Independent of the input parameters' unscaled flags.
 	Support outsideSignalPath = Support::Unknown, processesAudio = Support::Unknown, processesEvents = Support::Unknown;
