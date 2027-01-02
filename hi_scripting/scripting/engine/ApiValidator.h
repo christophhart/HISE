@@ -40,8 +40,8 @@ struct HiseJavascriptEngine::RootObject::ObjectTypeMap : public ReferenceCounted
 {
 	using Ptr = ReferenceCountedObjectPtr<ObjectTypeMap>;
 
-	using Strictness = WeakCallbackHolder::CallableObject::StrictnessLevel;
-	using ScopeSafety = WeakCallbackHolder::CallableObject::CallScope;
+	using Strictness = DiagnosticBase::StrictnessLevel;
+	using ScopeSafety = DiagnosticBase::CallScope;
 
 	struct TypeScope
 	{

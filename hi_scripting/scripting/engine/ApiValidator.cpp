@@ -195,7 +195,7 @@ HiseJavascriptEngine::RootObject::ObjectTypeMap::ObjectTypeMap(RootObject& root_
 
 	DynamicObject::Ptr rootScope = new DynamicObject();
 
-	using CS = WeakCallbackHolder::CallableObject::CallScope;
+	using CS = DiagnosticBase::CallScope;
 
 #define ADD_INBUILT_FUNCTION(id, returnType, argType, callScope) rootScope->setProperty(id, new InbuiltFunction(pwsc, id, returnType, argType, callScope));
 

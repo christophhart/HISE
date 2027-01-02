@@ -13,7 +13,7 @@ std::pair<var, DiagnosticBase::DiagnosticResult> HiseJavascriptEngine::RootObjec
 		if (auto bl = dynamic_cast<BlockStatement*>(body.get()))
 			r = bl->getBlockCharIndexRange();
 
-		auto scopeType = WeakCallbackHolder::CallableObject::CallScope::Unsafe;
+		auto scopeType = DiagnosticBase::CallScope::Unsafe;
 
 		ObjectTypeMap::TypeScope ts(*sp, r, lv, scopeType);
 
@@ -542,9 +542,6 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 					public WeakCallbackHolder::CallableObject,
 					public CyclicReferenceCheckBase,
                     public LocalScopeCreator
-#if USE_BACKEND
-					, public RealtimeSafetyInfo::Holder
-#endif
 	{
 	public:
 
@@ -814,48 +811,6 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 
         bool isRealtimeSafe() const override { return true; }
 
-#if USE_BACKEND
-		mutable RealtimeSafetyInfo realtimeSafetyInfoData;
-
-		RealtimeSafetyInfo* getRealtimeSafetyInfo() override
-		{
-			return &realtimeSafetyInfoData;
-		}
-
-		Identifier getCallScopeId() const override { return name; }
-		Identifier getCallScopeType() const override { RETURN_STATIC_IDENTIFIER("InlineFunction"); }
-
-		/** Defined out-of-line after CallScopeAnalyzer (needs full AST type definitions). */
-		void performLazyCallScopeAnalysis() const;
-
-		SafetyReport getRealtimeSafetyReport(StrictnessLevel strictness) const override
-		{
-			if (strictness <= StrictnessLevel::Unsafe)
-				return {};
-
-			if (!realtimeSafetyInfoData.analyzed && body != nullptr)
-				performLazyCallScopeAnalysis();
-
-			if (realtimeSafetyInfoData.isEmpty())
-				return {};
-
-			auto msg = realtimeSafetyInfoData.toString(strictness, nullptr);
-			if (msg.isEmpty())
-				return {};
-
-			// Find worst (lowest enum value) scope across all warnings
-			CallScope worst = CallScope::Safe;
-
-			for (auto w : realtimeSafetyInfoData.items)
-			{
-				if ((int)w->scope < (int)worst)
-					worst = w->scope;
-			}
-
-			return { worst, msg };
-		}
-#endif
-        
 		var createDynamicObjectForBreakpoint()
 		{
 
@@ -879,7 +834,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			return var(object);
 		}
 
-		using Strictness = WeakCallbackHolder::CallableObject::StrictnessLevel;
+		using Strictness = DiagnosticBase::StrictnessLevel;
 
 		DiagnosticBase::DiagnosticResult shadowParseIfTypedParameters(const Scope& s)
 		{
@@ -913,7 +868,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 
 			var::NativeFunctionArgs a(thisObj, args.getRawDataPointer(), args.size());
 
-			auto rv = invokeShadowParse(s, a, WeakCallbackHolder::CallableObject::StrictnessLevel::AllowInit);
+			auto rv = invokeShadowParse(s, a, Strictness::AllowInit);
 
 			if ((bool)returnType)
 			{
@@ -938,7 +893,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			return DiagnosticBase::DiagnosticResult::ok();
 		}
 
-		std::pair<var, DiagnosticBase::DiagnosticResult> invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args, StrictnessLevel lv)
+		std::pair<var, DiagnosticBase::DiagnosticResult> invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args, Strictness lv)
 		{
 			std::pair<var, DiagnosticBase::DiagnosticResult> rv;
 
@@ -949,7 +904,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			{
 				alreadyShadowParsed = true;
 
-				auto scopeType = WeakCallbackHolder::CallableObject::CallScope::Safe;
+				auto scopeType = DiagnosticBase::CallScope::Safe;
 
 				ObjectTypeMap::TypeScope ts(*st, body->getBlockCharIndexRange(), lv, scopeType);
 
@@ -1147,7 +1102,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 
 				var::NativeFunctionArgs a(var(), args.getRawDataPointer(), args.size());
 
-				auto rv = obj->invokeShadowParse(s, a, WeakCallbackHolder::CallableObject::StrictnessLevel::AllowInit);
+				auto rv = obj->invokeShadowParse(s, a, DiagnosticBase::StrictnessLevel::AllowInit);
 
 				if (rv.second.shouldReport())
 					logDiagnostics(s, rv.second);
@@ -1271,7 +1226,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 				if (skipBodyCheck)
 					return var();
 
-				auto lv = WeakCallbackHolder::CallableObject::StrictnessLevel::Unset;
+				auto lv = DiagnosticBase::StrictnessLevel::Unset;
 				
 				ObjectTypeMap::ScopedCallStack sc(s.currentShadowParser, this);
 
@@ -1701,283 +1656,6 @@ struct FunctionInliner : public HiseJavascriptEngine::RootObject::OptimizationPa
 	}
 };
 
-#if USE_BACKEND
-
-bool isStaticRealtimeCallbackName(const Identifier& id)
-{
-	return id == Identifier("onNoteOn")
-		|| id == Identifier("onNoteOff")
-		|| id == Identifier("onController")
-		|| id == Identifier("onTimer")
-		|| id == Identifier("onVoiceStart")
-		|| id == Identifier("onVoiceStop")
-		|| id == Identifier("prepareToPlay")
-		|| id == Identifier("processBlock");
-}
-
-struct CallScopeAnalyzer : public HiseJavascriptEngine::RootObject::OptimizationPass
-{
-	using RO = HiseJavascriptEngine::RootObject;
-	using Statement = RO::Statement;
-	using RealtimeSafetyInfo = RO::RealtimeSafetyInfo;
-	using RealtimeSafetyWarning = RO::RealtimeSafetyWarning;
-	using CallStackEntry = RO::CallStackEntry;
-	using CodeLocation = RO::CodeLocation;
-
-	String getPassName() const override { return "CallScope Analyzer"; }
-
-	struct ScopedHolderSetter
-	{
-		ScopedHolderSetter(RO::OptimizationPass* a, RealtimeSafetyInfo::Holder* h):
-			analyser(dynamic_cast<CallScopeAnalyzer*>(a)),
-			prev(analyser != nullptr ? analyser->currentHolder : nullptr)
-		{
-			if(analyser != nullptr)
-				analyser->setCurrentRealtimeInfoHolder(h);
-		}
-
-		~ScopedHolderSetter()
-		{
-			if(analyser != nullptr)
-				analyser->setCurrentRealtimeInfoHolder(prev);
-		}
-
-	private:
-
-		CallScopeAnalyzer* analyser;
-		RealtimeSafetyInfo::Holder* prev;
-
-		JUCE_DECLARE_NON_COPYABLE(ScopedHolderSetter);
-	};
-
-	void setCurrentRealtimeInfoHolder(RealtimeSafetyInfo::Holder* h)
-	{
-		currentHolder = h;
-
-		if (currentHolder != nullptr)
-		{
-			if (auto* info = currentHolder->getRealtimeSafetyInfo())
-			{
-				info->items.clear();
-				info->analyzed = true;
-			}
-		}
-	}
-
-	
-
-	void handleChildIteration(Statement* statement, bool isBefore) override
-	{
-		auto* block = dynamic_cast<RO::BlockStatement*>(statement);
-		if (block == nullptr)
-			return;
-
-		auto level = block->getSuppressLevel();
-		if (level == ApiHelpers::CallScope::Safe)
-			return;
-
-		if (isBefore)
-		{
-			suppressStack.add(suppressLevel);
-			suppressLevel = level;
-		}
-		else
-		{
-			suppressLevel = suppressStack.getLast();
-			suppressStack.removeLast();
-		}
-	}
-
-	Statement* getOptimizedStatement(Statement* parent, Statement* statementToOptimize) override
-	{
-		if (currentHolder == nullptr)
-			return statementToOptimize;
-
-		auto* info = currentHolder->getRealtimeSafetyInfo();
-		if (info == nullptr)
-			return statementToOptimize;
-
-		// --- ApiCall: global API class method (Console.print, Engine.getSampleRate, etc.) ---
-		if (auto* apiCall = dynamic_cast<RO::ApiCall*>(statementToOptimize))
-		{
-			auto className = apiCall->apiClass->getObjectName().toString();
-			auto methodName = apiCall->functionName;
-
-			if (methodName.isNotEmpty())
-			{
-				auto scopeInfo = ApiHelpers::getCallScope(className, methodName);
-				addWarningIfNeeded(info, className + "." + methodName, scopeInfo,
-				                   statementToOptimize->location);
-			}
-		}
-		// --- ConstObjectApiCall: method on a const-declared scripting object ---
-		else if (auto* constCall = dynamic_cast<RO::ConstObjectApiCall*>(statementToOptimize))
-		{
-			auto methodName = constCall->functionName.toString();
-			String className;
-
-			if (constCall->objectPointer != nullptr)
-			{
-				if (auto* obj = dynamic_cast<ConstScriptingObject*>(constCall->objectPointer->getObject()))
-					className = obj->getObjectName().toString();
-			}
-
-			if (className.isNotEmpty() && methodName.isNotEmpty())
-			{
-				auto scopeInfo = ApiHelpers::getCallScope(className, methodName);
-				addWarningIfNeeded(info, className + "." + methodName, scopeInfo,
-				                   statementToOptimize->location);
-			}
-			else if (methodName.isNotEmpty())
-			{
-				// Object not resolved — fall back to greedy
-				auto scopeInfo = ApiHelpers::getCallScope("*", methodName);
-				addWarningIfNeeded(info, "*." + methodName, scopeInfo,
-				                   statementToOptimize->location);
-			}
-		}
-		// --- InlineFunction::FunctionCall: calling another inline function ---
-		else if (auto* ilCall = dynamic_cast<RO::InlineFunction::FunctionCall*>(statementToOptimize))
-		{
-			inheritCalleeWarnings(info, ilCall);
-		}
-		// --- FunctionCall: generic dot-operator or bare function call ---
-		else if (auto* funcCall = dynamic_cast<RO::FunctionCall*>(statementToOptimize))
-		{
-			if (auto* dot = dynamic_cast<RO::DotOperator*>(funcCall->object.get()))
-			{
-				auto methodName = dot->child.toString();
-				auto scopeInfo = ApiHelpers::getCallScope("*", methodName);
-				addWarningIfNeeded(info, "*." + methodName, scopeInfo,
-				                   statementToOptimize->location);
-			}
-			// Bare FunctionCall without DotOperator (var holding a function) is skipped.
-			// These are caught at registration time via isRealtimeSafe().
-		}
-
-		// Never replace statements — this is a read-only analysis pass
-		return statementToOptimize;
-	}
-
-private:
-
-	void addWarningIfNeeded(RealtimeSafetyInfo* info, const String& apiCall,
-	                        const ApiHelpers::CallScopeInfo& scopeInfo,
-	                        const CodeLocation& location)
-	{
-		using CS = ApiHelpers::CallScope;
-
-		if (scopeInfo.scope == CS::Safe || scopeInfo.scope == CS::Unknown)
-			return;
-
-		// Check suppression threshold
-		if (suppressLevel != CS::Safe && (int)scopeInfo.scope >= (int)suppressLevel)
-			return;
-
-		// Unsafe, Init, or Warning — add warning
-		auto w = new RealtimeSafetyWarning();
-		w->apiCall = apiCall;
-		w->scope = scopeInfo.scope;
-		w->note = scopeInfo.note;
-		w->outerHolderType = currentHolder->getCallScopeType();
-
-		CallStackEntry entry;
-		entry.location = location;
-		entry.functionName = currentHolder->getCallScopeId();
-		w->callStack.add(entry);
-
-		info->items.add(w);
-	}
-
-	void inheritCalleeWarnings(RealtimeSafetyInfo* info,
-	                           RO::InlineFunction::FunctionCall* ilCall)
-	{
-		if (ilCall->f == nullptr)
-			return;
-
-		if (!ilCall->f->realtimeSafetyInfoData.analyzed && ilCall->f->body != nullptr)
-			ilCall->f->performLazyCallScopeAnalysis();
-
-		auto* calleeInfo = ilCall->f->getRealtimeSafetyInfo();
-		if (calleeInfo == nullptr || calleeInfo->isEmpty())
-			return;
-
-		using CS = ApiHelpers::CallScope;
-
-		for (auto item : calleeInfo->items)
-		{
-			// Check suppression threshold for inherited warnings
-			if (suppressLevel != CS::Safe && (int)item->scope >= (int)suppressLevel)
-				continue;
-
-			auto inherited = item->clone();
-			inherited->outerHolderType = currentHolder->getCallScopeType();
-
-			auto* w = static_cast<RealtimeSafetyWarning*>(inherited.get());
-
-			// Prepend the call site (where the inline function is called from)
-			CallStackEntry callerEntry;
-			callerEntry.location = ilCall->location;
-			callerEntry.functionName = currentHolder->getCallScopeId();
-			w->callStack.insert(0, callerEntry);
-
-			// Deduplicate: skip if we already have a warning for the same API call at the same leaf location
-			auto leafLoc = w->callStack.getLast().location.location;
-			bool alreadyPresent = false;
-
-			for (auto existing : info->items)
-			{
-				auto* ew = static_cast<RealtimeSafetyWarning*>(existing);
-
-				if (ew->apiCall == w->apiCall
-					&& !ew->callStack.isEmpty()
-					&& ew->callStack.getLast().location.location == leafLoc)
-				{
-					alreadyPresent = true;
-					break;
-				}
-			}
-
-			if (alreadyPresent)
-				continue;
-
-			info->items.add(inherited);
-		}
-	}
-
-	RealtimeSafetyInfo::Holder* currentHolder = nullptr;
-	ApiHelpers::CallScope suppressLevel = ApiHelpers::CallScope::Safe;
-	Array<ApiHelpers::CallScope> suppressStack;
-};
-
-
-
-void HiseJavascriptEngine::RootObject::InlineFunction::Object::performLazyCallScopeAnalysis() const
-{
-	realtimeSafetyInfoData.analyzed = true;
-
-	// Ensure callee inline functions are analyzed first (for transitive inheritance).
-	OptimizationPass::callForEach(body, [](Statement* st) -> bool
-	{
-		if (auto* ilCall = dynamic_cast<InlineFunction::FunctionCall*>(st))
-		{
-			if (ilCall->f != nullptr && !ilCall->f->realtimeSafetyInfoData.analyzed
-				&& ilCall->f->body != nullptr)
-			{
-				ilCall->f->performLazyCallScopeAnalysis();
-			}
-		}
-		return false;
-	});
-
-	// Analyze using the same CallScopeAnalyzer as the optimization pass.
-	CallScopeAnalyzer analyzer;
-	analyzer.setCurrentRealtimeInfoHolder(const_cast<Object*>(this));
-	analyzer.executePass(body);
-}
-
-#endif // USE_BACKEND
-
 void HiseJavascriptEngine::RootObject::HiseSpecialData::registerOptimisationPasses()
 {
 
@@ -1991,9 +1669,6 @@ void HiseJavascriptEngine::RootObject::HiseSpecialData::registerOptimisationPass
 	shouldOptimize = enable == "1";
 
 	optimizations.add(new LocationInjector());
-
-	optimizations.add(new CallScopeAnalyzer());
-
 #endif
 
 	if (shouldOptimize)

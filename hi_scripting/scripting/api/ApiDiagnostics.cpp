@@ -436,7 +436,7 @@ struct ScriptComponentDiagnosticBase : public LightweightDiagnostics
 
             if (!realtimeProperties.isEmpty())
             {
-                cpo.strictness = WeakCallbackHolder::CallableObject::StrictnessLevel::Strict;
+                cpo.strictness = DiagnosticBase::StrictnessLevel::Strict;
 
                 msg << "Realtime safety required because the control callback could be executed in the audio thread. Deactivate the propert";
                 msg << (realtimeProperties.size() > 1 ? "ies: " : "y: ");
@@ -450,7 +450,7 @@ struct ScriptComponentDiagnosticBase : public LightweightDiagnostics
             }
             else
             {
-                cpo.strictness = WeakCallbackHolder::CallableObject::StrictnessLevel::Unsafe;
+                cpo.strictness = DiagnosticBase::StrictnessLevel::Unsafe;
             }
 
             ScopedValueSetter<String> annotation(currentParentValidator->callscopeAnnotation, msg);
@@ -999,7 +999,7 @@ struct ScriptingObjects::ScriptSnexObject::Diagnostics : public LightweightDiagn
 
                     FunctionInfo fi(c->id);
                     fi.className = getClassName();
-                    fi.callscope = WeakCallbackHolder::CallableObject::CallScope::Safe;
+                    fi.callscope = DiagnosticBase::CallScope::Safe;
 
                     auto rtype = c->data->getProperty("typeInfo").toString();
                     fi.returnType = { rtype, rtype };
@@ -1431,6 +1431,14 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
     Diagnostics(ProcessorWithScriptingContent* pwsc, const ValueTree& v, const String& argId) :
         LightweightDiagnostics(pwsc, v, argId)
     {
+		addDiagnostic("setRealtimeMode", [this](DiagnosticBase*, const Identifier&, const Array<var>& values)
+		{
+			if (values.size() == 1 && !values[0].isUndefined())
+				realtimeMode = (bool)values[0];
+
+			return DiagnosticResult::ok();
+		});
+
         auto mt = JSON::parse(argId);
 
         if (auto obj = mt.getDynamicObject())
@@ -1480,6 +1488,9 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
 
         if (cat == Category::ObjectType)
         {
+			if (cd.methodName == Identifier("attachToNonRealtimeChange"))
+				realtimeMode = true;
+
             auto list = JSON::parse(cd.checkString.fromFirstOccurrenceOf("[", true, false));
 
             if (auto ar = list.getArray())
@@ -1606,7 +1617,9 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
             for (auto& a : args)
                 undefinedArgs |= !(bool)a.second;
 
-            if (undefinedArgs)
+			const bool checkRealtime = realtimeMode && cd.methodName == Identifier("addListener");
+
+            if (undefinedArgs && !checkRealtime)
             {
                 auto dr = DiagnosticResult("Can't parse broadcaster callback because of missing type info")
                     .withSuggestion("Use a `attachTo` method to defer the types or annotate the types in the `args` metadata property")
@@ -1638,7 +1651,8 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
 
             for (const auto& a : args)
             {
-                auto className = VarTypeChecker::getTypeName(a.second);
+				// Unknown listener argument types must not suppress realtime checks on the callback body.
+				auto className = a.second ? VarTypeChecker::getTypeName(a.second) : Identifier("var");
                 auto argId = "";
 
                 if (auto ptr = currentParentValidator->createAnonoymousDiagnosticObject(className, argId))
@@ -1647,7 +1661,8 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
                 }
             }
 
-            auto strictness = WeakCallbackHolder::CallableObject::StrictnessLevel::Unsafe;
+			auto strictness = checkRealtime ? DiagnosticBase::StrictnessLevel::Strict
+			                                : DiagnosticBase::StrictnessLevel::Unsafe;
 
             if (auto ifo = dynamic_cast<RO::InlineFunction::Object*>(f.getObject()))
                 return ifo->invokeShadowParse(s, var::NativeFunctionArgs(thisObj, thisArgs.getRawDataPointer(), thisArgs.size()), strictness).second;
@@ -1664,6 +1679,7 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
     }
     
 
+	bool realtimeMode = false;
     ScopedPointer<ScriptBroadcaster::Metadata> metadata;
 
     std::vector<std::pair<Identifier, VarTypeChecker::WrappedType>> args;
@@ -1672,6 +1688,40 @@ struct ScriptingObjects::ScriptBroadcaster::Diagnostics : public LightweightDiag
 
 LightweightDiagnostics::Factory::Factory()
 {
+	// The embedded API tree lacks synchronous callback validators for these two methods.
+	items["UserPresetHandler"] = [](ProcessorWithScriptingContent* p, const ValueTree& v, const String& argId)
+	{
+		Ptr d = new LightweightDiagnostics(p, v, argId);
+		d->addDiagnostic("attachAutomationCallback", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
+		{
+			if (args.size() != 3)
+				return DiagnosticResult::unknown();
+
+			Validator validator;
+			const auto check = ApiHelpers::isSynchronous(args[2])
+				? "CallbackArgCheck.Realtime(automationIndex:int, newValue:double)"
+				: "CallbackArgCheck.Function(automationIndex:int, newValue:double)";
+			validator.validators.push_back({ 1, { check } });
+			return validator.perform(b, id, args);
+		});
+		return d;
+	};
+
+	items["ScriptMultipageDialog"] = [](ProcessorWithScriptingContent* p, const ValueTree& v, const String& argId)
+	{
+		Ptr d = new LightweightDiagnostics(p, v, argId);
+		d->addDiagnostic("bindCallback", [](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
+		{
+			if (args.size() != 3 || !ApiHelpers::isSynchronous(args[2]))
+				return DiagnosticResult::ok();
+
+			Validator validator;
+			validator.validators.push_back({ 1, { "CallbackArgCheck.Realtime(id:var, value:var)" } });
+			return validator.perform(b, id, args);
+		});
+		return d;
+	};
+
     //registerType<ScriptingObjects::PathObject>();
     registerType<ScriptingObjects::ScriptingEffect>();
     

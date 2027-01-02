@@ -1037,20 +1037,6 @@ UriError HiseJavascriptEngine::execute(const String& javascriptCode, bool allowC
             loc.location = loc.program.getCharPointer() + ok.getErrorMessage().getIntValue();
             loc.throwError(*root, ok.getErrorMessage().fromFirstOccurrenceOf(":", false, false));
         }
-
-		if (callbackIdTouse == onInit)
-		{
-			using SL = WeakCallbackHolder::CallableObject::StrictnessLevel;
-			auto jp = dynamic_cast<JavascriptProcessor*>(root->hiseSpecialData.processor);
-			jp->callScopeOverride = SL::Unset;
-
-			if (javascriptCode.startsWith(snex::jit::PreprocessorTokens::strict_))
-				jp->callScopeOverride = SL::Strict;
-			else if (javascriptCode.startsWith(snex::jit::PreprocessorTokens::warn_))
-				jp->callScopeOverride = SL::Warn;
-			else if (javascriptCode.startsWith(snex::jit::PreprocessorTokens::unsafe_))
-				jp->callScopeOverride = SL::Unsafe;
-		}
 #else
         auto& copy = javascriptCode;
 #endif
@@ -1466,17 +1452,6 @@ juce::String HiseJavascriptEngine::getHoverString(const String& token)
 		return "";
 	}
 }
-
-#if USE_BACKEND
-
-
-String HiseJavascriptEngine::RootObject::RealtimeSafetyWarning::toCallStackString(Processor* p) const
-{
-	jassertfalse;
-	return {};
-	
-}
-#endif
 
 HiseJavascriptEngine::RootObject::Callback::Callback(const Identifier &id, int numArgs_, double bufferTime_) :
 callbackName(id),
@@ -2418,16 +2393,14 @@ hise::HiseJavascriptEngine::RootObject::OptimizationPass::OptimizationResult His
 		}
 
 		return false;
-	}, this);
+	});
 
 	return r;
 }
 
-
-bool HiseJavascriptEngine::RootObject::OptimizationPass::callForEach(Statement* root, const std::function<bool(Statement* child)>& f, OptimizationPass* p)
+bool HiseJavascriptEngine::RootObject::OptimizationPass::callForEach(Statement* root,
+	const std::function<bool(Statement* child)>& f)
 {
-	ScopedChildIterationHandler sh(p, root);
-	
 	if (f(root))
 		return true;
 
@@ -2435,7 +2408,7 @@ bool HiseJavascriptEngine::RootObject::OptimizationPass::callForEach(Statement* 
 
 	while (auto child = root->getChildStatement(index++))
 	{
-		if (callForEach(child, f, p))
+		if (callForEach(child, f))
 			return true;
 	}
 

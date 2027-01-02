@@ -7373,7 +7373,7 @@ String ScriptingApi::Content::ScriptMultipageDialog::bindCallback(String id, var
 	{
 		if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
 		{
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "ScriptMultipageDialog.bindCallback"))
+			if (!co->isRealtimeSafe())
 				reportScriptError("Callback is not safe for synchronous audio-thread execution");
 		}
 	}

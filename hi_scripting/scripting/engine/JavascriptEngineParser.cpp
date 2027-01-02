@@ -767,17 +767,11 @@ private:
 			match(TokenTypes::literal);
 			match(TokenTypes::closeParen);
 
-			using CS = ApiHelpers::CallScope;
-			CS level = CS::Unknown;
-
-			if (levelStr == "warn")
-				level = CS::Warning;
-			else if (levelStr == "strict")
-				level = CS::Init;  // nuclear: suppress everything (Init=1, covers Unsafe=2 and Warning=3)
-			else
+			// Keep accepting legacy suppress statements without changing runtime behavior.
+			if (levelStr != "warn" && levelStr != "strict")
 				logDiagnosticsOrThrow("Invalid suppress level: " + levelStr + ". Use \"warn\" or \"strict\".");
 
-			return new ScopedSuppress(location, condition, level);
+			return new ScopedSuppress(location, condition);
 		}
 
 		logDiagnosticsOrThrow("Unknown scope statement type '" + typeId.toString() + "'.");

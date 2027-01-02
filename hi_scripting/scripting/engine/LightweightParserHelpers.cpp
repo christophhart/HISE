@@ -190,13 +190,13 @@ LightweightDiagnostics::FunctionInfo::FunctionInfo(const ValueTree& methodTree)
 	auto callScopeString = methodTree["callScope"].toString();
 
 	if (callScopeString == "warning")
-		callscope = WeakCallbackHolder::CallableObject::CallScope::Warning;
+		callscope = DiagnosticBase::CallScope::Warning;
 	if (callScopeString == "unsafe")
-		callscope = WeakCallbackHolder::CallableObject::CallScope::Unsafe;
+		callscope = DiagnosticBase::CallScope::Unsafe;
 	if (callScopeString == "safe")
-		callscope = WeakCallbackHolder::CallableObject::CallScope::Safe;
+		callscope = DiagnosticBase::CallScope::Safe;
 	if (callScopeString == "init")
-		callscope = WeakCallbackHolder::CallableObject::CallScope::Init;
+		callscope = DiagnosticBase::CallScope::Init;
 
 	callScopeNote = methodTree["callScopeNote"].toString();
 
@@ -838,7 +838,7 @@ Result LightweightDiagnostics::CallbackParseOptions::parseCheckString(const Stri
 {
 	auto ftString = f.upToFirstOccurrenceOf("(", false, false);
 
-	using SL = WeakCallbackHolder::CallableObject::StrictnessLevel;
+	using SL = DiagnosticBase::StrictnessLevel;
 
 	std::map<String, std::pair<SL, FunctionType>> strictnessMap;
 

@@ -3435,13 +3435,6 @@ bool ScriptBroadcaster::addListener(var object, var metadata, var function)
         {
 			if (!c->isRealtimeSafe())
 				reportScriptError("You need to use inline functions in order to ensure realtime safe execution");
-
-#if USE_BACKEND
-            if(HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(c, this, "Broadcaster.addListener"))
-                reportScriptError("Listener callback is not safe for audio-thread execution");
-#else
-            
-#endif
         }
     }
     

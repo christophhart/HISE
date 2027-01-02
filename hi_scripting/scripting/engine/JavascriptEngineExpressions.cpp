@@ -724,7 +724,7 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 		}
 	}
 
-	using Strictness = WeakCallbackHolder::CallableObject::StrictnessLevel;
+	using Strictness = DiagnosticBase::StrictnessLevel;
 
 	DiagnosticBase::DiagnosticResult shadowParseIfTypedParameters(Scope& s)
 	{
@@ -750,7 +750,7 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 			}
 		}
 
-		auto lv = WeakCallbackHolder::CallableObject::StrictnessLevel::AllowInit;
+		auto lv = Strictness::AllowInit;
 
 		var thisObj;
 

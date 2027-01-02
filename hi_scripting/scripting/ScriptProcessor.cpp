@@ -928,22 +928,6 @@ void JavascriptProcessor::logRuntimeError(const UriError & r)
 }
 
 #if USE_BACKEND
-WeakCallbackHolder::CallableObject::StrictnessLevel JavascriptProcessor::getStrictnessLevel() const
-{
-	using SL = WeakCallbackHolder::CallableObject::StrictnessLevel;
-
-	if (callScopeOverride != SL::Unset)
-		return callScopeOverride;
-
-	auto s = GET_HISE_SETTING(dynamic_cast<const Processor*>(this),
-	                          HiseSettings::Scripting::CallScopeWarnings).toString();
-
-	if (s == "Strict") return SL::Strict;
-	if (s == "Warn")   return SL::Warn;
-	if (s == "Unsafe") return SL::Unsafe;
-	return SL::Unset;
-}
-
 #if HISE_INCLUDE_GRAPH_PREPROCESSOR
 JavascriptProcessor::GraphDebugSession::GraphDebugSession(const CreateData& data, const String& source,
                                                           std::shared_ptr<scriptnode::PolyHandler> voices) :

@@ -1094,7 +1094,7 @@ void ScriptingApi::Message::setAllNotesOffCallback(var onAllNotesOffCallback)
 #if USE_BACKEND
 	if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(onAllNotesOffCallback.getObject()))
 	{
-		if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "Message.setAllNotesOffCallback"))
+		if (!co->isRealtimeSafe())
 			reportScriptError("Callback is not safe for audio-thread execution");
 	}
 #endif
@@ -8212,11 +8212,6 @@ ScriptingApi::TransportHandler::Callback::Callback(TransportHandler* p, const St
 
 			if (cobj->getNumArguments() != numArgs)
 				throw String("Parameter amount mismatch for callback. Expected " + String(numArgs));
-
-#if USE_BACKEND
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(cobj, p, "TransportHandler." + name))
-				throw String("Callback contains unsafe API calls for audio-thread execution");
-#endif
 		}
 		else
 		{

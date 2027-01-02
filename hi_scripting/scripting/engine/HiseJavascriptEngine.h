@@ -38,10 +38,6 @@ namespace hise { using namespace juce;
 class JavascriptProcessor;
 class DialogWindowWithBackgroundThread;
 
-#if USE_BACKEND
-bool isStaticRealtimeCallbackName(const Identifier& id);
-#endif
-
 
 class HiseJavascriptPreprocessor: public ReferenceCountedObject
 {
@@ -562,27 +558,6 @@ public:
 			CodeLocation location;
 		};
 
-#if USE_BACKEND
-		using RealtimeSafetyInfo = WeakCallbackHolder::RealtimeSafetyInfo;
-
-		/** Concrete RealtimeSafetyInfo item that carries a structured call stack.
-		    Defined here (not in ScriptingBaseObjects.h) because it depends on CallStackEntry. */
-		struct RealtimeSafetyWarning : public RealtimeSafetyInfo::ItemBase
-		{
-			Array<CallStackEntry> callStack;
-
-			Ptr clone() const override
-			{
-				auto copy = new RealtimeSafetyWarning();
-				cloneBaseMembers(copy);
-				copy->callStack = callStack;
-				return copy;
-			}
-
-			String toCallStackString(Processor* p = nullptr) const override;
-		};
-#endif
-
 		struct Scope;
 
         HiseJavascriptPreprocessor::Ptr preprocessor;
@@ -642,39 +617,9 @@ public:
 			*/
 			virtual Statement* getOptimizedStatement(Statement* parentStatement, Statement* statementToOptimize) = 0;
 
-			/** Called before (isBefore=true) and after (isBefore=false) iterating
-				a node's child statements during executePass. */
-			virtual void handleChildIteration(Statement*, bool isBefore) {}
-
-			static bool callForEach(Statement* root, const std::function<bool(Statement* child)>& f, OptimizationPass* p=nullptr);
+			static bool callForEach(Statement* root, const std::function<bool(Statement* child)>& f);
 
 			OptimizationResult executePass(Statement* rootStatementToOptimize);
-
-		private:
-
-			struct ScopedChildIterationHandler
-			{
-				ScopedChildIterationHandler(OptimizationPass* p, Statement* s) :
-					pass(p),
-					st(s)
-				{
-					if (pass != nullptr)
-						pass->handleChildIteration(st, true);
-				}
-
-				~ScopedChildIterationHandler()
-				{
-					if (pass != nullptr)
-						pass->handleChildIteration(st, false);
-				}
-
-			private:
-
-				OptimizationPass* pass;
-				Statement* st;
-
-				JUCE_DECLARE_NON_COPYABLE(ScopedChildIterationHandler);
-			};
 		};
 
 		struct ScriptAudioThreadGuard;
@@ -961,16 +906,11 @@ public:
 		class Callback:  public DynamicObject,
 					     public DebugableObject,
                          public LocalScopeCreator
-#if USE_BACKEND
-						 , public RealtimeSafetyInfo::Holder
-#endif
 		{
 		public:
 
 			Callback(const Identifier &id, int numArgs, double bufferTime_);
 
-			using Strictness = WeakCallbackHolder::CallableObject::StrictnessLevel;
-			
 			var perform(RootObject *root);
 
 			void setStatements(BlockStatement *s) noexcept;
@@ -1010,13 +950,6 @@ public:
 			void doubleClickCallback(const MouseEvent &/*e*/, Component* /*componentToNotify*/) override;
 
 			void cleanLocalProperties();
-
-#if USE_BACKEND
-			RealtimeSafetyInfo realtimeSafetyInfoData;
-			RealtimeSafetyInfo* getRealtimeSafetyInfo() override { return &realtimeSafetyInfoData; }
-			Identifier getCallScopeId() const override { return getName(); }
-			Identifier getCallScopeType() const override { RETURN_STATIC_IDENTIFIER("Callback"); }
-#endif
 
 			Identifier parameters[4];
 			var parameterValues[4];

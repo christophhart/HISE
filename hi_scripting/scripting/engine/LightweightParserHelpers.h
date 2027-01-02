@@ -119,7 +119,7 @@ struct LightweightDiagnostics : public DiagnosticBase,
         return DiagnosticResult::fail("You need to implement a check for " + cd.methodName.toString() + "." + cd.parameterId.toString());
     }
 
-    using ScopeSafety = WeakCallbackHolder::CallableObject::CallScope;
+    using ScopeSafety = DiagnosticBase::CallScope;
 
     DiagnosticResult checkCallScope(ScopeSafety minimumScope, const Identifier& methodName) const;
 
@@ -310,7 +310,7 @@ struct LightweightDiagnostics : public DiagnosticBase,
         Identifier methodName;
         std::pair<Identifier, String> returnType;
 
-        WeakCallbackHolder::CallableObject::CallScope callscope = WeakCallbackHolder::CallableObject::CallScope::Unknown;
+        DiagnosticBase::CallScope callscope = DiagnosticBase::CallScope::Unknown;
         String callScopeNote;
 
         std::vector<Args> arguments;
@@ -355,7 +355,7 @@ struct LightweightDiagnostics : public DiagnosticBase,
 
         FunctionType ft;
         var callback;
-        WeakCallbackHolder::CallableObject::StrictnessLevel strictness = WeakCallbackHolder::CallableObject::StrictnessLevel::Unsafe;
+        DiagnosticBase::StrictnessLevel strictness = DiagnosticBase::StrictnessLevel::Unsafe;
         
         struct ArgumentData
         {
@@ -600,7 +600,7 @@ struct ArrayWithKnownElementType: public LightweightDiagnostics,
 
 struct InbuiltFunction : public LightweightDiagnostics
 {
-    using CS = WeakCallbackHolder::CallableObject::CallScope;
+    using CS = DiagnosticBase::CallScope;
 
     InbuiltFunction(ProcessorWithScriptingContent* p, const Identifier& funcName, VarTypeChecker::VarTypes returnType, VarTypeChecker::VarTypes argType, CS callScope) :
         LightweightDiagnostics(p, ValueTree(funcName), "")

@@ -567,6 +567,25 @@ struct DiagnosticBase: public ReferenceCountedObject
 {
     using Ptr = ReferenceCountedObjectPtr<DiagnosticBase>;
 
+	enum class CallScope : uint8
+	{
+		Unknown = 0,
+		Init,
+		Unsafe,
+		Warning,
+		Safe
+	};
+
+	// Ordered from least to most restrictive for scope stack comparisons.
+	enum class StrictnessLevel
+	{
+		Unset,
+		AllowInit,
+		Unsafe,
+		Warn,
+		Strict
+	};
+
     typedef var(*call0)(ApiClass*);
     typedef var(*call1)(ApiClass*, var);
     typedef var(*call2)(ApiClass*, var, var);

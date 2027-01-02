@@ -164,7 +164,6 @@ Array<juce::Identifier> HiseSettings::Scripting::getAllIds()
 
 	ids.add(EnableCallstack);
 	ids.add(EnableOptimizations);
-	ids.add(CallScopeWarnings);
 	ids.add(GlobalScriptPath);
 	ids.add(CompileTimeout);
 	ids.add(CodeFontSize);
@@ -598,16 +597,6 @@ Array<juce::Identifier> HiseSettings::SnexWorkbench::getAllIds()
 		P(HiseSettings::Scripting::EnableOptimizations);
 		D("Enables some compiler optimizations like constant folding or dead code removal for the HiseScript compiler");
 		D("> This setting is baked into a plugin when you compile it");
-		P_();
-
-		P(HiseSettings::Scripting::CallScopeWarnings);
-		D("Controls compile-time analysis of audio-thread safety for inline functions and MIDI callbacks.");
-		D("- **Unset**: No analysis (default). No overhead.");
-		D("- **Unsafe**: Same as Unset. Explicit opt-out when overriding a per-script directive.");
-		D("- **Warn**: Analyzes API calls inside inline functions and MIDI callbacks. Logs warnings to the console when potentially unsafe calls are detected.");
-		D("- **Strict**: Same analysis as Warn, but also prevents compilation when unsafe calls are found in audio-thread contexts.");
-		D("> This only affects the HISE IDE. Exported plugins have zero overhead regardless of this setting.");
-		D("> Per-script override: use `#strict`, `#warn`, or `#unsafe` at the top of a script to override this setting for that processor.");
 		P_();
 
 		P(HiseSettings::Scripting::EnableMousePositioning);
@@ -1091,9 +1080,6 @@ juce::StringArray HiseSettings::Data::getOptionsFor(const Identifier& id)
 
 	    return { "Yes", "No" };
 
-	if (id == Scripting::CallScopeWarnings)
-		return { "Unset", "Unsafe", "Warn", "Strict" };
-
 	if (id == Compiler::VisualStudioVersion)
 		return { "Visual Studio 2022", "Visual Studio 2026" };
 
@@ -1370,7 +1356,6 @@ var HiseSettings::Data::getDefaultSetting(const Identifier& id) const
 	else if (id == Scripting::CodeFontSize)			return 17.0;
 	else if (id == Scripting::EnableCallstack)		return "No";
 	else if (id == Scripting::EnableOptimizations)	return "No";
-	else if (id == Scripting::CallScopeWarnings)	return "Unset";
 	else if (id == Scripting::EnableMousePositioning) return "Yes";
 	else if (id == Scripting::CompileTimeout)		return 5.0;
 	else if (id == Scripting::SaveConnectedFilesOnCompile) return "No";
@@ -1553,8 +1538,6 @@ void HiseSettings::Data::settingWasChanged(const Identifier& id, const var& newV
 	}
 		
 	else if (id == Scripting::EnableOptimizations)
-		mc->compileAllScripts();
-	else if (id == Scripting::CallScopeWarnings)
 		mc->compileAllScripts();
 	else if (id == Scripting::EnableDebugMode)
 		newValue ? mc->getDebugLogger().startLogging() : mc->getDebugLogger().stopLogging();

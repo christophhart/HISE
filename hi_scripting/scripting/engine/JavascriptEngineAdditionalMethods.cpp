@@ -45,10 +45,7 @@ Result HiseJavascriptPreprocessor::process(String& code, const String& externalF
     
     jassert(externalFile.isNotEmpty());
     
-    auto hasLocalSwitch = code.startsWith(snex::jit::PreprocessorTokens::on_)
-                       || code.startsWith(snex::jit::PreprocessorTokens::strict_)
-                       || code.startsWith(snex::jit::PreprocessorTokens::warn_)
-                       || code.startsWith(snex::jit::PreprocessorTokens::unsafe_);
+	const auto hasLocalSwitch = code.startsWith(snex::jit::PreprocessorTokens::on_);
     
     if (!hasLocalSwitch && !this->globalEnabled)
         return Result::ok();
@@ -185,9 +182,6 @@ bool HiseJavascriptEngine::RootObject::JavascriptNamespace::optimiseFunction(Opt
 	{
 		if (fo->body != nullptr)
 		{
-#if USE_BACKEND
-			CallScopeAnalyzer::ScopedHolderSetter svs(p, fo);
-#endif
 			auto tr = p->executePass(fo->body);
 			r.numOptimizedStatements += tr.numOptimizedStatements;
 			return true;
@@ -261,10 +255,6 @@ for (auto c : callbackNEW)
 {
 	if (c->statements != nullptr)
 	{
-
-#if USE_BACKEND
-		CallScopeAnalyzer::ScopedHolderSetter svs(p, c);
-#endif
 		auto tr = p->executePass(c->statements);
 
 		r.numOptimizedStatements += tr.numOptimizedStatements;
@@ -380,7 +370,7 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 				for (auto a : arguments)
 					args.add(a->getResult(s));
 
-				auto lv = WeakCallbackHolder::CallableObject::StrictnessLevel::Unset;
+				auto lv = DiagnosticBase::StrictnessLevel::Unset;
 
 				auto rv = fo->invokeShadowParse(s, var::NativeFunctionArgs(var(), args.getRawDataPointer(), args.size()), lv);
 
@@ -396,7 +386,7 @@ var HiseJavascriptEngine::RootObject::FunctionCall::getResult(const Scope& s) co
 				for (auto a : arguments)
 					args.add(a->getResult(s));
 
-				auto lv = WeakCallbackHolder::CallableObject::StrictnessLevel::Unset;
+				auto lv = DiagnosticBase::StrictnessLevel::Unset;
 
 				auto rv = ifo->invokeShadowParse(s, var::NativeFunctionArgs(var(), args.getRawDataPointer(), args.size()), lv);
 
@@ -1583,7 +1573,8 @@ var HiseJavascriptEngine::RootObject::Callback::invokeShadowParse(const Scope& s
 
 	if (auto st = s.getShadowParser())
 	{
-		ObjectTypeMap::TypeScope ts(*st, statements->getBlockCharIndexRange(), st->getStrictnessForCallback(callbackName), WeakCallbackHolder::CallableObject::CallScope::Safe);
+		ObjectTypeMap::TypeScope ts(*st, statements->getBlockCharIndexRange(),
+			st->getStrictnessForCallback(callbackName), DiagnosticBase::CallScope::Safe);
 
 
 		ObjectTypeMap::ScopedCallStack sc(st, statements, callbackName.toString());

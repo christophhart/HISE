@@ -486,9 +486,8 @@ struct HiseJavascriptEngine::RootObject::ScopedNoop: public HiseJavascriptEngine
 
 struct HiseJavascriptEngine::RootObject::ScopedSuppress: public HiseJavascriptEngine::RootObject::ScopedBlockStatement
 {
-	ScopedSuppress(CodeLocation l, ExpPtr c, ApiHelpers::CallScope level):
-	  ScopedBlockStatement(l, c),
-	  suppressLevel(level)
+	ScopedSuppress(CodeLocation l, ExpPtr c):
+	  ScopedBlockStatement(l, c)
 	{}
 
 	SN_NODE_ID("suppress");
@@ -503,8 +502,6 @@ struct HiseJavascriptEngine::RootObject::ScopedSuppress: public HiseJavascriptEn
 	void cleanup(const Scope& s) const override
 	{
 	}
-
-	ApiHelpers::CallScope suppressLevel;
 };
 
 struct HiseJavascriptEngine::RootObject::ScopedCounter: public HiseJavascriptEngine::RootObject::ScopedBlockStatement
@@ -759,19 +756,6 @@ struct HiseJavascriptEngine::RootObject::BlockStatement : public Statement
 		s << "{...} (Line " + String(line) + ")";
 		return s;
 	}
-
-#if USE_BACKEND
-	ApiHelpers::CallScope getSuppressLevel() const
-	{
-		for (auto sb : scopedBlockStatements)
-		{
-			if (auto* sup = dynamic_cast<ScopedSuppress*>(sb))
-				return sup->suppressLevel;
-		}
-
-		return ApiHelpers::CallScope::Safe;
-	}
-#endif
 
 	using ScopedBlockProfiler = DebugSession::ProfileDataSource::ScopedProfiler;
 
@@ -1136,8 +1120,8 @@ struct HiseJavascriptEngine::RootObject::BlockStatement : public Statement
 			{
 				if (auto sp = s.getShadowParser())
 				{
-					auto strictness = WeakCallbackHolder::CallableObject::StrictnessLevel::AllowInit;
-					auto scopeType = WeakCallbackHolder::CallableObject::CallScope::Init;
+					auto strictness = DiagnosticBase::StrictnessLevel::AllowInit;
+					auto scopeType = DiagnosticBase::CallScope::Init;
 
 					ObjectTypeMap::TypeScope ns(*sp, getBlockCharIndexRange(), strictness, scopeType);
 					s.scope->setProperty(namespaceId, ns.getCurrentScopeObject());

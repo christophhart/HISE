@@ -425,7 +425,7 @@ void ScriptUserPresetHandler::attachAutomationCallback(String automationId, var 
 		{
 			if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(updateCallback.getObject()))
 			{
-				if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "UserPresetHandler.attachAutomationCallback"))
+				if (!co->isRealtimeSafe())
 					reportScriptError("Callback is not safe for synchronous audio-thread execution");
 			}
 		}

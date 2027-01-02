@@ -6758,13 +6758,8 @@ void ScriptingObjects::ScriptedMidiPlayer::setRecordEventCallback(var recordEven
 {
 	if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(recordEventCallback.getObject()))
 	{
-#if USE_BACKEND
-		if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "MidiPlayer.setRecordEventCallback"))
-			reportScriptError("This callable object is not safe for audio-thread execution");
-#else
 		if (!co->isRealtimeSafe())
 			reportScriptError("This callable object is not realtime safe!");
-#endif
 
 		recordEventProcessor = nullptr;
 		recordEventProcessor = new ScriptEventRecordProcessor(*this, recordEventCallback);
@@ -7119,7 +7114,7 @@ void ScriptingObjects::ScriptedMidiPlayer::setPlaybackCallback(var newPlaybackCa
 		{
 			if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(newPlaybackCallback.getObject()))
 			{
-				if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "MidiPlayer.setPlaybackCallback"))
+				if (!co->isRealtimeSafe())
 					reportScriptError("Callback is not safe for synchronous audio-thread execution");
 			}
 		}
@@ -7358,173 +7353,6 @@ juce::ValueTree ApiHelpers::getLafObjectTree()
 		v = ValueTree::readFromData( LafObjects::apivaluetree_dat, LafObjects::apivaluetree_datSize);
 
 	return v;
-}
-
-static ApiHelpers::CallScope parseCallScopeString(const String& s)
-{
-	using CS = ApiHelpers::CallScope;
-
-	if (s == "safe")    return CS::Safe;
-	if (s == "warning") return CS::Warning;
-	if (s == "unsafe")  return CS::Unsafe;
-	if (s == "init")    return CS::Init;
-	return CS::Unknown;
-}
-
-static int callScopeSeverity(ApiHelpers::CallScope s)
-{
-	using CS = ApiHelpers::CallScope;
-	switch (s)
-	{
-		case CS::Unsafe:  return 3;
-		case CS::Init:    return 2;
-		case CS::Warning: return 1;
-		case CS::Safe:    return 0;
-		case CS::Unknown: return 0;
-		default:          return 0;
-	}
-}
-
-/** Greedy lookup HashMap — built once on first greedy query. */
-struct GreedyCallScopeMap
-{
-	/** For each method name, stores the resolved greedy CallScopeInfo.
-	 *
-	 *  Resolution rule:
-	 *  - Collect all CallScope values for *.methodName across all classes
-	 *  - If ANY are Safe: store Safe (ambiguous — don't warn)
-	 *  - If ALL are not-safe: store the worst-case scope
-	 *  - Severity: Unsafe (3) > Init (2) > Warning (1) > Unknown/Safe (0)
-	 */
-	HashMap<String, ApiHelpers::CallScopeInfo> map;
-	bool built = false;
-
-	void buildFromTree(const ValueTree& apiTree)
-	{
-		using CS = ApiHelpers::CallScope;
-
-		// Temporary: collect all scopes per method name
-		HashMap<String, Array<ApiHelpers::CallScopeInfo>> collector;
-
-		for (int i = 0; i < apiTree.getNumChildren(); i++)
-		{
-			auto classNode = apiTree.getChild(i);
-
-			for (int j = 0; j < classNode.getNumChildren(); j++)
-			{
-				auto methodNode = classNode.getChild(j);
-				auto methodName = methodNode.getProperty("name").toString();
-				auto scopeStr = methodNode.getProperty("callScope").toString();
-
-				if (methodName.isEmpty())
-					continue;
-
-				ApiHelpers::CallScopeInfo info;
-				info.scope = parseCallScopeString(scopeStr);
-				info.note = methodNode.getProperty("callScopeNote").toString();
-
-				if (!collector.contains(methodName))
-					collector.set(methodName, {});
-
-				collector.getReference(methodName).add(info);
-			}
-		}
-
-		// Resolve each method name using the forgiving greedy rule
-		HashMap<String, Array<ApiHelpers::CallScopeInfo>>::Iterator it(collector);
-
-		while (it.next())
-		{
-			const auto methodName = it.getKey();
-			const auto infos = it.getValue();
-
-			bool anySafe = false;
-			CS worstScope = CS::Unknown;
-			String worstNote;
-
-			for (const auto& info : infos)
-			{
-				if (info.scope == CS::Safe)
-				{
-					anySafe = true;
-					break;
-				}
-
-				if (callScopeSeverity(info.scope) > callScopeSeverity(worstScope))
-				{
-					worstScope = info.scope;
-					worstNote = info.note;
-				}
-			}
-
-			ApiHelpers::CallScopeInfo resolved;
-
-			if (anySafe)
-			{
-				resolved.scope = CS::Safe;
-			}
-			else
-			{
-				resolved.scope = worstScope;
-				resolved.note = worstNote;
-			}
-
-			map.set(methodName, resolved);
-		}
-
-		built = true;
-	}
-};
-
-static GreedyCallScopeMap& getGreedyMap()
-{
-	static GreedyCallScopeMap instance;
-
-	if (!instance.built)
-		instance.buildFromTree(ApiHelpers::getApiTree());
-
-	return instance;
-}
-
-ApiHelpers::CallScopeInfo ApiHelpers::getCallScope(const String& className, const String& methodName)
-{
-	using CS = CallScope;
-
-	if (className == "*")
-	{
-		// Greedy mode: use pre-built HashMap
-		auto& greedyMap = getGreedyMap();
-
-		if (greedyMap.map.contains(methodName))
-			return greedyMap.map[methodName];
-
-		// No match at all: non-API dynamic function dispatch
-		return { CS::Unsafe, {} };
-	}
-
-	// Exact mode: find class, then method
-	auto apiTree = getApiTree();
-	auto classNode = apiTree.getChildWithName(Identifier(className));
-
-	if (!classNode.isValid())
-		return { CS::Unknown, {} };
-
-	for (int i = 0; i < classNode.getNumChildren(); i++)
-	{
-		auto methodNode = classNode.getChild(i);
-
-		if (methodNode.getProperty("name").toString() == methodName)
-		{
-			auto scopeStr = methodNode.getProperty("callScope").toString();
-
-			CallScopeInfo info;
-			info.scope = parseCallScopeString(scopeStr);
-			info.note = methodNode.getProperty("callScopeNote").toString();
-			return info;
-		}
-	}
-
-	return { CS::Unknown, {} };
 }
 
 ScriptingObjects::ScriptBuffer::ScriptBuffer(ProcessorWithScriptingContent* p, int size):
@@ -8913,7 +8741,7 @@ void ScriptingObjects::ScriptFFT::setMagnitudeFunction(var newMagnitudeFunction,
 #if USE_BACKEND
 		if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(newMagnitudeFunction.getObject()))
 		{
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "FFT.setMagnitudeFunction"))
+			if (!co->isRealtimeSafe())
 				reportScriptError("Callback is not safe for audio-thread execution");
 		}
 #endif
@@ -8933,7 +8761,7 @@ void ScriptingObjects::ScriptFFT::setPhaseFunction(var newPhaseFunction)
 #if USE_BACKEND
 		if (auto co = dynamic_cast<WeakCallbackHolder::CallableObject*>(newPhaseFunction.getObject()))
 		{
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(co, this, "FFT.setPhaseFunction"))
+			if (!co->isRealtimeSafe())
 				reportScriptError("Callback is not safe for audio-thread execution");
 		}
 #endif
@@ -9988,20 +9816,14 @@ struct ScriptingObjects::GlobalCableReference::Callback: public scriptnode::rout
 
 		if (synchronous)
 		{
-#if USE_BACKEND
-			if (HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(ilf, &p, "GlobalCable.registerCallback"))
-			{
-				p.reportScriptError("Callback is not safe for synchronous audio-thread execution");
-				stop();
-				return;
-			}
-#else
 			if (!ilf->isRealtimeSafe())
 			{
+#if USE_BACKEND
+				p.reportScriptError("Callback is not safe for synchronous audio-thread execution");
+#endif
 				stop();
 				return;
 			}
-#endif
 		}
 
 		if (auto dobj = dynamic_cast<DebugableObjectBase*>(ilf))
@@ -11539,13 +11361,8 @@ void ScriptingObjects::ScriptingComplexGroupManager::registerGroupStartCallback(
 
 	if(auto obj = dynamic_cast<WeakCallbackHolder::CallableObject*>(callback.getObject()))
 	{
-#if USE_BACKEND
-		if(HiseJavascriptEngine::RootObject::RealtimeSafetyInfo::check(obj, this, "ComplexGroupManager.registerGroupStartCallback"))
-			reportScriptError("This function only works with callable objects that are safe for audio-thread execution");
-#else
 		if(!obj->isRealtimeSafe())
 			reportScriptError("This function only works with callable objects that are realtime safe");
-#endif
 
 		auto nc = new GroupCallback(*this, callback);
 		getManager()->setVoiceStartCallback(idx, nc);
