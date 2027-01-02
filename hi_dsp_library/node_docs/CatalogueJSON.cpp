@@ -46,6 +46,7 @@ static V makeSchema()
 	field(n, "forwardUnit", "int");
 	field(n, "compilation", "enum:either,forbidden,required");
 	field(n, "snexExclusion", "int", true);
+	field(n, "snexImplementation", "int", true);
 	field(n, "needsMidiParent", "int");
 	field(n, "unitGroup", "Array[String]", true);
 	auto conversions = list(n, "conversions");
@@ -249,6 +250,7 @@ var Catalogue::toJSON() const
 			{ "outputCountProperty", n.outputCountProperty }, { "normalizedOutput", (int)n.normalizedOutput },
 			{ "outputUnit", unitName(n.outputUnit) }, { "forwardUnit", n.forwardUnit },
 			{ "snexExclusion", (int)n.snexExclusion },
+			{ "snexImplementation", (int)n.snexImplementation },
 			{ "compilation", n.compilation == Node::Support::Yes ? "required" :
 			                 n.compilation == Node::Support::No ? "forbidden" : "either" },
 			{ "needsMidiParent", n.needsMidiParent },
@@ -311,6 +313,12 @@ Result Catalogue::load(const var& data)
 		n.forwardUnit = item["forwardUnit"];
 		n.needsMidiParent = item["needsMidiParent"];
 		n.compilation = (Node::Support)(int)record["compilation"];
+		if (item.hasProperty("snexImplementation"))
+		{
+			if (!item["snexImplementation"].isInt())
+				return Result::fail(n.factoryPath + ": expected integer SNEX implementation");
+			n.snexImplementation = (Node::SnexImplementation)(int)item["snexImplementation"];
+		}
 		if (item.hasProperty("snexExclusion"))
 			n.snexExclusion = (Node::SnexExclusion)(int)item["snexExclusion"];
 		if (auto group = item["unitGroup"].getArray())

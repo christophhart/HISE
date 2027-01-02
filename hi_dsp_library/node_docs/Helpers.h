@@ -227,6 +227,9 @@ struct Node
 	// Maintainer-reviewed SNEX exclusions only. Native C++ compilation is independent.
 	enum class SnexExclusion { None, DebugTool, HostSignal, LegacyHost, ExternalDsp };
 	SnexExclusion snexExclusion = SnexExclusion::None;
+	// Intended library implementation only. Neither an availability flag nor a code generation rule.
+	enum class SnexImplementation { Unassigned, StandardLibrary, Native, NativeWithParameters, Custom };
+	SnexImplementation snexImplementation = SnexImplementation::Unassigned;
 	bool needsMidiParent = false;
 	Support normalizedOutput = Support::Unknown; // Independent of the input parameters' unscaled flags.
 	Support outsideSignalPath = Support::Unknown, processesAudio = Support::Unknown, processesEvents = Support::Unknown;
@@ -425,6 +428,7 @@ struct Catalogue
 	Result addProcessors();
 	Result addSources();
 	Result addControl();
+	Result assignSnexImplementations();
 	Result addEnvelope();
 	Result add(Node node);
 #if HISE_INCLUDE_SCRIPTNODE_DOCS

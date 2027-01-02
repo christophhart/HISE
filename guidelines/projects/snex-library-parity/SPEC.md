@@ -32,3 +32,14 @@
 
 ### Knowledge transfer
 - Use `guidelines/projects/snex-library-parity/reference/` as the proposed permanent documentation destination for the inventory baseline, registration architecture, native template mappings, behavioural verification criteria, coverage results and justified exclusions.
+
+
+## Refinements - Contract updates
+
+- P0: Exclude analyse.specs as debug-only instrumentation and routing.global_send and routing.global_receive because global audio routing is unsafe across DLL and SNEX boundaries. Retain factory and catalogue coverage.
+
+- P0: Exclude core.snex_osc, core.snex_node, core.snex_shaper, core.faust and math.neural from SNEX parity. The new system supersedes the three deprecated SNEX hosts, but their existing C++ export support must remain functional.
+
+- P1: Support if constexpr with mandatory compile-time branch selection independent of optimization settings. Discard inactive branches before dependent template resolution rather than relying on optional ConstantFolding.
+
+- P1: Accept the optional C++ dependent template disambiguator after a dot while retaining existing SNEX member-call syntax, allowing shared C++ and SNEX source.

@@ -6,10 +6,15 @@ SNEX library parity must be a foundational prerequisite, not a downstream conseq
 
 ## Milestones
 
-- [ ] P0 - Reconcile the native inventory and define parity evidence
+- [x] P0 - Reconcile the native inventory and define parity evidence
+  Status: accepted
   Interview: [P0 decisions](FUTURE.md#p0---reconcile-the-native-inventory-and-define-parity-evidence) - scriptnode-supported configurations, independent catalogue checks, strict enforcement and full-matrix behavioural evidence.
-- [ ] P1 - Prove reusable bindings with all nine xfader modes
+- [x] P0.1 - Classify SNEX implementation strategies
+  Status: accepted
   Requires: #P0
+  Interview: [P0.1 decisions](FUTURE.md#p01---classify-snex-implementation-strategies) - catalogue strategy, not availability or verification.
+- [ ] P1 - Prove reusable bindings with all nine xfader modes
+  Requires: #P0.1
   Interview: pending
 - [ ] P2 - Verify library replacements for the nine synthetic controls
   Requires: #P1

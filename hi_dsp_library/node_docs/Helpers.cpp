@@ -499,6 +499,10 @@ Result Catalogue::addValidated(Node node)
 		return Result::fail(path + ": " + r.getErrorMessage());
 	if (!isPositiveAndBelow((int)node.snexExclusion, (int)Node::SnexExclusion::ExternalDsp + 1))
 		return Result::fail(path + ": invalid SNEX exclusion");
+	using Strategy = Node::SnexImplementation;
+	if (!isPositiveAndBelow((int)node.snexImplementation, (int)Strategy::Custom + 1)
+	    || (node.snexExclusion != Node::SnexExclusion::None && node.snexImplementation != Strategy::Unassigned))
+		return Result::fail(path + ": invalid SNEX implementation");
 	using V = Node::VoicePolicy;
 	if (!isPositiveAndBelow((int)node.voicePolicy, (int)V::Illegal + 1) || node.fixedChannels < 0
 	    || (node.voicePolicy != V::Unknown && (node.voicePolicy == V::Illegal) != node.illegalPoly))
@@ -1107,6 +1111,7 @@ Result Catalogue::createBuiltin(Catalogue& output)
 #endif
 	if (auto r = catalogue.validateCompositions(); r.failed()) return r;
 	for (auto& entry : catalogue.nodes) describeUnits(entry.second);
+	if (auto r = catalogue.assignSnexImplementations(); r.failed()) return r;
 	output = std::move(catalogue);
 	return Result::ok();
 }

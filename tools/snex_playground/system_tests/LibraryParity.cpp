@@ -52,9 +52,14 @@ public:
 		}
 
 		StringArray templates, types;
-		if (shouldRunTest("Native bindings"))
+		if (shouldRunTest("Implementation strategies"))
 		{
 			collectTypes(templates, types);
+			checkStrategies(catalogue, types);
+		}
+		if (shouldRunTest("Native bindings"))
+		{
+			if (types.isEmpty()) collectTypes(templates, types);
 			checkNativeBindings(catalogue, templates);
 		}
 		if (shouldRunTest("SNEX registrations"))
@@ -129,6 +134,79 @@ private:
 		expect(close(std::nextafter(1.0f, 2.0f), 1.0, 0.0, 1.2e-7));
 		expect(!close(1.01, 1.0, 1.e-7, 1.e-6));
 		expect(!close(std::numeric_limits<double>::infinity(), 1.0, 1.e-7, 1.e-6));
+	}
+
+	/** Setup: Builtin records and independently registered SNEX types.
+	 *  Scenario: Round-trip each strategy and group the inventory by intended implementation.
+	 *  Expected: Every applicable record is assigned, even when its implementation is missing.
+	 */
+	void checkStrategies(const Catalogue& catalogue, const StringArray& types)
+	{
+		using Strategy = Node::SnexImplementation;
+		Catalogue loaded;
+		auto result = loaded.load(JSON::parse(JSON::toString(catalogue.toJSON())));
+		expect(result.wasOk(), result.getErrorMessage());
+		const StringArray names { "Unassigned", "StandardLibrary", "Native", "NativeWithParameters", "Custom" };
+		std::vector<StringArray> groups(names.size()), registered(names.size());
+		StringArray exclusions, nativeMigrations;
+		for (const auto& entry : catalogue.entries())
+		{
+			const auto& n = entry.second;
+			const auto* copy = loaded.find(entry.first);
+			expect(copy && copy->snexImplementation == n.snexImplementation, entry.first);
+			expect(validReview(n), entry.first);
+			if (excluded(n))
+			{
+				exclusions.add(entry.first);
+				expect(n.snexImplementation == Strategy::Unassigned, entry.first);
+				continue;
+			}
+			const int index = (int)n.snexImplementation;
+			if (!isPositiveAndBelow(index, names.size()))
+			{
+				expect(false, "Unknown strategy: " + entry.first);
+				continue;
+			}
+			groups[index].add(entry.first);
+			if (types.contains(entry.first)) registered[index].add(entry.first);
+			if (n.snexInclude.isNotEmpty() && n.snexImplementation != Strategy::Native)
+				nativeMigrations.add(entry.first);
+		}
+		const auto& source = groups[(int)Strategy::StandardLibrary];
+		expect(source.contains("math.mul") && source.contains("routing.matrix") && source.contains("control.random"));
+		expect(groups[(int)Strategy::Native].contains("control.tempo_sync"));
+		expect(groups[(int)Strategy::NativeWithParameters].contains("routing.global_cable"));
+		expect(groups[(int)Strategy::Custom].contains("container.clone"));
+		for (int i = 0; i < names.size(); ++i)
+		{
+			auto report = names[i] + ": " + String(groups[i].size()) + " (" + String(registered[i].size())
+			            + " registered by name): " + groups[i].joinIntoString(", ");
+			std::printf("SNEX PROFILE: %s\n", report.toRawUTF8());
+			if (i == 0 && !groups[i].isEmpty()) expect(false, report);
+		}
+		std::printf("SNEX PROFILE: Excluded: %d: %s\n", exclusions.size(), exclusions.joinIntoString(", ").toRawUTF8());
+		std::printf("SNEX PROFILE: Native imports targeting another strategy: %s\n",
+		            nativeMigrations.joinIntoString(", ").toRawUTF8());
+
+		// Older v4 snapshots have no strategy. Never infer one from registration or the current builtin map.
+		auto json = catalogue.toJSON();
+		auto& first = json["nodes"].getArray()->getReference(0);
+		auto* record = first.getDynamicObject();
+		record->removeProperty("snexImplementation");
+		Catalogue legacy;
+		expect(legacy.load(json).wasOk());
+		auto* node = legacy.find(first["factoryPath"].toString());
+		expect(node && node->snexImplementation == Strategy::Unassigned);
+		for (var invalid : { var(-1), var(99), var("Native") })
+		{
+			record->setProperty("snexImplementation", invalid);
+			Catalogue broken;
+			expect(broken.load(json).failed());
+		}
+		record->setProperty("snexImplementation", (int)Strategy::Native);
+		record->setProperty("snexExclusion", (int)Node::SnexExclusion::DebugTool);
+		Catalogue contradictory;
+		expect(contradictory.load(json).failed());
 	}
 
 	/** Setup: Only ordinary native imports declare an include and channel mask.
