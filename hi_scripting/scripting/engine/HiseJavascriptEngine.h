@@ -164,8 +164,10 @@ public:
 
 		void addTokens(mcl::TokenCollection::List& tokens) override;
 
+#if HISE_SHADOW_PARSER_ENABLED
 		ContextResult addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& location,
 		                                   const String& prevExpression) override;
+#endif
 
         static void precompileCallback(TokenProvider& p, bool unused);
 
@@ -253,7 +255,10 @@ public:
 
 	void setCallbackParameter(int callbackIndex, int parameterIndex, const var& newValue);
 
-	void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& tokenLocation, const String& prevExpression);
+#if HISE_SHADOW_PARSER_ENABLED
+	void addTokensWithContext(mcl::TokenCollection::List& tokens, const UriLocation& tokenLocation,
+	                          const String& prevExpression);
+#endif
 
     static mcl::TokenCollection::Token* createAutocompleteTokenFromInlineFunction(const var& v);
     
@@ -313,9 +318,10 @@ public:
 
 	void setOnInitBreakpoints(const Array<UriBreakpoint>& breakpoints);
 
+#if HISE_SHADOW_PARSER_ENABLED
 	void setIncludeAndScopeTree(const std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr>& treeData);
-
 	std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> parseIncludeTree();
+#endif
 	
 	void registerApiClass(ApiClass *apiClass);
 
@@ -445,8 +451,10 @@ public:
 
 		Time timeout;
 		
+#if HISE_SHADOW_PARSER_ENABLED
 		UriLocationTree::Ptr lastIncludeTree;
 		UriLocationTree::Ptr lastScopeTree;
+#endif
 
 		struct ScopedWaker
 		{
@@ -695,7 +703,9 @@ public:
 
 		struct TokenIterator;
 		struct ExpressionTreeBuilder;
+#if HISE_SHADOW_PARSER_ENABLED
 		struct IncludeParser;
+#endif
 
 		//==============================================================================
 		static var get(Args a, int index) noexcept{ return index < a.numArguments ? a.arguments[index] : var(); }
@@ -945,7 +955,9 @@ public:
 			
 			var createDynamicObjectForBreakpoint();
 
+#if HISE_SHADOW_PARSER_ENABLED
 			var invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args);
+#endif
 
 			void doubleClickCallback(const MouseEvent &/*e*/, Component* /*componentToNotify*/) override;
 
@@ -1063,9 +1075,10 @@ public:
 
             void clear();
             
+#if HISE_SHADOW_PARSER_ENABLED
 			HiseSpecialData* createShadowParseData(DiagnosticBase::ShadowParserBase* shadowParser);
-
 			void shadowParseCallback(DiagnosticBase::ShadowParserBase* shadowParser, const Identifier& callbackId);
+#endif
 
             Callback *getCallback(const Identifier &id);
             
@@ -1116,7 +1129,7 @@ public:
 
 			OwnedArray<ExternalFileData> includedFiles;
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 			DiagnosticBase::ShadowParserBase* currentShadowParser = nullptr;
 #endif
 
@@ -1165,12 +1178,8 @@ public:
 			JUCE_DECLARE_WEAK_REFERENCEABLE(HiseSpecialData);
 		};
 
-#if USE_BACKEND
-
+#if HISE_SHADOW_PARSER_ENABLED
 		struct ObjectTypeMap;
-
-		
-
 #endif
 
 		void setUseCycleReferenceCheckForNextCompilation()
@@ -1197,6 +1206,7 @@ public:
 		bool currentlyExecuting = false;
 	};
 
+#if HISE_SHADOW_PARSER_ENABLED
 	struct SimpleExpressionData
 	{
 		enum class Type
@@ -1265,6 +1275,7 @@ public:
 		struct Parser;
 		struct Evaluator;
 	};
+#endif
 
 	void getColourAndLetterForType(int type, Colour& colour, char& letter) override
 	{
@@ -1281,8 +1292,7 @@ public:
     LambdaBroadcaster<bool> preCompileListeners;
 	std::vector<std::pair<WeakReference<DebugableObjectBase>, std::function<void(DebugInformationBase::Ptr)>>> debugInfoListeners;
 
-#if USE_BACKEND
-	
+#if HISE_SHADOW_PARSER_ENABLED
 	/** Shadow-parse code in diagnostic mode without executing.
 	    Returns collected diagnostics (API errors, arg mismatches, etc.). */
 	Array<UriError> shadowParse(const DiagnosticBase::ShadowParseData& cd);

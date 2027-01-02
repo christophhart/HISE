@@ -1808,14 +1808,14 @@ void ScriptComponent::handleScriptPropertyChange(const Identifier& id)
 {
 	if (countJsonSetProperties)
 	{
-		if (searchedProperty.isNull())
-		{
-			scriptChangedProperties.addIfNotAlreadyThere(id);
-		}
+#if HISE_SHADOW_PARSER_ENABLED
 		if (searchedProperty == id)
-		{
 			throw getScriptObjectProperty(id).toString();
-		}
+
+		if (!searchedProperty.isNull())
+			return;
+#endif
+		scriptChangedProperties.addIfNotAlreadyThere(id);
 	}
 }
 
@@ -9632,6 +9632,7 @@ bool ScriptingApi::Content::Helpers::hasLocation(ScriptComponent* sc)
 	return false;
 }
 
+#if USE_BACKEND
 void ScriptingApi::Content::Helpers::gotoLocation(ScriptComponent* sc)
 {
 	if (sc == nullptr)
@@ -9657,7 +9658,10 @@ void ScriptingApi::Content::Helpers::gotoLocation(ScriptComponent* sc)
 	PresetHandler::showMessageWindow("Can't find script location", "The variable definition can't be found", PresetHandler::IconType::Warning);
 }
 
-void ScriptingApi::Content::Helpers::recompileAndSearchForPropertyChange(ScriptComponent * sc, const Identifier& id)
+#endif
+
+#if HISE_SHADOW_PARSER_ENABLED
+void ScriptingApi::Content::Helpers::recompileAndSearchForPropertyChange(ScriptComponent* sc, const Identifier& id)
 {
 	sc->setPropertyToLookFor(id);
 
@@ -9676,9 +9680,8 @@ void ScriptingApi::Content::Helpers::recompileAndSearchForPropertyChange(ScriptC
 	}, sendNotificationSync);
 
 	sc->setPropertyToLookFor({});
-
-
 }
+#endif
 
 String ScriptingApi::Content::Helpers::createLocalLookAndFeelForComponents(ReferenceCountedArray<ScriptComponent> selection)
 {

@@ -38,6 +38,7 @@ namespace hise { using namespace juce;
 class DebugInformation;
 class HiseJavascriptEngine;
 
+#if HISE_SHADOW_PARSER_ENABLED
 struct JavascriptLocationTreeHelpers
 {
 	static bool isFunction(const UriLocationTree& n)
@@ -83,6 +84,7 @@ struct JavascriptLocationTreeHelpers
 		return {};
 	}
 };
+#endif
 
 /** Overwrite this method if you want to add debugging functionality to a object. */
 class DebugableObject: public DebugableObjectBase,

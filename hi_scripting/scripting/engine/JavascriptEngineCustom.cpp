@@ -1,7 +1,6 @@
 namespace hise { using namespace juce;
 
-
-
+#if HISE_SHADOW_PARSER_ENABLED
 std::pair<var, DiagnosticBase::DiagnosticResult> HiseJavascriptEngine::RootObject::FunctionObject::invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args, Strictness lv) const
 {
 	std::pair<var, DiagnosticBase::DiagnosticResult> rv;
@@ -71,6 +70,7 @@ std::pair<var, DiagnosticBase::DiagnosticResult> HiseJavascriptEngine::RootObjec
 
 	return rv;
 }
+#endif
 
 struct HiseJavascriptEngine::RootObject::RegisterVarStatement : public Statement
 {
@@ -121,9 +121,13 @@ struct HiseJavascriptEngine::RootObject::RegisterName : public Expression
 #if ENABLE_SCRIPTING_SAFE_CHECKS
       type(type_),
 #endif
-	  data(data_),
-	  namespaceId(nsId)
-    {}
+#if HISE_SHADOW_PARSER_ENABLED
+	  namespaceId(nsId),
+#endif
+	  data(data_)
+	{
+		ignoreUnused(nsId);
+	}
 
 	var getResult(const Scope& s) const override
 	{
@@ -176,9 +180,10 @@ struct HiseJavascriptEngine::RootObject::RegisterName : public Expression
     VarTypeChecker::VarTypes type;
 #endif
 
-	var* data;
-
+#if HISE_SHADOW_PARSER_ENABLED
 	Identifier namespaceId;
+#endif
+	var* data;
 	Identifier name;
 };
 
@@ -736,7 +741,9 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 
 		void doubleClickCallback(const MouseEvent &/*event*/, Component* ed)
 		{
+#if USE_BACKEND
 			PopupIncludeEditor::gotoUriLocation(nullptr, ed, location);
+#endif
 		}
 
 		AttributedString getDescription() const override 
@@ -834,6 +841,7 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			return var(object);
 		}
 
+#if HISE_SHADOW_PARSER_ENABLED
 		using Strictness = DiagnosticBase::StrictnessLevel;
 
 		DiagnosticBase::DiagnosticResult shadowParseIfTypedParameters(const Scope& s)
@@ -938,6 +946,8 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			return rv;
 		}
 
+#endif
+
 		var performDynamically(const Scope& s, const var* args, int numArgs)
 		{
             LocalScopeCreator::ScopedSetter sls(s.root, this);
@@ -945,9 +955,11 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 			setFunctionCall(dynamicFunctionCall);
 
 #if ENABLE_SCRIPTING_BREAKPOINTS
-
-			if(s.isShadowParsing())
-				dynamicFunctionCall->resolveTypeDefinitionInScopeTree(s, var(this), "function call", Statement::ReferenceType::FunctionCall);
+#if HISE_SHADOW_PARSER_ENABLED
+			if (s.isShadowParsing())
+				dynamicFunctionCall->resolveTypeDefinitionInScopeTree(s, var(this), "function call",
+					Statement::ReferenceType::FunctionCall);
+#endif
 
 			RootObject::ScopedCallstackEntry sc(*s.root, name, &body->location);
 
@@ -1033,8 +1045,10 @@ struct HiseJavascriptEngine::RootObject::InlineFunction
 		Identifier name;
 		ArgumentList parameterNames;
 
+#if HISE_SHADOW_PARSER_ENABLED
 		VarTypeChecker::WrappedType thisTypeFromParameterList;
 		bool alreadyShadowParsed = false;
+#endif
 
 		typedef ReferenceCountedObjectPtr<Object> Ptr;
 		ScopedPointer<BlockStatement> body;

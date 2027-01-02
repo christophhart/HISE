@@ -126,37 +126,8 @@ Component* DebugInformation::createPopupComponent(const MouseEvent& e, Component
 
 void DebugInformation::doubleClickCallback(const MouseEvent &e, Component* componentToNotify)
 {
+#if USE_BACKEND
 	PopupIncludeEditor::gotoUriLocation(nullptr, componentToNotify, getLocation());
-
-#if 0
-	auto obj = getObject();
-
-	auto location = getLocation();
-
-	
-	
-
-	if (auto pc = componentToNotify->findParentComponentOfClass<PanelWithProcessorConnection>())
-	{
-		auto p = pc->getConnectedProcessor();
-		DebugableObject::Helpers::gotoLocation(p, this);
-		return;
-	}
-
-	
-
-	if (auto cso = dynamic_cast<ScriptingObject*>(obj))
-	{
-		auto jp = dynamic_cast<Processor*>(cso->getProcessor());
-
-		if (auto sc = dynamic_cast<ScriptingApi::Content::ScriptComponent*>(getObject()))
-		{
-			auto b = jp->getMainController()->getScriptComponentEditBroadcaster();
-			b->setSelection(sc, sendNotification);
-		}
-
-		DebugableObject::Helpers::gotoLocation(jp, this);
-	}
 #endif
 }
 
@@ -603,7 +574,9 @@ struct UriLocationDebugInformation : public DebugInformationBase
 
 	void doubleClickCallback(const MouseEvent& e, Component* c) override
 	{
+#if USE_BACKEND
 		PopupIncludeEditor::gotoUriLocation(nullptr, c, location.second);
+#endif
 	}
 
 	int getType() const override {
@@ -684,6 +657,7 @@ struct UriErrorDebugInformation : public UriLocationDebugInformation
 	std::pair<UriError, int> error;
 };
 
+#if HISE_SHADOW_PARSER_ENABLED
 struct UriLocationTreeDebugInformation : public UriLocationDebugInformation
 {
 	UriLocationTreeDebugInformation(UriLocationTree::Ptr p) :
@@ -783,6 +757,7 @@ struct UriLocationTreeDebugInformation : public UriLocationDebugInformation
 
 	UriLocationTree::Ptr node;
 };
+#endif
 
 void JavascriptProcessor::ErrorProvider::getColourAndLetterForType(int type, Colour& colour, char& letter)
 {
@@ -834,11 +809,13 @@ int JavascriptProcessor::ErrorProvider::getNumDebugObjects() const
 
 	num += currentBlinkEvents.size();
 
+#if HISE_SHADOW_PARSER_ENABLED
 	if (currentIncludeTree != nullptr)
 		num++;
 
 	if (lastTree != nullptr)
 		num++;
+#endif
 
 	num += getNumErrors(UriError::SourceType::All);
 
@@ -862,6 +839,7 @@ DebugInformationBase::Ptr JavascriptProcessor::ErrorProvider::getDebugInformatio
 	else
 		index -= currentBlinkEvents.size();
 
+#if HISE_SHADOW_PARSER_ENABLED
 	if (currentIncludeTree != nullptr)
 	{
 		if (index == 0)
@@ -877,6 +855,7 @@ DebugInformationBase::Ptr JavascriptProcessor::ErrorProvider::getDebugInformatio
 
 		index--;
 	}
+#endif
 
 	auto list = getErrorList(SourceType::All);
 

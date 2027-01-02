@@ -117,11 +117,13 @@ void HiseJavascriptEngine::setOnInitBreakpoints(const Array<UriBreakpoint>& brea
 	root->breakpointState.unresolvedBreakpoints.addArray(breakpoints);
 }
 
+#if HISE_SHADOW_PARSER_ENABLED
 void HiseJavascriptEngine::setIncludeAndScopeTree(const std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr>& treeData)
 {
 	root->lastIncludeTree = treeData.first;
 	root->lastScopeTree = treeData.second;
 }
+#endif
 
 void HiseJavascriptEngine::clearRuntimeBreakpoints()
 {

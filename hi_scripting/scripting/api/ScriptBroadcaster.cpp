@@ -409,11 +409,13 @@ struct ScriptBroadcaster::Display: public Component,
 			if(dynamic_cast<DelayedItem*>(i) != nullptr)
 				delayIcon = parent.createPath("delay");
 
+#if USE_BACKEND
 			gotoButton.onClick = [this]()
 			{
 				if (item != nullptr)
 					PopupIncludeEditor::gotoUriLocation(jp, nullptr, item->location);
 			};
+#endif
 
 			powerButton.onClick = [this]()
 			{
@@ -2634,12 +2636,14 @@ void ScriptBroadcaster::DebugableObjectListener::registerSpecialBodyItems(Compon
 				displayText = ptr->getTextForName();
 				location = ptr->getLocation();
 
+#if USE_BACKEND
 				auto loc = location;
 
 				gotoButton.onClick = [this, p, loc]()
 				{
 					PopupIncludeEditor::gotoUriLocation(dynamic_cast<JavascriptProcessor*>(p), this, loc);
 				};
+#endif
 			}
 
 			f = GLOBAL_MONOSPACE_FONT();
@@ -2760,10 +2764,12 @@ void ScriptBroadcaster::ScriptCallListener::registerSpecialBodyItems(ComponentWi
             font = GLOBAL_MONOSPACE_FONT();
             w = font.getStringWidth(item->id.toString()) + 50;
             
+#if USE_BACKEND
 			gotoButton.onClick = [this]()
 			{
 				PopupIncludeEditor::gotoUriLocation(dynamic_cast<JavascriptProcessor*>(item->p), this, item->location);
 			};
+#endif
 		}
 
 		void resized() override

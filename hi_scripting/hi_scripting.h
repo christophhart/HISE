@@ -155,7 +155,9 @@ If true, it enables a second script evaluation engine that just runs type checks
 #include "scripting/engine/JavascriptApiClass.h"
 
 #include "scripting/api/ScriptingBaseObjects.h"
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/LightweightParserHelpers.h"
+#endif
 
 #include "scripting/engine/DebugHelpers.h"
 #include "scripting/api/DspInstance.h"
@@ -178,11 +180,15 @@ If true, it enables a second script evaluation engine that just runs type checks
 #include "scripting/scriptnode/ui/ScriptNodeFloatingTiles.h"
 
 #include "scripting/engine/HiseJavascriptEngine.h"
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/ApiValidator.h"
+#endif
 #include "scripting/api/ScriptExpansion.h"
 
+#if USE_BACKEND
 #include "scripting/api/XmlApi.h"
 #include "scripting/api/LafObjects.h"
+#endif
 #include "scripting/api/ScriptingApiObjects.h"
 #include "scripting/api/ScriptTableListModel.h"
 #include "scripting/api/ScriptingGraphics.h"

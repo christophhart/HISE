@@ -1148,6 +1148,7 @@ void JavascriptProcessor::addPopupMenuItems(PopupMenu &menu, Component* c, const
 }
 
 
+#if HISE_SHADOW_PARSER_ENABLED
 bool JavascriptProcessor::jumpToDefinition(const UriLocation::WithExpression& locationAndToken)
 {
 	if (locationAndToken.first.isEmpty())
@@ -1160,6 +1161,7 @@ bool JavascriptProcessor::jumpToDefinition(const UriLocation::WithExpression& lo
 
 	return false;
 }
+#endif
 
 void JavascriptProcessor::setActiveEditor(JavascriptCodeEditor* e, CodeDocument::Position pos)
 {
@@ -1310,13 +1312,16 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs, const UriError
 	errorProvider.currentBreakpoint = {};
 	errorProvider.clearUriErrors(UriError::SourceType::All, sendNotificationAsync);
 
+#if HISE_SHADOW_PARSER_ENABLED
 	Array<UriError> diagnosticErrors;
+#endif
 
 	// A failed standalone validation must not rebuild the include tree or run onInit.
 	if (libraryError.wasOk())
 	{
 		initialiseEngine();
 
+#if HISE_SHADOW_PARSER_ENABLED
 		auto cd = createFullShadowParseData();
 
 		shadowParse(cd, [&](const Array<UriError>& diagnostics)
@@ -1326,6 +1331,7 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs, const UriError
 
 		// clear the diagnostics again, we'll send them after we know if the compilation went through fine...
 		errorProvider.clearUriErrors(UriErrorLogger::SourceType::Diagnostics, sendNotificationAsync);
+#endif
 	}
 
 	SUSPEND_GLOBAL_DISPATCH(mc, "compile script");
@@ -1442,24 +1448,18 @@ UriError JavascriptProcessor::compileInternal(bool rebuildGraphs, const UriError
 
 			errorProvider.logUriError(UriErrorLogger::SourceType::Compilation, lastResult, sendNotificationAsync);
 
-			if (lastResult.wasOk())
+#if HISE_SHADOW_PARSER_ENABLED
+			for (auto& d : diagnosticErrors)
 			{
-				for (auto& d : diagnosticErrors)
-				{
-					// compilation went through => demote to warning
-					if (d.errorType == UriError::ErrorType::Error)
-						d.errorType = UriError::ErrorType::Warning;
+				if (lastResult.wasOk() && d.errorType == UriError::ErrorType::Error)
+					d.errorType = UriError::ErrorType::Warning;
 
-					errorProvider.logUriError(UriErrorLogger::SourceType::Diagnostics, d);
-				}
+				errorProvider.logUriError(UriErrorLogger::SourceType::Diagnostics, d);
 			}
-			else
-			{
-				for (auto& d : diagnosticErrors)
-				{
-					errorProvider.logUriError(UriErrorLogger::SourceType::Diagnostics, d);
-				}
+#endif
 
+			if (!lastResult.wasOk())
+			{
 				debugError(thisAsProcessor, lastResult.toConsoleMessage());
 
 				content->endInitialization();
@@ -1584,7 +1584,9 @@ void JavascriptProcessor::initialiseEngine()
 	scriptEngine->setCallStackEnabled(callStackEnabled);
 	scriptEngine->maximumExecutionTime = RelativeTime(mainController->getCompileTimeOut());
 
+#if HISE_SHADOW_PARSER_ENABLED
 	scriptEngine->setIncludeAndScopeTree({ lastIncludeTree, lastScopeTree });
+#endif
 	scriptEngine->setOnInitBreakpoints(resetAttachmentAndCreateBreakpointList());
 
 	registerApiClasses();
@@ -1661,7 +1663,7 @@ void JavascriptProcessor::scheduleCompilation(const ResultFunction& rf, bool reb
 	mainController->getKillStateHandler().killVoicesAndCall(dynamic_cast<Processor*>(this), f, MainController::KillStateHandler::TargetThread::ScriptingThread);
 }
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 
 DiagnosticBase::ShadowParseData JavascriptProcessor::createFullShadowParseData()
 {
@@ -1830,6 +1832,9 @@ void JavascriptProcessor::shadowParse(const DiagnosticBase::ShadowParseData& cd,
 		MainController::KillStateHandler::TargetThread::ScriptingThread);
 }
 
+#endif
+
+#if USE_BACKEND
 void JavascriptProcessor::onUriBreakpointAttachTypeChange(const UriBreakpoint& bp, AttachState newAttachState)
 {
 	if (newAttachState == AttachState::Stale)
@@ -1915,10 +1920,12 @@ void JavascriptProcessor::registerCallbacks()
 	}
 }
 
+#if HISE_SHADOW_PARSER_ENABLED
 std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> JavascriptProcessor::getIncludeAndScopeTree()
 {
 	return { lastIncludeTree, lastScopeTree };
 }
+#endif
 
 
 JavascriptProcessor::SnippetDocument * JavascriptProcessor::getSnippet(const Identifier& id)
@@ -2687,12 +2694,14 @@ void JavascriptProcessor::MergedCallbackReloader::timerCallback()
 		return;
 	}
 
+#if HISE_SHADOW_PARSER_ENABLED
 	if (owner.engineInitialised)
 	{
 		auto data = owner.createFullShadowParseData();
 		if (data.options.includeTree != nullptr && !data.codeToParse.empty())
 			owner.shadowParse(data, [](const JavascriptProcessor::DiagnosticList&) {}, sendNotificationSync);
 	}
+#endif
 }
 
 void JavascriptProcessor::setMergedCallbackFileOpen(bool isOpen)

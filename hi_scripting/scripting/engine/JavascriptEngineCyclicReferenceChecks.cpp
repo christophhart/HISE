@@ -328,7 +328,9 @@ bool HiseJavascriptEngine::RootObject::updateCyclicReferenceList(ThreadData& dat
 
 void HiseJavascriptEngine::RootObject::JavascriptNamespace::doubleClickCallback(const MouseEvent&, Component* e)
 {
+#if USE_BACKEND
 	PopupIncludeEditor::gotoUriLocation(nullptr, e, namespaceLocation);
+#endif
 }
 
 bool HiseJavascriptEngine::RootObject::JavascriptNamespace::updateCyclicReferenceList(ThreadData& data, const Identifier& parentId)

@@ -41,12 +41,15 @@ struct HiseJavascriptEngine::RootObject::UnqualifiedName : public Expression
 
 		auto v = s.findSymbolInParentScopes(name); 
 
+#if HISE_SHADOW_PARSER_ENABLED
 		resolveTypeDefinitionInScopeTree(s, v, "reference", ReferenceType::Reference);
+#endif
 
 		if (v.isUndefined() && name == this_)
 		{
 			auto v = s.root->getLocalThisObject();
 
+#if HISE_SHADOW_PARSER_ENABLED
 			if (s.isShadowParsing() && (v.isVoid() || v.isUndefined()))
 			{
 				using DR = DiagnosticBase::DiagnosticResult;
@@ -58,6 +61,7 @@ struct HiseJavascriptEngine::RootObject::UnqualifiedName : public Expression
 
 				logDiagnostics(s, dr);
 			}
+#endif
 
 			return v;
 		}
@@ -83,15 +87,14 @@ struct HiseJavascriptEngine::RootObject::UnqualifiedName : public Expression
 			v = getPropertyPointer(currentScope->scope.get(), name);
 		}
 
-		if (v == nullptr)
+#if HISE_SHADOW_PARSER_ENABLED
+		if (v == nullptr && s.isShadowParsing())
 		{
-			if (s.isShadowParsing())
-			{
-				resolveTypeDefinitionInScopeTree(s, newValue, name.toString(), Statement::ReferenceType::Assignment);
-				s.getRootScope()->scope->setProperty(name, newValue);
-				return;
-			}
+			resolveTypeDefinitionInScopeTree(s, newValue, name.toString(), Statement::ReferenceType::Assignment);
+			s.getRootScope()->scope->setProperty(name, newValue);
+			return;
 		}
+#endif
 		
 		if(v == nullptr)
 			v = getPropertyPointer(currentScope->root.get(), name);
@@ -178,11 +181,7 @@ struct HiseJavascriptEngine::RootObject::ArraySubscript : public Expression
 	{
 		var result = object->getResult(s);
 
-		auto returnWithLocation = [&](const var& v)
-		{
-			resolveTypeDefinitionInScopeTree(s, v, "reference[]", ReferenceType::Reference);
-			return v;
-		};
+		var value;
 
 		if (VariantBuffer *b = result.getBuffer())
 		{
@@ -192,10 +191,10 @@ struct HiseJavascriptEngine::RootObject::ArraySubscript : public Expression
 		else if (AssignableObject * instance = dynamic_cast<AssignableObject*>(result.getObject()))
 		{
             const int i = index->getResult(s);
-            return returnWithLocation(instance->getAssignedValue(i));
+			value = instance->getAssignedValue(i);
 		}
 		else if (const Array<var>* array = result.getArray())
-			return returnWithLocation((*array)[static_cast<int> (index->getResult(s))]);
+			value = (*array)[static_cast<int> (index->getResult(s))];
 
         else if (const DynamicObject* obj = result.getDynamicObject())
         {
@@ -211,15 +210,20 @@ struct HiseJavascriptEngine::RootObject::ArraySubscript : public Expression
                 if(hasConstIndex)
                     cachedId = idToUse;
                 
-                return returnWithLocation(obj->getProperty(idToUse));
-            }
-            else
-            {
-                return returnWithLocation(obj->getProperty(cachedId));
-            }
-        }
-        
-		return var::undefined();
+				value = obj->getProperty(idToUse);
+			}
+			else
+			{
+				value = obj->getProperty(cachedId);
+			}
+		}
+		else
+			return var::undefined();
+
+#if HISE_SHADOW_PARSER_ENABLED
+		resolveTypeDefinitionInScopeTree(s, value, "reference[]", ReferenceType::Reference);
+#endif
+		return value;
 	}
 
 	void assign(const Scope& s, const var& newValue) const override
@@ -724,6 +728,7 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 		}
 	}
 
+#if HISE_SHADOW_PARSER_ENABLED
 	using Strictness = DiagnosticBase::StrictnessLevel;
 
 	DiagnosticBase::DiagnosticResult shadowParseIfTypedParameters(Scope& s)
@@ -761,6 +766,7 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 	}
 
 	std::pair<var, DiagnosticBase::DiagnosticResult> invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args, Strictness lv) const;
+#endif
 
 	var invoke(const Scope& s, const var::NativeFunctionArgs& args) const;
 
@@ -899,10 +905,12 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 
 	String functionCode;
 	Array<Identifier> parameters;
+#if HISE_SHADOW_PARSER_ENABLED
 	Array<VarTypeChecker::WrappedType> parameterTypes;
 	Array<CodeLocation> parameterLocations;
-
 	VarTypeChecker::WrappedType thisTypeFromParameterList;
+	mutable bool alreadyShadowParsed = false;
+#endif
 
 	OwnedArray<Expression> capturedLocals;
 	mutable NamedValueSet capturedLocalValues;
@@ -916,8 +924,6 @@ struct HiseJavascriptEngine::RootObject::FunctionObject : public DynamicObject,
 
 	DynamicObject::Ptr unneededScope;
     
-	mutable bool alreadyShadowParsed = false;
-
 	mutable SimpleReadWriteLock debugScopeLock;
 	mutable DynamicObject::Ptr lastScope;
 

@@ -817,6 +817,7 @@ void HiseJavascriptEngine::RootObject::HiseSpecialData::clear()
 	globals = nullptr;
 }
 
+#if HISE_SHADOW_PARSER_ENABLED
 HiseJavascriptEngine::RootObject::HiseSpecialData* HiseJavascriptEngine::RootObject::HiseSpecialData::createShadowParseData(DiagnosticBase::ShadowParserBase* shadowParser)
 {
 	auto hd = new HiseSpecialData(root);
@@ -860,6 +861,7 @@ void HiseJavascriptEngine::RootObject::HiseSpecialData::shadowParseCallback(Diag
 		}
 	}
 }
+#endif
 
 HiseJavascriptEngine::RootObject::Callback *HiseJavascriptEngine::RootObject::HiseSpecialData::getCallback(const Identifier &callbackId)
 {
@@ -1564,6 +1566,7 @@ var HiseJavascriptEngine::RootObject::Callback::createDynamicObjectForBreakpoint
 	return var(object);
 }
 
+#if HISE_SHADOW_PARSER_ENABLED
 var HiseJavascriptEngine::RootObject::Callback::invokeShadowParse(const Scope& s, const var::NativeFunctionArgs& args)
 {
 	if (statements == nullptr)
@@ -1601,6 +1604,7 @@ var HiseJavascriptEngine::RootObject::Callback::invokeShadowParse(const Scope& s
 
 	return var();
 }
+#endif
 
 void HiseJavascriptEngine::RootObject::Callback::doubleClickCallback(const MouseEvent& mouseEvent, Component* component)
 {
@@ -1989,11 +1993,16 @@ void HiseJavascriptEngine::attachCallstack(UriError& e) const
 
 var HiseJavascriptEngine::evaluateOnBreakpoint(const UriLocation::WithExpression& expression)
 {
+#if HISE_SHADOW_PARSER_ENABLED
 	auto rt = SimpleExpressionData::EvaluationType::RuntimeValue;
 
 	auto sd = SimpleExpressionData::parse(this, expression);
 	auto ev = sd.evaluate(this, rt);
 	return ev.getResolvedValue(rt);
+#else
+	ignoreUnused(expression);
+	return {};
+#endif
 }
 
 #if USE_BACKEND

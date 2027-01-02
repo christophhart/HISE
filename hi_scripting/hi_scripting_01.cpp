@@ -80,22 +80,29 @@
 
 #include "scripting/engine/JavascriptEngineCustom.cpp"
 
-#include "scripting/engine/ApiValidator.h"
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/ApiValidator.cpp"
+#endif
 
 #include "scripting/engine/JavascriptTokenIterator.cpp"
 
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/JavascriptIncludeParser.cpp"
+#endif
 #include "scripting/engine/JavascriptEngineParser.cpp"
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/JavascriptEvaluationParser.cpp"
+#endif
 #include "scripting/engine/JavascriptEngineObjects.cpp"
 #include "scripting/engine/JavascriptEngineMathObject.cpp"
 #include "scripting/engine/JavascriptEngineAdditionalMethods.cpp"
 #include "scripting/engine/JavascriptEngineBreakpointFunctions.cpp"
 #include "scripting/engine/JavascriptEngineCyclicReferenceChecks.cpp"
 
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/engine/LightweightParserHelpers.cpp"
 #include "scripting/engine/ValidatorEvaluator.cpp"
+#endif
 
 #if HISE_INCLUDE_BX_LICENSER
 #include "scripting/api/bx/bx_wrapper.cpp"
@@ -121,15 +128,19 @@
 #include "scripting/api/ScriptingApiWrappers.cpp"
 #include "scripting/api/ScriptingApiContent.cpp"
 
+#if HISE_SHADOW_PARSER_ENABLED
 #include "scripting/api/ApiDiagnostics.cpp"
+#endif
 
 #include "scripting/api/DynamicComponentContainerIds.cpp"
 #include "scripting/api/DynamicComponentContainer.cpp"
 #include "scripting/api/DynamicComponentContainerTypes.cpp"
 
 
+#if USE_BACKEND
 #include "scripting/api/XmlApi.cpp"
 #include "scripting/api/LafObjects.cpp"
+#endif
 #include "scripting/engine/DebugHelpers.cpp"
 
 #include "scripting/api/ScriptComponentWrappers.cpp"

@@ -35,35 +35,6 @@ using namespace juce;
 
 // ============================================================================================================
 
-
-
-#if 0 
-/** Use this for new classes:
-
-1. Add a inner struct `Diagnostics` and make sure the class has a static Identifier getClassName() method
-2. Register at LightweightDiagnostics::Factory() (at the bottom of this file)...
-3. Use this class template and add a diagnostic for each method
-
-4. Component special: add static void addComponentDiagnostics(LightweightDiagnostics* lb) {}
-5. Component special: call ScriptComponentChecks::addBaseChecks(this) in this function
-6. Call this method in the constructor. This will make the generic ScriptComponent diagnostic resolve
-   the type from the API class tree and call the same functions.
-7. add ADD_CUSTOM_DIAGNOSTICS(ClassName); in the ScriptComponent constructor
-
-*/
-struct Class::Diagnostics : public LightweightDiagnostics
-{
-    Diagnostics(ProcessorWithScriptingContent* pwsc, const ValueTree& v) :
-        LightweightDiagnostics(pwsc, v)
-    {
-        addDiagnostic("methodName", [this](DiagnosticBase* b, const Identifier& id, const Array<var>& args)
-        {
-            return DiagnosticResult::ok();
-        });
-    }
-};
-#endif
-
 // ============================================================================================================
 
 namespace BaseObjects

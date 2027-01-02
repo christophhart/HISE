@@ -12,7 +12,8 @@ Restore plugin export on the snex_fft branch while eliminating shadow parser ove
 - [x] M2 - Decouple runtime API classes from diagnostics
   Status: accepted
   Interview: pending
-- [ ] M3 - Exclude shadow parser infrastructure
+- [x] M3 - Exclude shadow parser infrastructure
+  Status: accepted
   Interview: pending
 - [ ] M4 - Compiler-driven cleanup and verification
   Interview: pending

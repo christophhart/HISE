@@ -1259,6 +1259,7 @@ struct HiseJavascriptEngine::RootObject::BlockStatement : public Statement
 		return { start, end.line + 1 };
 	}
 
+#if HISE_SHADOW_PARSER_ENABLED
 	Range<int> getBlockCharIndexRange() const
 	{
 		auto start = location.getCharIndex();
@@ -1266,6 +1267,7 @@ struct HiseJavascriptEngine::RootObject::BlockStatement : public Statement
 
 		return Range<int>(start, end);
 	}
+#endif
 
 	OwnedArray<Statement> statements;
 
@@ -1280,8 +1282,10 @@ struct HiseJavascriptEngine::RootObject::BlockStatement : public Statement
 
 	mutable int instructionPointerIndex = 0;
 
+#if HISE_SHADOW_PARSER_ENABLED
 	// set by the shadow parser to avoid using the real namespace data structure
 	Identifier namespaceId;
+#endif
 };
 
 struct HiseJavascriptEngine::RootObject::IfStatement : public Statement
@@ -1425,7 +1429,9 @@ struct HiseJavascriptEngine::RootObject::VarStatement : public Expression
 	ResultCode perform(const Scope& s, var*) const override
 	{
 		auto v = initialiser->getResult(s);
+#if HISE_SHADOW_PARSER_ENABLED
 		resolveTypeDefinitionInScopeTree(s, v, name.toString(), ReferenceType::Definition);
+#endif
 		s.scope->setProperty(name, v);
 		return ok;
 	}

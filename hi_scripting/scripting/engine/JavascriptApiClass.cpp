@@ -239,10 +239,10 @@ VarTypeChecker::WrappedType VarTypeChecker::getType(const var& value)
         return WrappedType(VarTypes::JSON);
 	if (value.isObject())
 	{
+#if HISE_SHADOW_PARSER_ENABLED
 		if (auto b = dynamic_cast<LightweightDiagnostics*>(value.getObject()))
-		{
 			return getTypeFromString(b->getObjectName());
-		}
+#endif
 
 		return WrappedType(VarTypes::ScriptObject);
 	}

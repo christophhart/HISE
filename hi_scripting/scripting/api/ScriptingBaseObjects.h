@@ -242,11 +242,12 @@ struct WeakCallbackHolder : private ScriptingObject
 
 		virtual int getNumArguments() const = 0;
 
-		std::vector<UriLocation::WithExpression> callSites;
-
 		virtual snex::Callable createCallable() { throw UriError::fail("unimplemented callable conversion"); }
 
+#if HISE_SHADOW_PARSER_ENABLED
+		std::vector<UriLocation::WithExpression> callSites;
 		virtual var getReturnType() const { jassertfalse; return var(); }
+#endif
 
 	protected:
 

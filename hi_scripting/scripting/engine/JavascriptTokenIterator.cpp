@@ -57,6 +57,7 @@ struct HiseJavascriptEngine::RootObject::TokenIterator
 		currentType = matchNextToken();
 	}
 
+#if HISE_SHADOW_PARSER_ENABLED
 	void skipRestOfStatement()
 	{
 		int numBraces = 0;
@@ -78,6 +79,8 @@ struct HiseJavascriptEngine::RootObject::TokenIterator
 			skip();
 		}
 	}
+
+#endif
 
 	void skipBlock()
 	{

@@ -39,7 +39,7 @@ using namespace juce;
 //==============================================================================
 struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIterator
 {
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 	using CS = DiagnosticBase::DiagnosticResult::Classification;
 	using SV = DiagnosticBase::DiagnosticResult::Severity;
 #endif
@@ -57,7 +57,9 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 	}
 
     HiseJavascriptPreprocessor::Ptr preprocessor;
+#if HISE_SHADOW_PARSER_ENABLED
 	Array<var> functionsToShadowParse;
+#endif
 	Array<var> functionsForBreakpoints;
 
 	void setupApiData(HiseSpecialData &data, const String& codeToPreprocess)
@@ -71,7 +73,8 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 
 	void preprocessCode(const String& codeToPreprocess, const String& externalFileName="");
 
-    void recordErrorAsDiagnostic(const UriError& e)
+#if HISE_SHADOW_PARSER_ENABLED
+	void recordErrorAsDiagnostic(const UriError& e)
     {
 		using DR = DiagnosticBase::DiagnosticResult;
 		
@@ -82,8 +85,9 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 		auto copy = dr.createUriError(e);
 		copy.callstack = e.callstack;
 
-        diagnostics.add(copy);
-    }
+		diagnostics.add(copy);
+	}
+#endif
     
 	LocalScopeCreator::ScopeData localScopeData;
 
@@ -122,8 +126,9 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 		}
 	}
 
-	void copyDiagnosticsTo(ExpressionTreeBuilder& parent)
+	void copyParseDataTo(ExpressionTreeBuilder& parent)
 	{
+#if HISE_SHADOW_PARSER_ENABLED
 		jassert(isDiagnosticMode() == parent.isDiagnosticMode());
 
 		if (isDiagnosticMode())
@@ -132,6 +137,7 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 			parent.functionsToShadowParse.addArray(functionsToShadowParse);
 		}
 		else
+#endif
 		{
 			parent.functionsForBreakpoints.addArray(functionsForBreakpoints);
 		}
@@ -145,37 +151,32 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 
 		while (currentType != TokenTypes::closeBrace && currentType != TokenTypes::eof)
 		{
-            ScopedPointer<Statement> s;
-            
-            try
-            {
-                s = parseStatement();
-            }
-            catch(UriError& e)
-            {
-                if(isDiagnosticMode())
-                {
-                    recordErrorAsDiagnostic(e);
-                    skipRestOfStatement();
-                    continue;
-                }
-                else
-                {
-                    throw e;
-                }
-            }
-            catch(String& s)
-            {
-                if(isDiagnosticMode())
-                {
-                    skipRestOfStatement();
-                    continue;
-                }
-                else
-                {
-                    throw s;
-                }
-            }
+			ScopedPointer<Statement> s;
+#if HISE_SHADOW_PARSER_ENABLED
+			try
+			{
+#endif
+				s = parseStatement();
+#if HISE_SHADOW_PARSER_ENABLED
+			}
+			catch (UriError& e)
+			{
+				if (!isDiagnosticMode())
+					throw;
+
+				recordErrorAsDiagnostic(e);
+				skipRestOfStatement();
+				continue;
+			}
+			catch (String&)
+			{
+				if (!isDiagnosticMode())
+					throw;
+
+				skipRestOfStatement();
+				continue;
+			}
+#endif
 
 			if (auto sbs = dynamic_cast<ScopedBlockStatement*>(s.get()))
 			{
@@ -216,6 +217,7 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 		if (errorMessage.isEmpty())
 			return;
 
+#if HISE_SHADOW_PARSER_ENABLED
 		if (isDiagnosticMode())
 		{
 			if (currentErrorLocation.getAddress() != nullptr)
@@ -230,9 +232,8 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 			}
 		}
 		else
-		{
+#endif
 			throwError(errorMessage);
-		}
 	}
 
 	void parseFunctionParamsAndBody(FunctionObject& fo)
@@ -271,18 +272,26 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 			if (pId == this_)
 			{
 				match(TokenTypes::identifier);
-				fo.thisTypeFromParameterList = matchVarType();
-
-				if (!fo.thisTypeFromParameterList)
+				auto thisType = matchVarType();
+#if HISE_SHADOW_PARSER_ENABLED
+				fo.thisTypeFromParameterList = thisType;
+#endif
+				if (!thisType)
 					logDiagnosticsOrThrow("You need to supply a type annotation when defining the this type through the parameter list");
 			}
 			else
 			{
+#if HISE_SHADOW_PARSER_ENABLED
 				fo.parameterLocations.add(location);
+#endif
 				fo.parameters.add(pId);
 				match(TokenTypes::identifier);
 
+#if HISE_SHADOW_PARSER_ENABLED
 				fo.parameterTypes.add(matchVarType());
+#else
+				matchVarType();
+#endif
 			}
 				
 			if (currentType != TokenTypes::closeParen)
@@ -372,7 +381,7 @@ struct HiseJavascriptEngine::RootObject::ExpressionTreeBuilder : private TokenIt
 		return lhs.release();
 	}
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 	/** Returns the diagnostics collected during a diagnostic-mode parse. */
 	const Array<UriError>& getDiagnostics() const { return diagnostics; }
 	Array<UriError>& getDiagnostics() { return diagnostics; }
@@ -400,7 +409,7 @@ private:
 		return currentNamespace;
 	}
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 	bool isDiagnosticMode() const
 	{
 		return hiseSpecialData != nullptr && hiseSpecialData->currentShadowParser != nullptr;
@@ -448,17 +457,9 @@ private:
 			skip();
 		}
 	}
-#endif
 
-	/** Wraps parseExpression() with a check for the 'undefined' literal token.
-	 *  If the current token is 'undefined' and we're in diagnostic mode, records
-	 *  an error (passing undefined causes a runtime error in HISE). Then falls
-	 *  through to parseExpression() normally since it's syntactically valid.
-	 *  @param callName  Optional function name to include in the diagnostic message.
-	 */
-	Expression* parseExpressionWithUndefinedCheck(const String& callName = {})
+	void checkUndefinedArgument(const String& callName = {})
 	{
-#if USE_BACKEND
 		if (isDiagnosticMode() && currentType == TokenTypes::undefined)
 		{
 			String msg = "Passing 'undefined' as argument";
@@ -467,9 +468,8 @@ private:
 			msg << " will cause a runtime error. Use \"\" or false for an inactive value.";
 			recordDiagnostic(location, msg, { "\"\"", "false" }, SV::Error, CS::Language);
 		}
-#endif
-		return parseExpression();
 	}
+#endif
 
 	void throwError(const String& err) const override
 	{
@@ -821,7 +821,7 @@ private:
 			throwError("File " + refFileName + " not found");
 		
 		if (!allowMultipleIncludes
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 			&& !isDiagnosticMode()  // Bypass duplicate-include guard during shadow parse
 #endif
 		)
@@ -947,7 +947,7 @@ private:
 
 				ScopedPointer<BlockStatement> s = ftb.parseStatementList();
 
-				ftb.copyDiagnosticsTo(*this);
+				ftb.copyParseDataTo(*this);
 
 				match(TokenTypes::literal);
 				match(TokenTypes::closeParen);
@@ -993,7 +993,7 @@ private:
 	Statement* parseVar()
 	{
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 		if (isDiagnosticMode())
 		{
             auto inNamespace = getCurrentNamespace() != hiseSpecialData;
@@ -1068,9 +1068,9 @@ private:
 
 		static const var uninitialised("uninitialised");
 
+#if HISE_SHADOW_PARSER_ENABLED
 		// In diagnostic mode, skip the sentinel overwrite to preserve live resolved API
 		// objects in constObjects for Tier 2 type resolution during shadow parse.
-#if USE_BACKEND
 		if (!isDiagnosticMode())
 #endif
 			ns->constObjects.set(s->name, uninitialised); // Will be initialied at runtime
@@ -1091,7 +1091,7 @@ private:
             
 			Identifier name = preparser->currentValue.toString();
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 			// During shadow parse, registers from the last F5 compile still exist.
 			// Re-adding would leave varRegister count unchanged while registerLocations
 			// grows, triggering a false "register variable already defined" mismatch.
@@ -1123,14 +1123,18 @@ private:
 		{
 			ScopedPointer<RegisterVarStatement> s(new RegisterVarStatement(location));
 
-            auto varType = matchVarType().asPrimitiveType();
+#if HISE_SHADOW_PARSER_ENABLED
+			auto varType = matchVarType().asPrimitiveType();
+#else
+			matchVarType();
+#endif
             
 			s->name = parseIdentifier();
 			logDiagnosticsOrThrow(hiseSpecialData->checkIfExistsInOtherStorage(HiseSpecialData::VariableStorageType::Register, s->name));
 			s->varRegister = &ns->varRegister;
 			s->initialiser = matchIf(TokenTypes::assign) ? parseExpression() : new Expression(location);
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 			// Hint: suggest type annotation for untyped reg with literal initializer
 			if (isDiagnosticMode() && varType == VarTypeChecker::Undefined)
 			{
@@ -1238,11 +1242,13 @@ private:
 			return s.release();
 		}
 
+#if HISE_SHADOW_PARSER_ENABLED
 		if (isDiagnosticMode())
 		{
 			String msg = "`local` used outside of callback/inline function, treating as `var`";
 			recordDiagnostic(location, msg, { "const var", "reg", "var" }, SV::Warning);
 		}
+#endif
 
 		ScopedPointer<VarStatement> s(new VarStatement(location));
 		s->name = parseIdentifier();
@@ -1325,7 +1331,9 @@ private:
 
 		ScopedPointer<BlockStatement> block = parseBlock();
 		
+#if HISE_SHADOW_PARSER_ENABLED
 		block->namespaceId = namespaceId;
+#endif
 
 		currentNamespace = hiseSpecialData;
 
@@ -1341,11 +1349,11 @@ private:
 			return parseCallback();
 		}
 
+#if HISE_SHADOW_PARSER_ENABLED
 		auto ns = getCurrentNamespace();
 
 		if (ns != hiseSpecialData && ns != nullptr)
 		{
-#if USE_BACKEND
 			if (isDiagnosticMode())
 			{
 				String msg;
@@ -1356,8 +1364,8 @@ private:
 
 				recordDiagnostic(location, msg, { f1, f2 }, DiagnosticBase::DiagnosticResult::Severity::Warning, CS::Language);
 			}
-#endif
 		}
+#endif
 
 		auto fLocation = location;
 
@@ -1368,10 +1376,12 @@ private:
 		{
 			logDiagnosticsOrThrow("Functions at statement level must have a name in HiseScript.");
 
+#if HISE_SHADOW_PARSER_ENABLED
 			// Generate a synthetic name to allow parsing to continue
 			Identifier syntheticName("__anonymous_" + String(diagnostics.size()));
 			ExpPtr nm(new UnqualifiedName(location, syntheticName, true)), value(new LiteralValue(location, fn));
 			return new Assignment(location, nm, value);
+#endif
 		}
 
 		ExpPtr nm(new UnqualifiedName(fLocation, name, true)), value(new LiteralValue(fLocation, fn));
@@ -1522,7 +1532,10 @@ private:
 
 			while (currentType != TokenTypes::closeParen)
 			{
-				f->addParameter(parseExpressionWithUndefinedCheck(obj->name.toString()));
+#if HISE_SHADOW_PARSER_ENABLED
+				checkUndefinedArgument(obj->name.toString());
+#endif
+				f->addParameter(parseExpression());
 				if (currentType != TokenTypes::closeParen)
 					match(TokenTypes::comma);
 			}
@@ -1563,7 +1576,9 @@ private:
 
 			static const Identifier this_("this");
 
+#if HISE_SHADOW_PARSER_ENABLED
 			VarTypeChecker::WrappedType thisType;
+#endif
 
 			while (preparser->currentType != TokenTypes::closeParen)
 			{
@@ -1571,14 +1586,12 @@ private:
 				preparser->match(TokenTypes::identifier);
 				auto argType = preparser->matchVarType();
 
-				if (pid == this_)
-				{
-					thisType = argType;
-				}
-				else
-				{
+				if (pid != this_)
 					inlineArguments.add({ argType, pid });
-				}
+#if HISE_SHADOW_PARSER_ENABLED
+				else
+					thisType = argType;
+#endif
                 
 				if (preparser->currentType != TokenTypes::closeParen)
 					preparser->match(TokenTypes::comma);
@@ -1590,7 +1603,9 @@ private:
 
 			o->location = loc;
             o->returnType = returnType;
+#if HISE_SHADOW_PARSER_ENABLED
 			o->thisTypeFromParameterList = thisType;
+#endif
 
 			ns->inlineFunctions.add(o.release());
 			preparser->matchIf(TokenTypes::semicolon);
@@ -1606,7 +1621,7 @@ private:
 			{
 				String msg = "Nested inline functions are not allowed in HiseScript. Define it at the outer scope.";
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 				if (isDiagnosticMode())
 				{
 					recordDiagnostic(location, msg, {}, SV::Error, CS::Language);
@@ -1667,7 +1682,9 @@ private:
 
 				matchIf(TokenTypes::semicolon);
 
+#if HISE_SHADOW_PARSER_ENABLED
 				functionsToShadowParse.add(var(o.get()));
+#endif
 				functionsForBreakpoints.add(var(o.get()));
 
 				return new Statement(location);
@@ -2000,8 +2017,10 @@ private:
 
 		auto rv = var(fo.release());
 
+#if HISE_SHADOW_PARSER_ENABLED
 		if (isDiagnosticMode())
 			functionsToShadowParse.add(rv);
+#endif
 
 		functionsForBreakpoints.add(rv);
 
@@ -2018,7 +2037,10 @@ private:
 
 		while (currentType != TokenTypes::closeParen)
 		{
-			s->arguments.add(parseExpressionWithUndefinedCheck());
+#if HISE_SHADOW_PARSER_ENABLED
+			checkUndefinedArgument();
+#endif
+			s->arguments.add(parseExpression());
 			if (currentType != TokenTypes::closeParen)
 				match(TokenTypes::comma);
 		}
@@ -2093,7 +2115,7 @@ private:
 		{
 			String msg = "Function / constant not found: " + prettyName;
 
-			// Build candidate list and suggest correction (available in all builds)
+#if HISE_SHADOW_PARSER_ENABLED
 			StringArray candidates;
 			Array<Identifier> funcIds, constIds;
 			apiClass->getAllFunctionNames(funcIds);
@@ -2106,7 +2128,6 @@ private:
 			if (suggestion.isNotEmpty())
 				suggestions.add(suggestion);
 
-#if USE_BACKEND
 			if (isDiagnosticMode())
 			{
 				recordDiagnostic(location, msg, suggestions);
@@ -2128,7 +2149,7 @@ private:
         
 		ScopedPointer<ApiCall> s = new ApiCall(location, apiClass, numArgs, functionIndex, pt);
 
-#if ENABLE_SCRIPTING_BREAKPOINTS
+#if ENABLE_SCRIPTING_BREAKPOINTS || HISE_SHADOW_PARSER_ENABLED
 		s->functionName = functionName.toString();
 #endif
 
@@ -2140,7 +2161,10 @@ private:
 			{
 				if (numActualArguments < numArgs)
 				{
-					s->argumentList[numActualArguments++] = parseExpressionWithUndefinedCheck(prettyName);
+#if HISE_SHADOW_PARSER_ENABLED
+					checkUndefinedArgument(prettyName);
+#endif
+					s->argumentList[numActualArguments++] = parseExpression();
 
 					if (currentType != TokenTypes::closeParen)
 						match(TokenTypes::comma);
@@ -2148,8 +2172,10 @@ private:
 				else
 				{
 					logDiagnosticsOrThrow("Too many arguments in API call " + prettyName + "(). Expected: " + String(numArgs));
+#if HISE_SHADOW_PARSER_ENABLED
 					skipToMatchingParen();
 					return new Expression(location);
+#endif
 				}
 			}
 
@@ -2158,8 +2184,10 @@ private:
 			{
 				String msg = "Call to " + prettyName + "(): argument number mismatch: " + String(numActualArguments) + " (Expected: " + String(numArgs) + ")";
 				logDiagnosticsOrThrow(msg);
+#if HISE_SHADOW_PARSER_ENABLED
 				match(TokenTypes::closeParen);
 				return new Expression(location);
+#endif
 			}
 
 			return matchCloseParen(s.release());
@@ -2184,8 +2212,6 @@ private:
 
 	Expression* parseConstObjectApiCall(const Identifier& objectName, const Identifier& functionName, JavascriptNamespace* ns=nullptr)
 	{
-		const String prettyName = objectName.toString() + "." + functionName.toString();
-
 		const int index = getConstIndex(objectName, ns);
 		var *v = getConstData(index, ns);
 
@@ -2197,7 +2223,10 @@ private:
 
 		while (currentType != TokenTypes::closeParen)
 		{
-			s->argumentList[numActualArguments++] = parseExpressionWithUndefinedCheck(prettyName);
+#if HISE_SHADOW_PARSER_ENABLED
+			checkUndefinedArgument(objectName.toString() + "." + functionName.toString());
+#endif
+			s->argumentList[numActualArguments++] = parseExpression();
 
 			if (currentType != TokenTypes::closeParen)
 				match(TokenTypes::comma);
@@ -2285,12 +2314,6 @@ private:
 			auto type = vr.getRegisterVarType(registerIndex);
 			return parseSuffixes(new RegisterName(location, parseIdentifier(), &vr, registerIndex, getRegisterData(registerIndex, ns), type, ns->id));
 		}
-
-#if 0
-        // Breaking change: return undefined instead of ignoring the namespace qualifier...
-        match(TokenTypes::identifier);
-        return parseSuffixes(new Expression(location));
-#endif
 
 		return parseFactor(nullptr);
 	}
@@ -2827,8 +2850,10 @@ void HiseJavascriptEngine::RootObject::ExpressionTreeBuilder::preprocessCode(con
 				cns = hiseSpecialData->getNamespace(namespaceId);
 
 #if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 				// shadow parsing will not rebuild the namespace list so this warning is just noise...
 				if (!isDiagnosticMode())
+#endif
 				{
 					debugToConsole(dynamic_cast<Processor*>(hiseSpecialData->processor),
 						"Warning: Duplicate namespace '" + namespaceId.toString() + "' — merging contents");
@@ -2889,7 +2914,7 @@ void HiseJavascriptEngine::RootObject::ExpressionTreeBuilder::preprocessCode(con
 
 		if (it.matchIf(TokenTypes::register_var))
 		{
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 			if (isDiagnosticMode())
 			{
 				try { parseRegisterVar(cns, &it); }
@@ -3206,6 +3231,7 @@ void HiseJavascriptEngine::RootObject::execute(const String& code, bool allowCon
 }
 
 
+#if HISE_SHADOW_PARSER_ENABLED
 Array<UriError> HiseJavascriptEngine::shadowParse(const DiagnosticBase::ShadowParseData& sd)
 {
 	Array<UriError> diagnostics;
@@ -3316,5 +3342,6 @@ Array<UriError> HiseJavascriptEngine::shadowParse(const DiagnosticBase::ShadowPa
 
 	return diagnostics;
 }
+#endif
 
 } // namespace hise

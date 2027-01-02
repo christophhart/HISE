@@ -972,12 +972,14 @@ UriError WeakCallbackHolder::CallableObject::call(HiseJavascriptEngine* engine, 
 
 void ConstScriptingObject::gotoLocationWithDatabaseLookup()
 {
+#if USE_BACKEND
 	auto p = dynamic_cast<Processor*>(getScriptProcessor());
 	
 	if (auto loc = DebugableObject::Helpers::getLocationFromProvider(p, this))
 	{
 		PopupIncludeEditor::gotoUriLocation(dynamic_cast<JavascriptProcessor*>(p), nullptr, loc);
 	}
+#endif
 }
 
 void ConstScriptingObject::addRuntimeCallablesFromObjectList(SnexCallableObjectBase::RuntimeCallableList& list, const var& constObjectsInJSON)

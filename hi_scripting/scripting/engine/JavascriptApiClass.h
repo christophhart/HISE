@@ -559,13 +559,10 @@ private:
 
 #define NUM_API_FUNCTION_SLOTS 64
 
-class ApiClass;
-
-
-
+#if HISE_SHADOW_PARSER_ENABLED
 struct DiagnosticBase: public ReferenceCountedObject
 {
-    using Ptr = ReferenceCountedObjectPtr<DiagnosticBase>;
+	using Ptr = ReferenceCountedObjectPtr<DiagnosticBase>;
 
 	enum class CallScope : uint8
 	{
@@ -598,7 +595,6 @@ struct DiagnosticBase: public ReferenceCountedObject
         Options options;
     };
 
-#if USE_BACKEND
     struct DiagnosticResult
     {
         using QueryFunction = std::function<DiagnosticResult(DiagnosticBase*, const Identifier&, const Array<var>&)>;
@@ -982,8 +978,6 @@ struct DiagnosticBase: public ReferenceCountedObject
     std::map<Identifier, DiagnosticResult::QueryFunction> diagnostics;
     std::set<Identifier> touchedMethods;
     
-#endif
-    
     virtual DiagnosticResult checkArgCount(const Identifier& id, int numActual) const
     {
         int numExpected;
@@ -1009,12 +1003,9 @@ struct DiagnosticBase: public ReferenceCountedObject
     
     virtual ~DiagnosticBase() {};
     
-    ShadowParserBase* currentShadowParser;
+	ShadowParserBase* currentShadowParser = nullptr;
 };
-
-
-
-
+#endif
 
 
 /** A API class is a class with a fixed number of methods and constants that can be called from Javascript.

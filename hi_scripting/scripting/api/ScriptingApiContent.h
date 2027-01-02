@@ -748,10 +748,12 @@ public:
 
 
 
+#if HISE_SHADOW_PARSER_ENABLED
 		void setPropertyToLookFor(const Identifier& id)
 		{
 			searchedProperty = id;
 		}
+#endif
 
 		void handleScriptPropertyChange(const Identifier& id);
 
@@ -961,7 +963,9 @@ public:
 		bool defersControlCallback = false;
 
 		bool countJsonSetProperties = true;
+#if HISE_SHADOW_PARSER_ENABLED
 		Identifier searchedProperty;
+#endif
 
 		BigInteger initialisedProperties;
 
@@ -3383,7 +3387,9 @@ public:
 
 		static bool callRecursive(ValueTree& v, const ValueTreeIteratorFunction& f);
 
+#if USE_BACKEND
 		static void gotoLocation(ScriptComponent* sc);
+#endif
 
 		static Identifier getUniqueIdentifier(Content* c, const String& id);
 
@@ -3420,7 +3426,9 @@ public:
 
         static String createLocalLookAndFeelForComponents(ReferenceCountedArray<ScriptComponent> selection);
         
-		static void recompileAndSearchForPropertyChange(ScriptComponent * sc, const Identifier& id);
+#if HISE_SHADOW_PARSER_ENABLED
+		static void recompileAndSearchForPropertyChange(ScriptComponent* sc, const Identifier& id);
+#endif
 		static ScriptComponent * createComponentFromValueTree(Content* c, const ValueTree& v);
 		static bool hasLocation(ScriptComponent* sc);
 		static void sanitizeNumberProperties(juce::ValueTree copy);

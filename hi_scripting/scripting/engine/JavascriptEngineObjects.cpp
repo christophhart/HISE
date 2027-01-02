@@ -302,7 +302,11 @@ public:
 
 						var::NativeFunctionArgs args(thisObject, args_, 2);
 
+#if HISE_SHADOW_PARSER_ENABLED
 						Scope thisScope(&parent, parent.root.get(), scopeObject.get(), parent.currentShadowParser);
+#else
+						Scope thisScope(&parent, parent.root.get(), scopeObject.get());
+#endif
 
 						if (fo)
 							return fo->invokeWithoutAllocation(thisScope, args, scopeObject.get()) < var(0);

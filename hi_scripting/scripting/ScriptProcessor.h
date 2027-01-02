@@ -557,7 +557,9 @@ public:
 	bool handleKeyPress(const KeyPress& k, Component* c) override;
 #endif
 
+#if HISE_SHADOW_PARSER_ENABLED
 	bool jumpToDefinition(const UriLocation::WithExpression& locationAndToken) override;
+#endif
 
 	void setActiveEditor(JavascriptCodeEditor* e, CodeDocument::Position pos) override;
 
@@ -645,10 +647,12 @@ public:
 
 		std::pair<UriError, int> currentBreakpoint;
 		std::vector<std::pair<UriError, int>> currentBlinkEvents;
+#if HISE_SHADOW_PARSER_ENABLED
 		UriLocationTree::Ptr currentIncludeTree;
+#endif
 	} errorProvider;
 
-#if USE_BACKEND
+#if HISE_SHADOW_PARSER_ENABLED
 	using DiagnosticList = Array<UriError>;
 	using DiagnosticCallback = std::function<void(const DiagnosticList&)>;
 
@@ -664,6 +668,10 @@ public:
 	void shadowParse(const DiagnosticBase::ShadowParseData& sd, const DiagnosticCallback& callback,
 						 NotificationType notificationType = sendNotificationAsync);
 
+	std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> getIncludeAndScopeTree();
+#endif
+
+#if USE_BACKEND
 	void onUriBreakpointAttachTypeChange(const UriBreakpoint& bp, AttachState newAttachState) override;
 	
 	void onUriBreakpointChange(const UriBreakpoint& bp, UriBreakpointListener::ChangeType changeType) override 
@@ -685,8 +693,6 @@ public:
 	virtual SnippetDocument *getSnippet(int c) = 0;
 	virtual const SnippetDocument *getSnippet(int c) const = 0;
 	virtual int getNumSnippets() const = 0;
-
-	std::pair<UriLocationTree::Ptr, UriLocationTree::Ptr> getIncludeAndScopeTree();
 
 	const CodeDocument* getSnippetOrExternalFile(const UriLocation& location) const
 	{
@@ -915,8 +921,10 @@ private:
 
 	};
 
+#if HISE_SHADOW_PARSER_ENABLED
 	UriLocationTree::Ptr lastIncludeTree;
 	UriLocationTree::Ptr lastScopeTree;
+#endif
 
 #if USE_BACKEND
 	struct MergedCallbackReloader : public Timer
